@@ -257,6 +257,66 @@ model NdrCall {
   @@unique([brand, orderName])
 }
 
+// NDR AI auto-reply: editable classification rules. One row per category —
+// CUSTOMER_CANCELLED is the "flag, don't reply" branch (replyText null);
+// every other category is a re-attempt reply template. `description` is fed
+// to the AI classifier as the meaning/examples for that category, so users
+// can tune matching (add courier phrasing variants) without a code change.
+model NdrReplyRule {
+  id          Int      @id @default(autoincrement())
+  brand       String
+  category    String   // CUSTOMER_CANCELLED | CHARGES_PENDING | WRONG_ADDRESS | UNAVAILABLE | REATTEMPT_INSTRUCTION | OTHER
+  label       String
+  description String   // guidance/example phrasings for the AI classifier — editable
+  replyText   String?  // null only for CUSTOMER_CANCELLED (no auto-reply, flag instead)
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now()) @updatedAt
+
+  @@unique([brand, category])
+}
+
+// Append-only audit trail — every auto-reply sent AND every cancellation
+// flagged, one row per (ticket, reason-text) actioned. Also doubles as the
+// dedupe source (skip re-acting on an unchanged reason) and the UI's source
+// for the "needs review" flag badge (latest row per ticketId).
+model NdrAutoReplyLog {
+  id         Int      @id @default(autoincrement())
+  brand      String
+  orderName  String
+  awb        String?
+  ticketId   String
+  reasonText String
+  category   String
+  action     String   // AUTO_REPLIED | FLAGGED
+  replyText  String?  // null when action = FLAGGED
+  createdAt  DateTime @default(now())
+
+  @@index([brand, ticketId, createdAt])
+  @@index([brand, action, createdAt])
+}
+
+// Classification cache keyed by normalized reason text — courier NDR
+// phrasing repeats heavily across orders, so this cuts AI classifier calls
+// to ~once per distinct phrase instead of once per NDR.
+model NdrReasonClassification {
+  id         Int      @id @default(autoincrement())
+  reasonKey  String   @unique // normalized (trimmed/lowercased) reason text
+  reasonText String   // original casing, for audit
+  category   String
+  createdAt  DateTime @default(now())
+}
+
+// Singleton per-brand toggle — default ON per this build's explicit ask, but
+// gives a code-free way to flip to suggest-only later (see task's safety-net
+// requirement) without ripping out the auto-reply path.
+model NdrAutoReplySettings {
+  id               Int      @id @default(autoincrement())
+  brand            String   @unique
+  autoReplyEnabled Boolean  @default(true)
+  updatedAt        DateTime @default(now()) @updatedAt
+}
+
 // Audit log for the real Shimozo shipment-cancel action (destructive,
 // irreversible against the courier panel) — every attempt, success or
 // failure, so there's always a record of who cancelled what and when, plus

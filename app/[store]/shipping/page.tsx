@@ -3320,6 +3320,183 @@ function AiRulesModal({ onClose }: { onClose: () => void }) {
   );
 }
 
+// ─────────────────────── NDR Auto-Reply (classify + template reply) ───────────────────────
+// Distinct from AiRulesModal above (that's the free-text thread-drafting
+// agent). This is the deterministic classify-then-template system: every NDR
+// ticket's live courier reason gets AI-classified into CUSTOMER_CANCELLED
+// (flag, never reply) or a re-attempt category (send that category's fixed
+// reply text). Rules table below is what's editable; see
+// app/api/shipmozo/ndr-auto-reply.ts for the classifier + pass logic.
+
+interface NdrReplyRule {
+  id: number;
+  category: string;
+  label: string;
+  description: string;
+  replyText: string | null;
+  active: boolean;
+}
+
+interface NdrAutoReplyLogEntry {
+  id: number;
+  orderName: string;
+  awb: string | null;
+  ticketId: string;
+  reasonText: string;
+  category: string;
+  action: "AUTO_REPLIED" | "FLAGGED";
+  replyText: string | null;
+  createdAt: string;
+}
+
+function AutoReplyRulesModal({ onClose }: { onClose: () => void }) {
+  const [rules, setRules] = useState<NdrReplyRule[]>([]);
+  const [log, setLog] = useState<NdrAutoReplyLogEntry[]>([]);
+  const [enabled, setEnabled] = useState(true);
+  const [savingEnabled, setSavingEnabled] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState("");
+  const [saving, setSaving] = useState<number | null>(null);
+  const [running, setRunning] = useState(false);
+  const [runResult, setRunResult] = useState<string>("");
+  const [tab, setTab] = useState<"rules" | "log">("rules");
+
+  const load = useCallback(async () => {
+    setLoading(true); setErr("");
+    try {
+      const [rulesRes, logRes] = await Promise.all([
+        fetch("/api/shipmozo/ndr/auto-reply/rules").then((r) => r.json()),
+        fetch("/api/shipmozo/ndr/auto-reply/log").then((r) => r.json()),
+      ]);
+      if (rulesRes.ok) { setRules(rulesRes.rules); setEnabled(rulesRes.autoReplyEnabled); }
+      if (logRes.ok) setLog(logRes.entries);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Failed to load auto-reply settings");
+    }
+    setLoading(false);
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  const saveRule = async (id: number, patch: Partial<Pick<NdrReplyRule, "description" | "replyText" | "active">>) => {
+    setRules((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r))); // optimistic
+    setSaving(id);
+    await fetch("/api/shipmozo/ndr/auto-reply/rules", {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, ...patch }),
+    }).catch(() => {});
+    setSaving(null);
+  };
+
+  const saveEnabled = async (v: boolean) => {
+    setEnabled(v);
+    setSavingEnabled(true);
+    await fetch("/api/shipmozo/ndr/auto-reply/rules", {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ autoReplyEnabled: v }),
+    }).catch(() => {});
+    setSavingEnabled(false);
+  };
+
+  const runNow = async () => {
+    setRunning(true); setRunResult("");
+    try {
+      const r = await fetch("/api/shipmozo/ndr/auto-reply/run", { method: "POST" });
+      const d = await r.json();
+      setRunResult(d.ok
+        ? `Checked ${d.checked} — ${d.autoReplied} auto-replied, ${d.flagged} flagged, ${d.skipped} skipped (unchanged)${d.errors?.length ? `, ${d.errors.length} errors` : ""}.`
+        : `Run failed: ${d.errors?.[0]?.error ?? "unknown error"}`);
+      load();
+    } catch (e) {
+      setRunResult(`Run failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    setRunning(false);
+  };
+
+  return (
+    <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50, padding: "20px" }}>
+      <div onClick={(e) => e.stopPropagation()} style={{ background: "#ffffff", border: `1px solid ${C.border}`, borderRadius: "12px", padding: "20px 24px", width: "620px", maxWidth: "95vw", maxHeight: "85vh", display: "flex", flexDirection: "column" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
+          <div style={{ fontSize: "13px", fontWeight: 600, color: C.ink }}>⚡ NDR Auto-Reply</div>
+          <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", fontSize: "16px", color: C.faint }}>×</button>
+        </div>
+
+        <div style={{ background: "#f1eeff", border: "1px solid #d8dbe3", borderRadius: "8px", padding: "10px 12px", marginBottom: "12px", fontSize: "11px", color: "#7c3aed" }}>
+          Classifies each open NDR ticket&apos;s live courier reason into a category, then either auto-sends that category&apos;s reply or flags it for your review if it reads as a customer cancellation — never both. Runs every 5 min automatically; use Run Now to trigger a pass immediately.
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "12px", padding: "8px 10px", background: C.field, borderRadius: "8px" }}>
+          <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12px", color: C.ink, cursor: "pointer" }}>
+            <input type="checkbox" checked={enabled} disabled={savingEnabled} onChange={(e) => saveEnabled(e.target.checked)} />
+            Auto-reply enabled {enabled ? "" : "(paused — nothing will auto-send or auto-flag until re-enabled)"}
+          </label>
+          <button onClick={runNow} disabled={running} style={btn(!running)}>{running ? "Running…" : "Run Now"}</button>
+        </div>
+        {runResult && <Note kind={runResult.startsWith("Run failed") ? "err" : "ok"}>{runResult}</Note>}
+
+        <div style={{ display: "flex", gap: "4px", marginTop: "10px", marginBottom: "12px", borderBottom: `1px solid ${C.border}` }}>
+          {(["rules", "log"] as const).map((t) => (
+            <button key={t} onClick={() => setTab(t)} style={{ background: "none", border: "none", borderBottom: tab === t ? "2px solid #4f46e5" : "2px solid transparent", padding: "6px 10px", fontSize: "12px", fontWeight: 600, color: tab === t ? "#4f46e5" : C.faint, cursor: "pointer" }}>
+              {t === "rules" ? "Rules" : `Audit Log (${log.length})`}
+            </button>
+          ))}
+        </div>
+
+        {loading ? (
+          <div style={{ color: C.faint, fontSize: "12px", textAlign: "center", padding: "20px" }}>Loading…</div>
+        ) : err ? (
+          <Note kind="err">{err}</Note>
+        ) : tab === "rules" ? (
+          <div style={{ overflowY: "auto", flex: 1, display: "flex", flexDirection: "column", gap: "10px" }}>
+            {rules.map((r) => (
+              <div key={r.id} style={{ padding: "10px", background: r.category === "CUSTOMER_CANCELLED" ? "#fef2f2" : C.field, borderRadius: "8px", border: r.category === "CUSTOMER_CANCELLED" ? "1px solid #fecaca" : "none" }}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "6px" }}>
+                  <span style={{ fontSize: "11px", fontWeight: 700, color: r.category === "CUSTOMER_CANCELLED" ? "#dc2626" : C.ink }}>
+                    {r.label} {r.category === "CUSTOMER_CANCELLED" && "— FLAG ONLY, NEVER AUTO-REPLIES"}
+                  </span>
+                  <label style={{ display: "flex", alignItems: "center", gap: "4px", fontSize: "10px", color: C.faint }}>
+                    <input type="checkbox" checked={r.active} onChange={(e) => saveRule(r.id, { active: e.target.checked })} /> active
+                  </label>
+                </div>
+                <textarea
+                  value={r.description}
+                  onChange={(e) => setRules((prev) => prev.map((x) => (x.id === r.id ? { ...x, description: e.target.value } : x)))}
+                  onBlur={(e) => saveRule(r.id, { description: e.target.value })}
+                  rows={2}
+                  placeholder="Classifier guidance / example phrasings…"
+                  style={{ width: "100%", background: "#fff", border: `1px solid ${C.fieldBorder}`, borderRadius: "6px", padding: "6px 8px", fontSize: "11px", outline: "none", marginBottom: "6px", resize: "vertical" }}
+                />
+                {r.category !== "CUSTOMER_CANCELLED" && (
+                  <textarea
+                    value={r.replyText ?? ""}
+                    onChange={(e) => setRules((prev) => prev.map((x) => (x.id === r.id ? { ...x, replyText: e.target.value } : x)))}
+                    onBlur={(e) => saveRule(r.id, { replyText: e.target.value })}
+                    rows={2}
+                    placeholder="Reply text sent to the ticket…"
+                    style={{ width: "100%", background: "#fff", border: `1px solid ${C.fieldBorder}`, borderRadius: "6px", padding: "6px 8px", fontSize: "11px", outline: "none", resize: "vertical" }}
+                  />
+                )}
+                {saving === r.id && <span style={{ fontSize: "9px", color: C.faint }}>saving…</span>}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div style={{ overflowY: "auto", flex: 1, display: "flex", flexDirection: "column", gap: "6px" }}>
+            {log.length === 0 && <div style={{ fontSize: "11px", color: C.faint, textAlign: "center", padding: "20px" }}>No auto-reply activity yet.</div>}
+            {log.map((e) => (
+              <div key={e.id} style={{ padding: "8px 10px", background: e.action === "FLAGGED" ? "#fef2f2" : "#f0fdf4", borderRadius: "6px", fontSize: "11px" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 600, color: e.action === "FLAGGED" ? "#dc2626" : "#059669" }}>
+                  <span>{e.orderName || e.ticketId} — {e.action === "FLAGGED" ? "Flagged for review" : "Auto-replied"} ({e.category})</span>
+                  <span style={{ color: C.faint, fontWeight: 400 }}>{toISTDate(e.createdAt)}</span>
+                </div>
+                <div style={{ color: C.dim, marginTop: "2px" }}>Reason: {e.reasonText}</div>
+                {e.replyText && <div style={{ color: C.faint, marginTop: "2px" }}>Reply: {e.replyText}</div>}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
   const [orders, setOrders] = useState<NdrOrder[]>([]);
   const [loading, setLoading] = useState(true);
@@ -3331,6 +3508,16 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
   const [trackingLoading, setTrackingLoading] = useState(false);
   const [chatTicket, setChatTicket] = useState<{ id: string; order: string | null } | null>(null);
   const [aiRulesOpen, setAiRulesOpen] = useState(false);
+  const [autoReplyOpen, setAutoReplyOpen] = useState(false);
+  const [flagged, setFlagged] = useState<Record<string, string>>({}); // ticketId -> reasonText
+
+  const loadFlags = useCallback(() => {
+    fetch("/api/shipmozo/ndr/auto-reply/flags")
+      .then((r) => r.json())
+      .then((d) => { if (d.ok) setFlagged(Object.fromEntries(d.flagged.map((f: { ticketId: string; reasonText: string }) => [f.ticketId, f.reasonText]))); })
+      .catch(() => {});
+  }, []);
+  useEffect(() => { loadFlags(); }, [loadFlags, orders]);
 
   // Fetch live tracking for the currently-listed NDR orders (~23, well under
   // rate limit) whenever the order list itself (re)loads — pooled + short-TTL
@@ -3449,6 +3636,7 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
     <>
       {chatTicket && <TicketChatModal ticketId={chatTicket.id} orderLabel={chatTicket.order} onClose={() => setChatTicket(null)} />}
       {aiRulesOpen && <AiRulesModal onClose={() => setAiRulesOpen(false)} />}
+      {autoReplyOpen && <AutoReplyRulesModal onClose={() => { setAutoReplyOpen(false); loadFlags(); }} />}
 
       <div style={{ background: "#f1eeff", border: `1px solid #d8dbe3`, borderRadius: "8px", padding: "10px 14px", marginBottom: "14px", fontSize: "12px", color: "#7c3aed" }}>
         NDR list is pulled from the real Shipmozo panel endpoint (the same multi-condition filter the panel UI itself uses) — uses the date range set above. Reattempt raises a real support ticket (category: Reattempt shipment) with an urgent-delivery request — already-open tickets are detected and skipped, not duplicated; clicking Reattempt on an order that already has one opens its conversation instead. Mark RTO still records locally only (no confirmed RTO ticket category yet).
@@ -3461,6 +3649,9 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
         <div style={{ display: "flex", gap: "8px" }}>
           <button onClick={() => setAiRulesOpen(true)} style={{ background: "none", border: `1px solid ${C.border}`, borderRadius: "6px", padding: "7px 14px", fontSize: "13px", color: "#4f46e5", cursor: "pointer" }}>
             🤖 AI Rules
+          </button>
+          <button onClick={() => setAutoReplyOpen(true)} style={{ background: "none", border: `1px solid ${C.border}`, borderRadius: "6px", padding: "7px 14px", fontSize: "13px", color: "#4f46e5", cursor: "pointer" }}>
+            ⚡ Auto-Reply
           </button>
           <button onClick={() => load(true)} disabled={loading} style={btn(!loading)}>{loading ? "Loading…" : "Refresh"}</button>
         </div>
@@ -3504,6 +3695,11 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
                       <td style={{ padding: "11px 12px", color: C.dim, fontFamily: "monospace", fontSize: "11px" }}>
                         {o.awb ?? "—"}
                         {o.ticketId && <div style={{ color: C.faint, fontSize: "10px", marginTop: "2px" }}>Ticket: {o.ticketId}</div>}
+                        {o.ticketId && flagged[o.ticketId] && (
+                          <div title={`Reason: ${flagged[o.ticketId]}`} style={{ marginTop: "3px", fontSize: "9px", fontWeight: 700, color: "#dc2626", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: "4px", padding: "2px 5px", display: "inline-block", cursor: "help" }}>
+                            ⚑ Needs review — customer cancelled
+                          </div>
+                        )}
                       </td>
                       <td style={{ padding: "11px 12px", color: C.dim }}>{o.courier ?? "—"}</td>
                       <td style={{ padding: "11px 12px" }}>
