@@ -1,0 +1,65 @@
+# env / secrets
+.env
+.env.local
+.env*.local
+.env*
+*.pem
+*.key
+*.crt
+*.cer
+*token*.json
+*credential*.json
+*secret*.json
+
+# dependencies / build
+node_modules/
+.next/
+out/
+dist/
+build/
+*.tsbuildinfo
+
+# logs
+*.log
+logs/
+
+# db (business/customer data — must never be tracked)
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+*.db.bak-*
+*.sqlite
+*.sqlite3
+prisma/dev.db
+prisma/dev.db-journal
+prisma/zyvor.db
+
+# scratch / tmp working files
+*.tmp
+*_tmp.*
+*-tmp.*
+scratchpad*
+.scratch*
+
+# browser automation profiles (session cookies/tokens, huge)
+.chatgpt-profile/
+.chatgpt-profile-*/
+.claude-profile/
+.claude-profile-*/
+
+# pm2 runtime
+.pm2/
+
+# claude code runtime lock
+.claude/scheduled_tasks.lock
+
+# misc
+.DS_Store
+.claude/settings.local.json
+
+# content-automation disk image store
+.image-store/
+
+# one-off customer/order data export (contains PII, not for repo)
+wr03eWMsFzX4UoLQSkJA8l2tDI19fn.csv

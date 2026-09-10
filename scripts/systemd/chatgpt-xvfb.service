@@ -1,0 +1,14 @@
+[Unit]
+Description=Xvfb virtual display + x11vnc for ChatGPT browser automation
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+# Xvfb :99, x11vnc on localhost:5900, and noVNC web bridge on localhost:6080.
+ExecStart=/bin/bash -c '/usr/bin/Xvfb :99 -screen 0 1280x900x24 & sleep 1; /usr/bin/x11vnc -display :99 -rfbport 5900 -localhost -forever -shared -nopw -quiet & sleep 1; exec /usr/bin/websockify --web=/usr/share/novnc 6080 localhost:5900'
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

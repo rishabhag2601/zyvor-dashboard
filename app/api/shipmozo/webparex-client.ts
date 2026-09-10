@@ -1,0 +1,323 @@
+// Shared low-level client for webparex.in — the internal Shipmozo panel API,
+// a different host from the documented shipping-api.com v1 API. Bearer JWT
+// auth (WEBPAREX_TOKEN env var), not public/private key. Used by the NDR
+// list, reattempt tickets, and bulk thermal label printing — all captured
+// live from the logged-in panel via DevTools, none guessed.
+import { readFileSync, writeFileSync, renameSync } from "node:fs";
+import path from "node:path";
+import { createLimiter, noteRateLimitHeaders, PRIORITY } from "../../../lib/rateLimiter";
+
+export const WEBPAREX_BASE = "https://webparex.in/public/api";
+// Panel's own referer/origin — the API rejected requests missing these when
+// captured live; sent as regular headers, not a CORS workaround (server-side
+// call, no browser CORS involved).
+export const WEBPAREX_ORIGIN = "https://panel.shipmozo.com";
+export const WEBPAREX_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+
+// The panel's own login call — reverse-engineered from panel.shipmozo.com's
+// webpack bundle (POST body {username,password,requested_from:"WEB"}, token
+// at response.data[0].token), not guessed. Lets us mint a fresh Bearer JWT
+// from WEBPAREX_USERNAME/WEBPAREX_PASSWORD instead of a manual DevTools
+// capture every ~7 days.
+const WEBPAREX_LOGIN_ENDPOINT = "/customer/login";
+
+// Refresh this far ahead of the JWT's own exp so routine traffic never races
+// expiry — tokens live ~7 days, so 24h of slack is generous relative to how
+// often anything actually calls webparex.
+const REFRESH_BUFFER_MS = 24 * 3600_000;
+// Circuit breaker on repeated login failures (e.g. wrong password) — caller
+// explicitly asked that auto-refresh never hammer the login endpoint into an
+// account lockout, so a failed mint backs off for a few minutes before the
+// next attempt instead of retrying on every request.
+const MINT_FAILURE_COOLDOWN_MS = 5 * 60_000;
+
+// Shared on-disk cache so the Next.js app and the standalone cron script
+// (scripts/sync-zyvor.mjs, which can't import this .ts module) both see a
+// token minted by either process. Same box, same filesystem (see hosting
+// memory) — no DB round-trip needed. Never git-committed (see .gitignore).
+const TOKEN_CACHE_PATH = path.join(process.cwd(), "prisma", "webparex-token.json");
+
+let memToken: string | null = null;
+let mintPromise: Promise<string> | null = null;
+let lastMintFailureAt = 0;
+let lastMintFailureMsg = "";
+
+function readTokenCache(): string | null {
+  try {
+    const raw = readFileSync(TOKEN_CACHE_PATH, "utf8");
+    const parsed = JSON.parse(raw) as { token?: string };
+    return parsed.token || null;
+  } catch {
+    return null;
+  }
+}
+
+// Write-then-rename so a concurrent reader (the cron script, or a parallel
+// request in this same process) never observes a half-written file.
+function writeTokenCache(token: string): void {
+  try {
+    const tmp = `${TOKEN_CACHE_PATH}.tmp`;
+    writeFileSync(tmp, JSON.stringify({ token, updatedAt: new Date().toISOString() }));
+    renameSync(tmp, TOKEN_CACHE_PATH);
+  } catch (err) {
+    console.error("[webparex] failed to persist refreshed token to cache file:", err instanceof Error ? err.message : err);
+  }
+}
+
+// Decodes a JWT's payload without verifying the signature — we only need the
+// `exp` claim to warn before the panel itself rejects an expired token with a
+// generic 401. Not a substitute for handling the 401 case too (see below).
+function decodeJwtExp(token: string): number | null {
+  try {
+    const payloadB64 = token.split(".")[1];
+    const json = Buffer.from(payloadB64, "base64").toString("utf8");
+    const payload = JSON.parse(json) as { exp?: number };
+    return typeof payload.exp === "number" ? payload.exp : null;
+  } catch {
+    return null;
+  }
+}
+
+// Mints a brand-new Bearer JWT from credentials. Mirrors the exact request
+// panel.shipmozo.com's own login form sends (confirmed from its webpack
+// bundle, not guessed): POST /customer/login?from=WEB&_t=<ms>, JSON body
+// {username, password, requested_from:"WEB"}, token at data[0].token.
+async function mintWebparexToken(): Promise<string> {
+  const username = process.env.WEBPAREX_USERNAME;
+  const password = process.env.WEBPAREX_PASSWORD;
+  if (!username || !password) {
+    throw new Error("WEBPAREX_USERNAME/WEBPAREX_PASSWORD not set — cannot auto-mint token (set both, or supply WEBPAREX_TOKEN manually as an emergency override)");
+  }
+  const url = new URL(`${WEBPAREX_BASE}${WEBPAREX_LOGIN_ENDPOINT}`);
+  url.searchParams.set("from", "WEB");
+  url.searchParams.set("_t", String(Date.now()));
+  const res = await fetch(url.toString(), {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      accept: "application/json, text/plain, */*",
+      origin: WEBPAREX_ORIGIN,
+      referer: `${WEBPAREX_ORIGIN}/`,
+      "user-agent": WEBPAREX_USER_AGENT,
+    },
+    body: JSON.stringify({ username, password, requested_from: "WEB" }),
+  });
+  if (res.status === 429) {
+    const retryAfter = Number(res.headers.get("retry-after")) || 30;
+    throw new Error(`Webparex login rate limited (retry-after ${retryAfter}s)`);
+  }
+  const text = await res.text();
+  let json: { result?: string; message?: string; data?: Array<{ token?: string }> };
+  try {
+    json = JSON.parse(text);
+  } catch {
+    throw new Error(`Webparex login returned non-JSON (status ${res.status}): ${text.slice(0, 200)}`);
+  }
+  const token = json.data?.[0]?.token;
+  if (json.result !== "1" || !token) {
+    throw new Error(`Webparex login failed: ${json.message || `unexpected response shape (status ${res.status})`}`);
+  }
+  return token;
+}
+
+// Dedupes concurrent mint attempts (a burst of parallel requests all hitting
+// 401 at once should trigger exactly one login call, not one each) and backs
+// off after a failure per MINT_FAILURE_COOLDOWN_MS above.
+async function refreshViaLogin(): Promise<string> {
+  if (mintPromise) return mintPromise;
+  if (Date.now() - lastMintFailureAt < MINT_FAILURE_COOLDOWN_MS) {
+    throw new Error(lastMintFailureMsg || "Webparex login recently failed — cooling down before retrying");
+  }
+  mintPromise = (async () => {
+    try {
+      const token = await mintWebparexToken();
+      memToken = token;
+      writeTokenCache(token);
+      lastMintFailureAt = 0;
+      lastMintFailureMsg = "";
+      return token;
+    } catch (err) {
+      lastMintFailureAt = Date.now();
+      lastMintFailureMsg = err instanceof Error ? err.message : String(err);
+      throw err;
+    } finally {
+      mintPromise = null;
+    }
+  })();
+  return mintPromise;
+}
+
+// Resolves a usable Bearer token: reuse a cached one if it's not within
+// REFRESH_BUFFER_MS of expiry, otherwise auto-mint a fresh one. If minting
+// fails (bad creds, endpoint down) but the current token is still literally
+// unexpired, degrade to it and log loudly rather than crash the caller —
+// only throw once there is truly nothing valid left to fall back on. Pass
+// forceRefresh to skip the cache entirely (used by the 401 self-heal path).
+export async function getWebparexToken(opts?: { forceRefresh?: boolean }): Promise<string> {
+  const forceRefresh = opts?.forceRefresh ?? false;
+
+  if (!forceRefresh) {
+    const candidate = memToken ?? readTokenCache() ?? process.env.WEBPAREX_TOKEN ?? null;
+    if (candidate) {
+      const exp = decodeJwtExp(candidate);
+      const freshEnough = exp === null || exp * 1000 - Date.now() > REFRESH_BUFFER_MS;
+      if (freshEnough) {
+        memToken = candidate;
+        return candidate;
+      }
+    }
+  }
+
+  try {
+    return await refreshViaLogin();
+  } catch (mintErr) {
+    const mintMsg = mintErr instanceof Error ? mintErr.message : String(mintErr);
+    const fallback = memToken ?? readTokenCache() ?? process.env.WEBPAREX_TOKEN ?? null;
+    const exp = fallback ? decodeJwtExp(fallback) : null;
+    const stillValid = !!fallback && (exp === null || exp * 1000 > Date.now());
+    if (stillValid && fallback) {
+      console.error(`[webparex] auto-refresh failed (${mintMsg}) — falling back to existing token, expires ${exp ? new Date(exp * 1000).toISOString() : "unknown"}`);
+      memToken = fallback;
+      return fallback;
+    }
+    console.error(`[webparex] auto-refresh failed (${mintMsg}) and no valid fallback token available`);
+    throw new Error(`Webparex token expired and auto-refresh failed: ${mintMsg}`);
+  }
+}
+
+// ─── Rate limiting ──────────────────────────────────────────────────────────
+// Every webparex caller (Sync Statuses, NDR list+tickets+per-order track
+// burst, OFD, print-labels, cancel, wallet, cod-balance, order-management)
+// funnels through webparexFetch below, so gating the actual fetch() call here
+// is the single chokepoint for the whole process. The budget itself now lives
+// in lib/rateLimiter.ts's shared RateLimitBucket — ONE row this app AND the
+// standalone cron script (scripts/sync-zyvor.mjs, its own mirrored copy of
+// this same logic) both read/write, so a cron passbook burst and an app burst
+// draw from the same coordinated budget instead of two independent estimates
+// that could each look fine locally while summing past webparex's real cap.
+// webparex has no per-brand credential today (single global WEBPAREX_TOKEN),
+// so the shared bucket is keyed to "zyvor" — the only brand this feature is
+// live for.
+export const WEBPAREX_PRIORITY = PRIORITY;
+const WEBPAREX_BRAND = "zyvor" as const;
+const webparexLimiter = createLimiter("webparex", { maxConcurrent: 3 });
+
+function webparexHeaders(token: string, extra?: Record<string, string>): Record<string, string> {
+  return {
+    accept: "application/json, text/plain, */*",
+    authorization: `Bearer ${token}`,
+    origin: WEBPAREX_ORIGIN,
+    referer: `${WEBPAREX_ORIGIN}/`,
+    "user-agent": WEBPAREX_USER_AGENT,
+    ...extra,
+  };
+}
+
+export type WebparexFetchOpts = {
+  priority?: number; // see WEBPAREX_PRIORITY — higher runs first when the queue is backed up
+  _attempt?: number; // internal: 401/INVALID_CREDENTIALS self-heal recursion guard
+  _rlAttempt?: number; // internal: 429 retry counter
+};
+
+const RL_MAX_RETRIES = 4; // "rare-to-never" thanks to the queue above; this is just the safety net
+
+// Centralized fetch + auth-failure/rate-limit detection for every webparex.in
+// call. The actual network request is gated through the shared cross-process
+// limiter above so no caller — in either process — can burst past the shared
+// budget. 401 status AND the JSON-body {status:"INVALID_CREDENTIALS"} shape
+// both mean the same thing (confirmed live) and self-heal: force a fresh
+// token and retry once. 429 retries up to RL_MAX_RETRIES times with backoff
+// off the server's own retry-after — should be rare now that the limiter
+// paces requests, but still caught here as a safety net rather than failing
+// the caller immediately.
+export async function webparexFetch<T>(url: string, init: RequestInit, token: string, opts: WebparexFetchOpts = {}): Promise<T> {
+  const priority = opts.priority ?? WEBPAREX_PRIORITY.NORMAL;
+  const attempt = opts._attempt ?? 0;
+  const rlAttempt = opts._rlAttempt ?? 0;
+
+  const res = await webparexLimiter.run(WEBPAREX_BRAND, priority, () =>
+    fetch(url, { ...init, headers: webparexHeaders(token, init.headers as Record<string, string>) })
+  );
+  await noteRateLimitHeaders(WEBPAREX_BRAND, "webparex", res.headers);
+
+  if (res.status === 401) {
+    if (attempt === 0) {
+      let fresh: string;
+      try {
+        fresh = await getWebparexToken({ forceRefresh: true });
+      } catch (refreshErr) {
+        throw new Error(`Webparex token expired and auto-refresh failed: ${refreshErr instanceof Error ? refreshErr.message : refreshErr}`);
+      }
+      return webparexFetch<T>(url, init, fresh, { priority, _attempt: attempt + 1, _rlAttempt: rlAttempt });
+    }
+    throw new Error("Webparex token expired — auto-refresh retry also failed (401 again)");
+  }
+  if (res.status === 429) {
+    const retryAfter = Number(res.headers.get("retry-after")) || 30;
+    if (rlAttempt >= RL_MAX_RETRIES) {
+      const err = new Error(`Webparex rate limited (retry-after ${retryAfter}s) — gave up after ${RL_MAX_RETRIES} retries`);
+      (err as Error & { rateLimited?: boolean; retryAfter?: number }).rateLimited = true;
+      (err as Error & { rateLimited?: boolean; retryAfter?: number }).retryAfter = retryAfter;
+      throw err;
+    }
+    const backoffMs = Math.min(retryAfter * 1000 * Math.pow(2, rlAttempt), 120_000);
+    await new Promise((r) => setTimeout(r, backoffMs));
+    return webparexFetch<T>(url, init, token, { priority, _attempt: attempt, _rlAttempt: rlAttempt + 1 });
+  }
+  const text = await res.text();
+  let json: T & { status?: string };
+  try {
+    json = JSON.parse(text);
+  } catch {
+    throw new Error(`Webparex returned ${res.status} non-JSON — likely wrong endpoint or blocked request. Body starts: ${text.slice(0, 200)}`);
+  }
+  if (json.status === "INVALID_CREDENTIALS") {
+    if (attempt === 0) {
+      let fresh: string;
+      try {
+        fresh = await getWebparexToken({ forceRefresh: true });
+      } catch (refreshErr) {
+        throw new Error(`Webparex token expired and auto-refresh failed: ${refreshErr instanceof Error ? refreshErr.message : refreshErr}`);
+      }
+      return webparexFetch<T>(url, init, fresh, { priority, _attempt: attempt + 1, _rlAttempt: rlAttempt });
+    }
+    throw new Error("Webparex token expired — auto-refresh retry also failed (INVALID_CREDENTIALS again)");
+  }
+  return json;
+}
+
+// Kept as an alias for existing callers (sync route, order-management) — the
+// multi-retry 429 backoff now lives inside webparexFetch itself.
+export async function webparexFetchWithRetry<T>(url: string, init: RequestInit, token: string, opts?: WebparexFetchOpts): Promise<T> {
+  return webparexFetch<T>(url, init, token, opts);
+}
+
+// webparex's activity-log `uploaded_at` (and wallet passbook `created_at`)
+// is IST wall-clock text ("5 Sep 2026, 06:32 PM"), no timezone marker. Parse
+// the components as IST, then subtract the 5:30 offset to get the true UTC
+// instant. Mirrors scripts/sync-zyvor.mjs's parsePassbookDate (that script
+// can't import this .ts module — see the token-cache comment above — so it
+// keeps its own copy).
+export function parseIstWebparexDatetime(s: string | null | undefined): Date | null {
+  const m = /^(\d{1,2}) (\w{3}) (\d{4}), (\d{1,2}):(\d{2}) (AM|PM)$/.exec(s ?? "");
+  if (!m) return null;
+  const months: Record<string, number> = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 };
+  const [, day, mon, year, hourStr, min, ampm] = m;
+  let hour = Number(hourStr) % 12;
+  if (ampm === "PM") hour += 12;
+  const utcMs = Date.UTC(Number(year), months[mon], Number(day), hour, Number(min)) - 5.5 * 3600 * 1000;
+  return new Date(utcMs);
+}
+
+export function toISTDateOnly(d: Date): string {
+  const ist = new Date(d.getTime() + 5.5 * 3600 * 1000);
+  return ist.toISOString().slice(0, 10);
+}
+
+export function defaultDateRange(): { dateFrom: string; dateTo: string } {
+  const now = new Date();
+  return {
+    dateTo: toISTDateOnly(now),
+    dateFrom: toISTDateOnly(new Date(now.getTime() - 31 * 86400_000)),
+  };
+}

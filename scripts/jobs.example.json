@@ -1,0 +1,12 @@
+[
+  {
+    "image": "assets/source/round-ottoman.jpg",
+    "prompt": "Place THIS exact ottoman (same fabric, same color, same shape — do not redesign it) in a bright Scandinavian living room with soft morning light, oak floor, linen sofa nearby. Photorealistic, eye-level, product clearly the hero.",
+    "out": "assets/generated/round-ottoman-scandi.png"
+  },
+  {
+    "image": "assets/source/cubical-pouf.jpg",
+    "prompt": "Place THIS exact cubical pouf (keep identical fabric texture, stitching and colour) in a cozy reading nook beside a window with plants. Warm, photorealistic, lifestyle catalogue look.",
+    "out": "assets/generated/cubical-pouf-nook.png"
+  }
+]

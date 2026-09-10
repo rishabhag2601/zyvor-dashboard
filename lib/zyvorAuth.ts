@@ -1,0 +1,153 @@
+import { SignJWT, jwtVerify } from "jose";
+import bcrypt from "bcryptjs";
+import { randomInt } from "node:crypto";
+
+// Zyvor's own per-user auth system — fully separate cookie/secret from
+// lib/auth.ts's shared-password session so the two can never be confused
+// with (or piggyback off) one another. Towish/Shukham are untouched.
+export const ZYVOR_COOKIE_NAME = "zyvor_session";
+
+const ZYVOR_AUTH_SECRET = process.env.ZYVOR_AUTH_SECRET ?? "dev-secret-change-me";
+const SESSION_TTL = "7d";
+const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 7;
+
+function getSecret(): Uint8Array {
+  return new TextEncoder().encode(ZYVOR_AUTH_SECRET);
+}
+
+export interface ZyvorSessionPayload {
+  sub: number; // user id
+  role: "admin" | "employee";
+}
+
+// Deliberately minimal: the session token only proves "who" and a coarse
+// role, never the module list. Every protected request re-reads role/status/
+// modules live from the DB (see middleware.ts + lib/zyvorAccess.ts) so an
+// admin revoking access takes effect on the user's very next request, not
+// just their next login.
+export async function createZyvorSessionToken(userId: number, role: "admin" | "employee"): Promise<string> {
+  return new SignJWT({ role })
+    .setProtectedHeader({ alg: "HS256" })
+    .setSubject(String(userId))
+    .setExpirationTime(SESSION_TTL)
+    .sign(getSecret());
+}
+
+export async function verifyZyvorSessionToken(token: string): Promise<ZyvorSessionPayload | null> {
+  try {
+    const { payload } = await jwtVerify(token, getSecret());
+    const sub = Number(payload.sub);
+    if (!payload.sub || !Number.isInteger(sub) || (payload.role !== "admin" && payload.role !== "employee")) return null;
+    return { sub, role: payload.role };
+  } catch {
+    return null;
+  }
+}
+
+export function zyvorSessionCookieOptions(): { httpOnly: true; secure: boolean; sameSite: "lax"; maxAge: number; path: string } {
+  return {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    maxAge: SESSION_MAX_AGE_SECONDS,
+    path: "/",
+  };
+}
+
+export async function hashPassword(password: string): Promise<string> {
+  return bcrypt.hash(password, 12);
+}
+
+export async function verifyPassword(password: string, hash: string): Promise<boolean> {
+  return bcrypt.compare(password, hash);
+}
+
+// Module-access constants live in lib/zyvorModules.ts (pure, no bcrypt/jose)
+// so client components can import them without pulling server-only crypto
+// into the browser bundle. Re-exported here so existing server-side callers
+// of lib/zyvorAuth don't need two import lines.
+export type { ModuleKey } from "./zyvorModules";
+export {
+  ALL_MODULES,
+  ADMIN_ONLY_MODULES,
+  EMPLOYEE_ASSIGNABLE_MODULES,
+  DEFAULT_EMPLOYEE_MODULES,
+  defaultModulesForRole,
+  parseModules,
+  serializeModules,
+} from "./zyvorModules";
+
+// ── Login rate limiting ─────────────────────────────────────────────────
+// In-memory sliding window, not a permanent account lockout: it never
+// touches ZyvorUser.status, so it can't be used to brick an account, and it
+// self-clears as failures age out of the window (a legitimate user who
+// mistypes a few times just waits, they're never locked out until an admin
+// intervenes). Resets on process restart, which is fine at this scale.
+const FAILURE_WINDOW_MS = 15 * 60 * 1000;
+const MAX_FAILURES = 5;
+const failureLog = new Map<string, number[]>();
+
+// scope keeps password-login failures, OTP-verify failures, and OTP-send
+// cooldowns in separate namespaces sharing the same sliding-window map, so a
+// user hammering OTP requests can't also trip (or be tripped by) the
+// password-login limiter for the same email.
+function rateLimitKey(scope: string, ip: string, email: string): string {
+  return `${scope}:${ip}:${email.toLowerCase()}`;
+}
+
+export function isRateLimited(ip: string, email: string, scope = "pwd"): boolean {
+  const key = rateLimitKey(scope, ip, email);
+  const now = Date.now();
+  const attempts = (failureLog.get(key) ?? []).filter((t) => now - t < FAILURE_WINDOW_MS);
+  failureLog.set(key, attempts);
+  return attempts.length >= MAX_FAILURES;
+}
+
+export function recordLoginFailure(ip: string, email: string, scope = "pwd"): void {
+  const key = rateLimitKey(scope, ip, email);
+  const now = Date.now();
+  const attempts = (failureLog.get(key) ?? []).filter((t) => now - t < FAILURE_WINDOW_MS);
+  attempts.push(now);
+  failureLog.set(key, attempts);
+}
+
+export function clearLoginFailures(ip: string, email: string, scope = "pwd"): void {
+  failureLog.delete(rateLimitKey(scope, ip, email));
+}
+
+// ── OTP send cooldown ────────────────────────────────────────────────────
+// Separate from the failure-window limiter above: this isn't counting
+// failures, it's a flat "don't send another code for N seconds" cooldown per
+// email+IP, so a user can't spam their own inbox (or someone else's, if they
+// don't own the email) with repeated code requests.
+const OTP_SEND_COOLDOWN_MS = 60 * 1000;
+const otpLastSent = new Map<string, number>();
+
+export function isOtpSendOnCooldown(ip: string, email: string): boolean {
+  const key = rateLimitKey("otp-send", ip, email);
+  const last = otpLastSent.get(key);
+  return last != null && Date.now() - last < OTP_SEND_COOLDOWN_MS;
+}
+
+export function markOtpSent(ip: string, email: string): void {
+  otpLastSent.set(rateLimitKey("otp-send", ip, email), Date.now());
+}
+
+// ── OTP code generation/hashing ─────────────────────────────────────────
+export const OTP_TTL_MS = 5 * 60 * 1000;
+export const OTP_MAX_ATTEMPTS = 5;
+
+export function generateOtpCode(): string {
+  return String(randomInt(0, 1_000_000)).padStart(6, "0");
+}
+
+// Same bcrypt primitive as passwords — a 6-digit code has far less entropy
+// than a password, but the short TTL + attempt cap (checked in the verify
+// route, not here) is what actually bounds guessability, not the hash choice.
+export async function hashOtp(code: string): Promise<string> {
+  return bcrypt.hash(code, 10);
+}
+
+export async function verifyOtp(code: string, hash: string): Promise<boolean> {
+  return bcrypt.compare(code, hash);
+}

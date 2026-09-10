@@ -1,0 +1,92 @@
+import type { ModuleKey } from "./zyvorModules";
+
+// Maps a page path (relative to /zyvor, e.g. pathname.slice("/zyvor".length))
+// to the module key that gates it. "/my-account" is deliberately absent —
+// every authenticated user gets it regardless of role/modules, checked
+// specially in middleware, not through this table.
+export const PAGE_MODULE_MAP: Record<string, ModuleKey> = {
+  "/": "today",
+  "/pnl": "pnl",
+  "/meta": "meta",
+  "/comments": "meta", // ad-post comment moderation — sub-feature of Meta Ads, same gate
+  "/inventory": "inventory",
+  "/shipping": "shipping",
+  "/expenses": "expenses",
+  "/automation-shopify": "content",
+  "/content-automation": "content", // pre-rebuild alt route to the same feature, not linked from nav but still a real page — gate it too
+  "/whatsapp": "whatsapp",
+  "/prompt": "prompt",
+  "/settings": "settings",
+  "/system-users": "system-users",
+};
+
+type ApiRule =
+  | { prefix: string; modules: ModuleKey[]; anyAuthenticated?: false }
+  | { prefix: string; anyAuthenticated: true };
+
+// Checked in order, first match wins — so list more specific prefixes before
+// their broader parents (e.g. shopify/sales-analytics before plain shopify).
+// Built from an explicit audit of every page under app/[store] and what API
+// paths it actually fetches (see project_zyvor_system_users memory) — not a
+// guess. Anything NOT matched here is denied by default for a zyvor session
+// (fail closed), see lib/zyvorAccess.ts's resolveApiRule + middleware.ts.
+export const API_RULES: ApiRule[] = [
+  // Low-sensitivity, cross-module utility reads — no secrets in the payload.
+  { prefix: "/api/status", anyAuthenticated: true },
+  { prefix: "/api/store", anyAuthenticated: true },
+  { prefix: "/api/chat", anyAuthenticated: true },
+  // Zyvor's own auth endpoints — /login is handled as a public path before
+  // this table is even consulted; /me, /logout, /change-password just need
+  // *a* valid session, not a specific module.
+  { prefix: "/api/zyvor-auth", anyAuthenticated: true },
+
+  // Admin-only surfaces.
+  { prefix: "/api/zyvor-users", modules: ["system-users"] },
+  // Non-secret config subset (rent/AI-cost/target settings) that Today + P&L
+  // need — must be listed before the general /api/settings rule below since
+  // resolveApiRule takes the first prefix match.
+  { prefix: "/api/settings/public", modules: ["today", "pnl", "settings"] },
+  { prefix: "/api/settings", modules: ["settings"] },
+  { prefix: "/api/shopify/callback", modules: ["settings"] },
+  { prefix: "/api/shopify/install", modules: ["settings"] },
+
+  // Shopify data reads, split by which page(s) actually call them.
+  { prefix: "/api/shopify/sales-analytics", modules: ["pnl"] },
+  { prefix: "/api/shopify/orders", modules: ["today", "pnl"] },
+  { prefix: "/api/shopify", modules: ["today", "pnl"] },
+
+  // Meta.
+  { prefix: "/api/sync/meta-creatives", modules: ["meta"] },
+  { prefix: "/api/sync/meta", modules: ["today", "meta"] },
+  { prefix: "/api/meta", modules: ["today", "meta"] },
+  { prefix: "/api/ad-comments", modules: ["meta"] },
+
+  // Cost/price data feeds Today + P&L + Settings.
+  { prefix: "/api/product-costs", modules: ["today", "pnl", "settings"] },
+  { prefix: "/api/product-prices", modules: ["today", "pnl", "settings"] },
+
+  { prefix: "/api/refresh", modules: ["today"] },
+  { prefix: "/api/bank", modules: ["pnl", "expenses"] },
+  { prefix: "/api/expenses", modules: ["expenses"] },
+  { prefix: "/api/inventory", modules: ["inventory"] },
+  { prefix: "/api/shipmozo", modules: ["shipping"] },
+  { prefix: "/api/bigship", modules: ["shipping"] },
+  { prefix: "/api/whatsapp", modules: ["whatsapp"] },
+  { prefix: "/api/prompt", modules: ["prompt"] },
+  { prefix: "/api/worknotes", modules: ["prompt"] },
+  { prefix: "/content-automation/api", modules: ["content"] },
+];
+
+export function resolvePageModule(relPath: string): ModuleKey | "my-account" | null {
+  if (relPath === "/my-account") return "my-account";
+  return PAGE_MODULE_MAP[relPath] ?? null;
+}
+
+export function resolveApiRule(pathname: string): ApiRule | null {
+  for (const rule of API_RULES) {
+    if (pathname === rule.prefix || pathname.startsWith(`${rule.prefix}/`) || pathname.startsWith(`${rule.prefix}?`)) {
+      return rule;
+    }
+  }
+  return null;
+}

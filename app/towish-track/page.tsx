@@ -1,0 +1,524 @@
+"use client";
+import { useState, useEffect } from "react";
+import { Assistant } from "next/font/google";
+
+// Standalone sibling of app/track/page.tsx (Zyvor's) — own theme, own copy,
+// own API routes (/api/towish-track, /api/towish-track/upsell). Deliberately
+// not sharing components/constants with that file so a future change to
+// Zyvor's tracking page (colors, copy, cart logic) can never leak into this
+// one, and vice versa.
+const STOREFRONT = "https://towish.in";
+
+// Matches the live towish.in storefront's theme tokens (inspected 2026-09-05):
+// warm off-white background, brown/rust accent (--color-button: 116,57,3 /
+// hover 147,74,8), 'Assistant' body font, rounded corners (unlike Zyvor's
+// sharp-edged dark theme) — a warm home-decor feel, not jewelry-brand black.
+const assistant = Assistant({ subsets: ["latin"], weight: ["400", "600", "700"] });
+
+const BG = "#FFFBF7";
+const PANEL_BG = "#ffffff";
+const BORDER = "rgba(116,57,3,0.16)";
+const BORDER_SOFT = "rgba(116,57,3,0.10)";
+const FG = "#2b1c12";
+const FG_MUTED = "rgba(43,28,18,0.62)";
+const FG_FAINT = "rgba(43,28,18,0.40)";
+const ACCENT = "#743903";
+const ACCENT_HOVER = "#934a08";
+const BUTTON_TEXT = "#ffffff";
+const SUPPORT_EMAIL = "support@towish.in";
+
+interface TimelineEvent {
+  statusLabel: string;
+  date: string | null;
+  location: string | null;
+}
+
+interface Tracking {
+  orderNumber: string | null;
+  awb: string;
+  courier: string | null;
+  items: string[];
+  status: string;
+  statusLabel: string;
+  expectedDelivery: string | null;
+  timeline: TimelineEvent[];
+  categories: string[];
+  purchasedProductIds: string[];
+}
+
+interface UpsellProduct {
+  id: string;
+  title: string;
+  handle: string;
+  imageUrl: string | null;
+  price: string | null;
+  currency: string | null;
+  variantId: string | null;
+}
+
+interface UpsellData {
+  pairing: { title: string; products: UpsellProduct[] };
+}
+
+function formatPrice(price: string | null, currency: string | null): string {
+  if (!price) return "";
+  const amt = parseFloat(price);
+  if (isNaN(amt)) return "";
+  if (currency === "INR") return `₹${Math.round(amt).toLocaleString("en-IN")}`;
+  return `${currency ?? ""} ${amt}`.trim();
+}
+
+interface OrderPick {
+  orderName: string;
+  date: string;
+  items: string[];
+}
+
+type ResultState =
+  | { kind: "idle" }
+  | { kind: "loading" }
+  | { kind: "single"; tracking: Tracking }
+  | { kind: "multiple"; orders: OrderPick[] }
+  | { kind: "not_found" }
+  | { kind: "not_shipped" }
+  | { kind: "error"; message: string };
+
+function formatDate(iso: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+}
+
+function formatDateTime(raw: string | null): string {
+  if (!raw) return "";
+  const d = new Date(raw.includes("T") ? raw : raw.replace(" ", "T"));
+  if (isNaN(d.getTime())) return raw;
+  return d.toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+}
+
+// Statuses that get a semantic color (delivery success/failure) — everything
+// else stays on-brand (accent = current step, faint = past steps).
+const STATUS_ACCENT: Record<string, string> = {
+  delivered: "#15803d",
+  rto: "#b91c1c",
+  cancelled: "#b91c1c",
+};
+
+export default function TowishTrackPage() {
+  const [query, setQuery] = useState("");
+  const [result, setResult] = useState<ResultState>({ kind: "idle" });
+  const [upsell, setUpsell] = useState<UpsellData | null>(null);
+
+  async function loadUpsell(categories: string[], excludeProductIds: string[], excludeTitles: string[]) {
+    try {
+      const params = new URLSearchParams();
+      if (categories.length > 0) params.set("categories", categories.join(","));
+      if (excludeProductIds.length > 0) params.set("exclude", excludeProductIds.join(","));
+      for (const t of excludeTitles) params.append("title", t);
+      const qs = params.toString();
+      const res = await fetch(`/api/towish-track/upsell${qs ? `?${qs}` : ""}`);
+      const data = await res.json();
+      setUpsell(data);
+    } catch {
+      // Non-critical section — leave whatever upsell state we already have.
+    }
+  }
+
+  // Upsell only loads after a successful track. Excludes the purchased
+  // category/categories and the exact purchased product(s).
+  useEffect(() => {
+    if (result.kind === "single") loadUpsell(result.tracking.categories, result.tracking.purchasedProductIds, result.tracking.items);
+    else setUpsell(null);
+  }, [result]);
+
+  async function runLookup(q: string, orderName?: string) {
+    setResult({ kind: "loading" });
+    try {
+      const res = await fetch("/api/towish-track", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query: q, orderName }),
+      });
+      const data = await res.json();
+      if (res.status === 429) {
+        setResult({ kind: "error", message: data.message || "Too many requests. Please try again shortly." });
+        return;
+      }
+      if (data.type === "single") setResult({ kind: "single", tracking: data.tracking });
+      else if (data.type === "multiple") setResult({ kind: "multiple", orders: data.orders });
+      else if (data.type === "not_found") setResult({ kind: "not_found" });
+      else if (data.type === "not_shipped") setResult({ kind: "not_shipped" });
+      else setResult({ kind: "error", message: data.message || "Something went wrong. Please try again." });
+    } catch {
+      setResult({ kind: "error", message: "Couldn't reach the server. Please try again." });
+    }
+  }
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!query.trim()) return;
+    runLookup(query.trim());
+  }
+
+  const loading = result.kind === "loading";
+
+  return (
+    <div
+      className={assistant.className}
+      style={{
+        minHeight: "100vh",
+        background: BG,
+        color: FG,
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        padding: "48px 16px",
+      }}
+    >
+      <div style={{ width: "100%", maxWidth: 460 }}>
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", marginBottom: 30 }}>
+          <a href={STOREFRONT} target="_blank" rel="noopener noreferrer" style={{ display: "block" }}>
+            {/* eslint-disable-next-line @next/next/no-img-element -- plain <img>, not next/image: avoids the optimizer and keeps this public page's asset delivery independent of the dashboard's image config */}
+            <img src="/towish-logo.png" alt="ToWish" width={220} height={65} style={{ display: "block", height: "auto", maxWidth: "260px" }} />
+          </a>
+          <h1
+            style={{
+              marginTop: 18,
+              fontSize: 24,
+              fontWeight: 700,
+              color: FG,
+              textAlign: "center",
+            }}
+          >
+            Track Your Order
+          </h1>
+        </div>
+
+        <form onSubmit={handleSubmit} style={{ background: PANEL_BG, border: `1px solid ${BORDER}`, borderRadius: 16, padding: 24, boxShadow: "0 2px 14px rgba(116,57,3,0.06)" }}>
+          <label
+            htmlFor="track-query"
+            style={{ display: "block", fontSize: 12, fontWeight: 600, color: FG_MUTED, marginBottom: 10 }}
+          >
+            Tracking number (AWB) or checkout mobile number
+          </label>
+          <input
+            id="track-query"
+            type="text"
+            inputMode="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="e.g. 9876543210 or AWB123456789"
+            style={{
+              width: "100%",
+              padding: "13px 14px",
+              fontSize: 15,
+              fontFamily: "inherit",
+              background: "#fffdfb",
+              border: `1px solid ${BORDER}`,
+              borderRadius: 10,
+              outline: "none",
+              boxSizing: "border-box",
+              color: FG,
+            }}
+          />
+          <button
+            type="submit"
+            disabled={loading || !query.trim()}
+            style={{
+              width: "100%",
+              marginTop: 14,
+              padding: "13px 14px",
+              fontSize: 14,
+              fontWeight: 700,
+              fontFamily: "inherit",
+              color: BUTTON_TEXT,
+              background: loading || !query.trim() ? "rgba(116,57,3,0.35)" : ACCENT,
+              border: "none",
+              borderRadius: 999,
+              cursor: loading || !query.trim() ? "not-allowed" : "pointer",
+              transition: "background 0.15s ease",
+            }}
+            onMouseEnter={(e) => {
+              if (!loading && query.trim()) e.currentTarget.style.background = ACCENT_HOVER;
+            }}
+            onMouseLeave={(e) => {
+              if (!loading && query.trim()) e.currentTarget.style.background = ACCENT;
+            }}
+          >
+            {loading ? "Tracking…" : "Track Order"}
+          </button>
+          <p style={{ marginTop: 14, fontSize: 12.5, color: FG_FAINT, lineHeight: 1.5 }}>
+            Tip: enter the 10-digit mobile number you used at checkout to find your order.
+          </p>
+        </form>
+
+        <div style={{ marginTop: 22 }}>
+          {result.kind === "not_found" && <InfoBanner text="No order found for that number. Double-check and try again, or contact support below." />}
+
+          {result.kind === "not_shipped" && (
+            <InfoBanner text="Your order has been placed but hasn't shipped yet. Please check back soon." />
+          )}
+
+          {result.kind === "error" && <InfoBanner text={result.message} tone="error" />}
+
+          {result.kind === "multiple" && (
+            <div style={{ background: PANEL_BG, border: `1px solid ${BORDER}`, borderRadius: 16, padding: 18 }}>
+              <p style={{ fontSize: 12, color: FG_MUTED, marginBottom: 12, fontWeight: 600 }}>
+                {result.orders.length} orders found — select one
+              </p>
+              {result.orders.map((o) => (
+                <button
+                  key={o.orderName}
+                  onClick={() => runLookup(query.trim(), o.orderName)}
+                  style={{
+                    display: "block",
+                    width: "100%",
+                    textAlign: "left",
+                    padding: "13px 14px",
+                    marginBottom: 8,
+                    background: "#fffdfb",
+                    border: `1px solid ${BORDER_SOFT}`,
+                    borderRadius: 12,
+                    cursor: "pointer",
+                    color: FG,
+                    fontFamily: "inherit",
+                  }}
+                >
+                  <div style={{ fontWeight: 700, fontSize: 14 }}>Order {o.orderName}</div>
+                  <div style={{ fontSize: 12.5, color: FG_MUTED, marginTop: 3 }}>
+                    {formatDate(o.date)}
+                    {o.items.length > 0 ? ` · ${o.items.slice(0, 2).join(", ")}${o.items.length > 2 ? "…" : ""}` : ""}
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {result.kind === "single" && <TrackingResult tracking={result.tracking} />}
+          {result.kind === "single" && upsell && upsell.pairing.products.length > 0 && (
+            <div style={{ marginTop: 32 }}>
+              <PairingGrid pairing={upsell.pairing} />
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div style={{ width: "100%", maxWidth: 460, marginTop: 48, textAlign: "center", fontSize: 12, color: FG_FAINT }}>
+        Need help? Write to{" "}
+        <a href={`mailto:${SUPPORT_EMAIL}`} style={{ color: FG_MUTED, fontWeight: 600, textDecoration: "underline", textUnderlineOffset: 3 }}>
+          {SUPPORT_EMAIL}
+        </a>{" "}
+        · ToWish
+      </div>
+    </div>
+  );
+}
+
+function PairingGrid({ pairing }: { pairing: UpsellData["pairing"] }) {
+  const [addedId, setAddedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!addedId) return;
+    const t = setTimeout(() => setAddedId(null), 2500);
+    return () => clearTimeout(t);
+  }, [addedId]);
+
+  // Shopify's shorthand cart permalink (/cart/{variant}:{qty}) always lands
+  // on native /checkout regardless of any return_to param — confirmed live
+  // for Zyvor's identical storefront cart, same Shopify platform behavior
+  // applies here. The /cart/add GET endpoint is the one that actually honors
+  // return_to, landing back on the real store cart. Opened in a new tab
+  // (cross-domain: this page is track.towish.in, the cart lives on
+  // towish.in) so the tracking tab stays open and we can show an in-page
+  // "Added" confirmation.
+  function handleAddToCart(p: UpsellProduct) {
+    if (!p.variantId) return;
+    window.open(`${STOREFRONT}/cart/add?id=${p.variantId}&quantity=1&return_to=${encodeURIComponent("/cart")}`, "_blank", "noopener,noreferrer");
+    setAddedId(p.id);
+  }
+
+  return (
+    <div>
+      <div style={{ fontSize: 15, fontWeight: 700, color: FG, marginBottom: 16, textAlign: "center" }}>
+        {pairing.title}
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 14 }}>
+        {pairing.products.map((p) => {
+          const added = addedId === p.id;
+          return (
+            <div key={p.id} style={{ background: PANEL_BG, border: `1px solid ${BORDER}`, borderRadius: 16, overflow: "hidden", display: "flex", flexDirection: "column", boxShadow: "0 2px 10px rgba(116,57,3,0.05)" }}>
+              <a href={`${STOREFRONT}/products/${p.handle}`} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "none", color: FG, display: "block" }}>
+                <div style={{ width: "100%", aspectRatio: "1 / 1", background: "#fdf6ef", overflow: "hidden" }}>
+                  {p.imageUrl && (
+                    // eslint-disable-next-line @next/next/no-img-element -- storefront-hosted CDN image, no local optimizer involved
+                    <img src={p.imageUrl} alt={p.title} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                  )}
+                </div>
+                <div style={{ padding: "10px 10px 0" }}>
+                  <div
+                    style={{
+                      fontSize: 12.5,
+                      lineHeight: 1.35,
+                      color: FG,
+                      overflow: "hidden",
+                      display: "-webkit-box",
+                      WebkitLineClamp: 2,
+                      WebkitBoxOrient: "vertical",
+                      minHeight: "2.7em",
+                    }}
+                  >
+                    {p.title}
+                  </div>
+                  {p.price && <div style={{ fontSize: 12.5, color: ACCENT, marginTop: 5, fontWeight: 700 }}>{formatPrice(p.price, p.currency)}</div>}
+                </div>
+              </a>
+
+              {p.variantId ? (
+                <button
+                  type="button"
+                  onClick={() => handleAddToCart(p)}
+                  style={{
+                    display: "block",
+                    margin: 10,
+                    marginTop: 10,
+                    padding: "9px 10px",
+                    fontSize: 12,
+                    fontWeight: 700,
+                    textAlign: "center",
+                    color: added ? ACCENT : BUTTON_TEXT,
+                    background: added ? "transparent" : ACCENT,
+                    border: added ? `1px solid ${ACCENT}` : "none",
+                    borderRadius: 999,
+                    fontFamily: "inherit",
+                    cursor: "pointer",
+                  }}
+                >
+                  {added ? "Added ✓" : "Add to Cart"}
+                </button>
+              ) : (
+                <a
+                  href={`${STOREFRONT}/products/${p.handle}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    display: "block",
+                    margin: 10,
+                    marginTop: 10,
+                    padding: "9px 10px",
+                    fontSize: 12,
+                    fontWeight: 700,
+                    textAlign: "center",
+                    color: BUTTON_TEXT,
+                    background: ACCENT,
+                    borderRadius: 999,
+                    textDecoration: "none",
+                  }}
+                >
+                  Select Options
+                </a>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function InfoBanner({ text, tone = "neutral" }: { text: string; tone?: "neutral" | "error" }) {
+  const borderColor = tone === "error" ? "#b91c1c" : ACCENT;
+  const textColor = tone === "error" ? "#b91c1c" : FG_MUTED;
+  return (
+    <div style={{ background: PANEL_BG, border: `1px solid ${BORDER}`, borderLeft: `4px solid ${borderColor}`, borderRadius: 14, padding: "16px 18px", color: textColor, fontSize: 14, lineHeight: 1.5 }}>
+      {text}
+    </div>
+  );
+}
+
+function TrackingResult({ tracking }: { tracking: Tracking }) {
+  const accent = STATUS_ACCENT[tracking.status] ?? ACCENT;
+  return (
+    <div style={{ background: PANEL_BG, border: `1px solid ${BORDER}`, borderRadius: 16, overflow: "hidden", boxShadow: "0 2px 14px rgba(116,57,3,0.06)" }}>
+      <div style={{ padding: "20px 22px", borderBottom: `1px solid ${BORDER_SOFT}` }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: 14 }}>
+          <div>
+            <div style={{ fontSize: 11, textTransform: "uppercase", letterSpacing: "0.5px", color: FG_FAINT, fontWeight: 600 }}>
+              {tracking.orderNumber ? `Order ${tracking.orderNumber}` : "Tracking"}
+            </div>
+            {tracking.items.length > 0 && <div style={{ fontSize: 14, color: FG, marginTop: 4 }}>{tracking.items.slice(0, 3).join(", ")}</div>}
+          </div>
+          <span
+            style={{
+              fontSize: 11,
+              fontWeight: 700,
+              color: accent,
+              border: `1px solid ${accent}`,
+              borderRadius: 999,
+              padding: "6px 12px",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {tracking.statusLabel}
+          </span>
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, fontSize: 12.5 }}>
+          <div>
+            <div style={{ color: FG_FAINT, textTransform: "uppercase", fontSize: 10.5, fontWeight: 600 }}>AWB</div>
+            <div style={{ color: FG, fontWeight: 600, marginTop: 3 }}>{tracking.awb}</div>
+          </div>
+          {tracking.courier && (
+            <div>
+              <div style={{ color: FG_FAINT, textTransform: "uppercase", fontSize: 10.5, fontWeight: 600 }}>Courier</div>
+              <div style={{ color: FG, fontWeight: 600, marginTop: 3 }}>{tracking.courier}</div>
+            </div>
+          )}
+          {tracking.expectedDelivery && (
+            <div>
+              <div style={{ color: FG_FAINT, textTransform: "uppercase", fontSize: 10.5, fontWeight: 600 }}>Expected Delivery</div>
+              <div style={{ color: FG, fontWeight: 600, marginTop: 3 }}>{formatDate(tracking.expectedDelivery)}</div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div style={{ padding: "20px 22px" }}>
+        {tracking.timeline.length > 0 ? (
+          <>
+            <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: FG_MUTED, marginBottom: 16 }}>
+              Tracking History
+            </div>
+            <div style={{ position: "relative", paddingLeft: 20 }}>
+              <div style={{ position: "absolute", left: 5, top: 5, bottom: 4, width: 1, background: BORDER }} />
+              {tracking.timeline.map((ev, i) => (
+                <div key={i} style={{ position: "relative", marginBottom: 18 }}>
+                  <div
+                    style={{
+                      position: "absolute",
+                      left: -20,
+                      top: 4,
+                      width: 9,
+                      height: 9,
+                      borderRadius: "50%",
+                      background: i === 0 ? accent : "#fffdfb",
+                      border: `1.5px solid ${i === 0 ? accent : FG_FAINT}`,
+                      boxShadow: i === 0 ? `0 0 0 3px rgba(116,57,3,0.08)` : "none",
+                    }}
+                  />
+                  <div style={{ fontSize: 13.5, fontWeight: 600, color: i === 0 ? FG : "rgba(43,28,18,0.75)" }}>{ev.statusLabel}</div>
+                  <div style={{ fontSize: 12, color: FG_FAINT, marginTop: 2 }}>
+                    {formatDateTime(ev.date)}
+                    {ev.location ? ` · ${ev.location}` : ""}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
+        ) : (
+          <p style={{ fontSize: 13, color: FG_FAINT }}>Tracking details will appear here once your order ships.</p>
+        )}
+      </div>
+    </div>
+  );
+}

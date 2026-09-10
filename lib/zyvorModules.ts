@@ -1,0 +1,50 @@
+// Pure, dependency-free module-access constants — split out of lib/zyvorAuth.ts
+// so client components ("use client" pages like System Users / Sidebar) can
+// import the module list without pulling bcrypt/jose into the client bundle.
+export type ModuleKey =
+  | "today" | "pnl" | "meta" | "shipping" | "inventory" | "expenses"
+  | "content" | "prompt" | "whatsapp" | "settings" | "system-users";
+
+export const ALL_MODULES: { key: ModuleKey; label: string }[] = [
+  { key: "today", label: "Today" },
+  { key: "pnl", label: "P&L" },
+  { key: "meta", label: "Meta Ads" },
+  { key: "shipping", label: "Shipping" },
+  { key: "inventory", label: "Inventory" },
+  { key: "expenses", label: "Expenses" },
+  { key: "content", label: "Content" },
+  { key: "prompt", label: "Prompt Notes" },
+  { key: "whatsapp", label: "WhatsApp" },
+  { key: "settings", label: "Settings" },
+  { key: "system-users", label: "System Users" },
+];
+
+// Settings holds live API credentials; System Users controls everyone's
+// access. Both must be unreachable by non-admins regardless of what's ticked
+// in their stored modules list — enforcement checks role, not the list, for
+// these two (see lib/zyvorAccess.ts / middleware.ts). Never offered as a
+// checkbox for an employee in the System Users UI either.
+export const ADMIN_ONLY_MODULES = new Set<ModuleKey>(["settings", "system-users"]);
+
+export const EMPLOYEE_ASSIGNABLE_MODULES = ALL_MODULES.filter((m) => !ADMIN_ONLY_MODULES.has(m.key));
+
+export const DEFAULT_EMPLOYEE_MODULES: ModuleKey[] = ["shipping", "expenses", "inventory", "content", "prompt"];
+
+export function defaultModulesForRole(role: "admin" | "employee"): ModuleKey[] {
+  return role === "admin" ? ALL_MODULES.map((m) => m.key) : [...DEFAULT_EMPLOYEE_MODULES];
+}
+
+export function parseModules(json: string): ModuleKey[] {
+  try {
+    const arr = JSON.parse(json);
+    if (!Array.isArray(arr)) return [];
+    return arr.filter((k): k is ModuleKey => ALL_MODULES.some((m) => m.key === k));
+  } catch {
+    return [];
+  }
+}
+
+export function serializeModules(modules: ModuleKey[]): string {
+  const valid = modules.filter((k) => ALL_MODULES.some((m) => m.key === k));
+  return JSON.stringify([...new Set(valid)]);
+}

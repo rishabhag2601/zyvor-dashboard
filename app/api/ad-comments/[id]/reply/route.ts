@@ -1,0 +1,50 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getActiveBrand } from "@/lib/activeStore";
+import { getDb } from "@/lib/db";
+import { getZyvorSessionUser } from "@/lib/zyvorSession";
+import { getPageToken } from "@/lib/adComments/pageToken";
+import { replyToComment } from "@/lib/adComments/graph";
+
+// Manual reply — the Approve/Edit/Send action for GOOD comments. Honest on
+// failure: a permission_pending/token_error result is returned as-is, never
+// swallowed into a fake "sent".
+export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const brand = await getActiveBrand();
+  const id = (await params).id;
+  const body = await req.json().catch(() => ({}));
+  const message = typeof body.message === "string" ? body.message.trim() : "";
+  if (!message) return NextResponse.json({ error: "message required" }, { status: 400 });
+
+  const db = getDb(brand);
+  const comment = await db.adComment.findUnique({ where: { id } });
+  if (!comment || comment.brand !== brand) return NextResponse.json({ error: "not found" }, { status: 404 });
+
+  const user = await getZyvorSessionUser();
+  const actor = user ? `user:${user.email}` : "user";
+
+  let result: Awaited<ReturnType<typeof replyToComment>>;
+  try {
+    const pageToken = await getPageToken();
+    result = await replyToComment(id, message, pageToken);
+  } catch (e) {
+    result = { ok: false, reason: "token_error", error: e instanceof Error ? e.message : "failed to mint page token" };
+  }
+
+  await db.adCommentLog.create({
+    data: {
+      brand,
+      commentId: id,
+      action: "reply",
+      actor,
+      before: JSON.stringify({ message: comment.message }),
+      after: JSON.stringify(result.ok ? { reply: message } : result),
+      ok: result.ok,
+      error: result.ok ? "" : result.error,
+    },
+  });
+
+  if (!result.ok) return NextResponse.json({ ok: false, reason: result.reason, error: result.error });
+
+  await db.adComment.update({ where: { id }, data: { status: "replied", moderatedAt: new Date() } });
+  return NextResponse.json({ ok: true });
+}

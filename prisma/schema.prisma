@@ -1,0 +1,867 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model Expense {
+  id            Int      @id @default(autoincrement())
+  brand         String   @default("towish")
+  date          DateTime
+  category      String
+  amount        Float
+  paymentMethod String   @default("upi")
+  notes         String?
+  isRecurring   Boolean  @default(false)
+  frequency     String?
+  createdAt     DateTime @default(now())
+}
+
+model Setting {
+  key   String @id
+  value String
+}
+
+// Shared work journal — one log across all brands. Always queried via mainDb
+// (never getDb(brand)), same as Setting/MetaAdvisorMessage. The table exists
+// in zyvor.db too purely because the schema is pushed to both DBs, but it's
+// never read/written there.
+model WorkNote {
+  id        Int      @id @default(autoincrement())
+  date      String   // "YYYY-MM-DD", the day the entry belongs to
+  category  String   // "operational" | "tech"
+  body      String
+  author    String?
+  done      Boolean  @default(false)
+  doneAt    DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([date])
+}
+
+// Zyvor's per-user auth + RBAC. Only ever queried via getDb("zyvor") — the
+// table exists in dev.db too purely because the schema is shared/pushed to
+// both DBs (see lib/db.ts), same as every other brand-agnostic model here;
+// towish/shukham keep the separate shared-password system in lib/auth.ts.
+model ZyvorUser {
+  id           Int       @id @default(autoincrement())
+  email        String    @unique
+  name         String?
+  // Nullable: an OTP-only user (no password set by admin) can still log in
+  // via email code — see ZyvorOtp / /api/zyvor-auth/otp/*. Login route must
+  // treat null as an automatic reject for the password path, never compare.
+  passwordHash String?
+  role         String // "admin" | "employee"
+  status       String    @default("active") // "active" | "disabled"
+  modules      String    @default("[]") // JSON-encoded string[] of module keys
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  lastLoginAt  DateTime?
+  createdBy    Int? // ZyvorUser.id of the admin who created this account, null for the original seed admin
+}
+
+// One active login code per user at a time — a fresh request deletes any
+// prior row for that userId before creating the new one (see /api/zyvor-auth/
+// otp/request). codeHash is bcrypt like passwordHash, never the raw code.
+model ZyvorOtp {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  codeHash  String
+  expiresAt DateTime
+  attempts  Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model BankEntry {
+  id        Int      @id @default(autoincrement())
+  brand     String   @default("towish")
+  date      DateTime
+  balance   Float
+  notes     String?
+  createdAt DateTime @default(now())
+}
+
+// Shipment tracking. Originally Bigship-backed; now Shipmozo is the active
+// provider (see app/api/shipmozo). `provider` distinguishes historical Bigship
+// rows (kept as-is) from new Shipmozo shipments. `orderId` is the Shipmozo
+// order_id (== our order id); legacy `bigshipOrderId` is retained (nullable) so
+// the 191 pre-migration rows survive untouched.
+model Shipment {
+  id                Int       @id @default(autoincrement())
+  brand             String    @default("towish")
+  provider          String    @default("shipmozo") // shipmozo | bigship (legacy)
+  shopifyOrderName  String?
+  bigshipOrderId    String?   @unique // legacy Bigship order id (historical rows)
+  orderId           String?   @unique // Shipmozo order_id
+  referenceId       String?   // Shipmozo reference_id
+  awbNumber         String?
+  lrNumber          String?   // Lorry Receipt number
+  status            String    @default("pending")
+  rtoDelivered      Boolean   @default(false) // true once RTO leg physically completes (re-pack-ready); status alone only says "rto" (in-progress or done)
+  orderTags         String?   // JSON array of webparex order_tags (UNDELIVERED, fastrr, low, SR_STANDARD, rto_prediction_*, ...) — captured at bulk status-sync time, not fetched per-row
+  shimozoInternalId Int?      // webparex's internal numeric `id` (e.g. 17708847) — NOT orderId/awb. Required by the label + cancel endpoints. Captured at bulk status-sync time, same as orderTags.
+  courier           String?
+  courierId         String?   // Shipmozo courier_id (from rate-calculator)
+  paymentType       String?   // PREPAID | COD
+  codAmount         Float?
+  shippingCost      Float?
+  warehouseId       String?
+  pickupScheduled   Boolean   @default(false)
+  orderDate         DateTime?
+  expectedDelivery  DateTime?
+  statusUpdatedAt   DateTime?
+  lastSynced        DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  // Adaptive track-order polling (sync-zyvor.mjs Stage 4) — replaces "poll
+  // every non-terminal shipment every 5 min" with a per-shipment schedule
+  // keyed off status + how long it's sat unchanged. lastPolledAt is every
+  // attempt (success or fail), distinct from lastSynced (UI-facing, only
+  // set on a successful response). lastStatusChangeAt is set ONLY when the
+  // computed status differs from the previous one — deliberately not reused
+  // from statusUpdatedAt, which the courier's own status_time overwrites on
+  // almost every poll even without a real state change, so it can't answer
+  // "how long has this actually sat still" on its own. nextPollDueAt is
+  // precomputed so the poll query is a plain indexed range filter instead of
+  // recomputing a per-status CASE expression against "now" every cron tick.
+  lastPolledAt       DateTime?
+  lastStatusChangeAt DateTime?
+  nextPollDueAt      DateTime?
+  pollNoChangeStreak Int       @default(0)
+
+  // Circuit breaker for track-order polling: a shipment whose AWB is
+  // permanently unrecognized by Shipmozo (bad AWB, provider-side data issue)
+  // otherwise gets retried forever every FAILURE_RETRY_MINUTES with zero
+  // chance of success. trackingFailedCount counts CONSECUTIVE failures
+  // (reset to 0 on any successful poll); once it hits
+  // TRACKING_FAILURE_THRESHOLD (sync-zyvor.mjs), trackingBroken flips true
+  // and the shipment is excluded from future polling until someone
+  // investigates and manually clears it.
+  trackingFailedCount Int     @default(0)
+  trackingBroken      Boolean @default(false)
+
+  // Push-Order / Push-Return-Order: the other party's contact + address. Same
+  // columns serve both flows (forward destination vs. return pickup origin) —
+  // it's the same physical person/place either way.
+  orderType               String?
+  consigneeName           String?
+  consigneePhone          String?
+  consigneeAlternatePhone String?
+  consigneeEmail          String?
+  consigneeAddressLine1   String?
+  consigneeAddressLine2   String?
+  consigneePinCode        String?
+  consigneeCity           String?
+  consigneeState          String?
+  productDetail           String?   // JSON snapshot of product_detail array sent
+  weightGrams             Float?
+  lengthCm                Float?
+  widthCm                 Float?
+  heightCm                Float?
+  gstEwaybillNumber       String?
+  gstinNumber             String?
+  returnReasonId          Int?      // push-return-order only
+  customerRequest         String?   // push-return-order only, e.g. "REFUND"
+  reasonComment           String?   // push-return-order only
+  courierService          String?   // auto-assign-order's courier_company_service
+  labelGeneratedAt        DateTime? // get-order-label
+  // Print Labels bulk flow (rebuilt 2026-08-24) — state-based "was this
+  // printed" tracking, distinct from labelGeneratedAt (single-row Actions
+  // menu "Label" preview, unrelated to the bulk print run). labelPrintedAwb
+  // is compared against the CURRENT awbNumber to detect re-books: if an
+  // order got cancelled and rebooked under a new AWB, the old AWB no longer
+  // matches, so it reads as "not printed" again automatically — no manual
+  // clear needed for the common re-book case.
+  labelPrintedAt          DateTime?
+  labelPrintedAwb         String?
+  labelPrintBatch         String?   // groups one Generate Labels run together, e.g. ISO timestamp of that run
+
+  @@index([shopifyOrderName])
+  // Report tab: grouped aggregation queries filter by brand+provider+orderDate
+  // range then GROUP BY status / consigneePinCode / consigneeCity — one
+  // composite index per query shape, so aggregation stays index-backed as
+  // the table grows instead of a full scan.
+  @@index([brand, provider, orderDate])
+  @@index([brand, provider, status])
+  @@index([brand, provider, consigneePinCode])
+  @@index([brand, provider, consigneeCity])
+  // Stage 4's due-shipment query: brand+provider+status (terminal exclusion)
+  // + nextPollDueAt (due-now filter) — this is the index the whole adaptive
+  // polling optimization depends on to stay a cheap range scan as the table
+  // grows, instead of a full scan of every non-terminal row every cron tick.
+  @@index([brand, provider, status, nextPollDueAt])
+  // Shipments tab server-side pagination (2026-08-27) — courier multi-select filter.
+  @@index([brand, provider, courier])
+}
+
+// Track-Order's scan_detail timeline — append-only log, one row per scan event.
+model ShipmentTrackingEvent {
+  id        Int      @id @default(autoincrement())
+  brand     String
+  orderId   String
+  awbNumber String?
+  eventTime String?  // live API's scan_detail.date (PDF documents status_time — actual field is `date`)
+  status    String?
+  location  String?
+  remark    String?
+  raw       String   // full raw scan_detail entry, JSON
+  fetchedAt DateTime @default(now())
+
+  // 28,692 rows at 20x the parent Shipment table's size with no index beyond
+  // the PK before this — NDR/RTO reason lookups and the chat agent's
+  // getOrderTimeline both filter by brand+orderId or brand+awbNumber.
+  @@index([brand, orderId])
+  @@index([brand, awbNumber])
+}
+
+// Locally-queued NDR reattempt/RTO requests. Shipmozo's v1 API has no action
+// endpoint for these (confirmed against official docs 2026-08-15) — this is
+// the holding queue until Shipmozo exposes one. See submitNdrActionToShipmozo()
+// in app/api/shipmozo/ndr.ts, the single spot that'll wire the real call.
+model NdrAction {
+  id           Int      @id @default(autoincrement())
+  brand        String
+  orderId      String
+  awb          String?
+  action       String   // REATTEMPT | RTO
+  addressNotes String?
+  // REATTEMPT: real webparex ticket outcome — TICKET_RAISED | ALREADY_OPEN | FAILED.
+  // RTO: still QUEUED — no confirmed action endpoint for it yet (see ndr.ts).
+  status       String   @default("QUEUED")
+  ticketId     String?  // webparex ticket_id (e.g. "#RA916487"), when known — null on create (API doesn't return one) or on ALREADY_OPEN if not looked up
+  responseNote String?  // raw webparex message, for audit
+  createdAt    DateTime @default(now())
+
+  @@index([brand, orderId])
+}
+
+// Internal NDR call-outcome log — team's own record of "did we call the
+// customer about this NDR and what happened", separate from the courier's
+// tracking scans. Never synced externally. One outcome per order, overwritten
+// on each save (same pattern as OrderComment, not OrderCall's call1/call2 —
+// NDR only needs a single current outcome).
+model NdrCall {
+  id        Int      @id @default(autoincrement())
+  brand     String
+  orderName String   // Shopify order name, matches Order.name / Shipment.shopifyOrderName
+  outcome   String   // CALL_CONFIRMED | REFUSED_ON_CALL
+  calledAt  DateTime @default(now())
+  calledBy  String?
+
+  @@unique([brand, orderName])
+}
+
+// Audit log for the real Shimozo shipment-cancel action (destructive,
+// irreversible against the courier panel) — every attempt, success or
+// failure, so there's always a record of who cancelled what and when, plus
+// the raw webparex response for troubleshooting a rejected cancel.
+model ShipmentCancelLog {
+  id            Int      @id @default(autoincrement())
+  brand         String
+  shipmentId    Int
+  orderName     String?
+  shimozoId     String?  // Shipmozo order_id (e.g. "55063GR1716"), for readability in the log
+  status        String   // SUCCESS | FAILED
+  responseNote  String?  // raw webparex message, for audit
+  createdAt     DateTime @default(now())
+  createdBy     String?
+
+  @@index([brand, shipmentId])
+}
+
+// Rate-Calculator: full request + response logged per quote, for future
+// rate-shopping analysis. Nothing consumes this yet — captured for later.
+model ShipmozoRateQuote {
+  id              Int      @id @default(autoincrement())
+  brand           String
+  orderId         String?
+  pickupPincode   String
+  deliveryPincode String
+  paymentType     String
+  shipmentType    String
+  orderAmount     Float?
+  weightGrams     Float?
+  dimensions      String   // JSON, request's dimensions array
+  response        String   // JSON, raw courier list returned
+  createdAt       DateTime @default(now())
+}
+
+// Pincode-Serviceability check log.
+model ShipmozoPincodeCheck {
+  id              Int      @id @default(autoincrement())
+  brand           String
+  pickupPincode   String
+  deliveryPincode String
+  serviceable     Boolean
+  checkedAt       DateTime @default(now())
+}
+
+// Cached mirror of Get-Return-Reason, same pattern as Warehouse/Get-Warehouses.
+model ShipmozoReturnReason {
+  id         Int      @id @default(autoincrement())
+  brand      String
+  shipmozoId Int
+  title      String
+  syncedAt   DateTime @default(now()) @updatedAt
+
+  @@unique([brand, shipmozoId])
+}
+
+// Cached mirror of Shipmozo warehouses (Get-Warehouses). warehouse `shipmozoId`
+// is required when pushing orders.
+model Warehouse {
+  id             Int      @id @default(autoincrement())
+  brand          String
+  shipmozoId     String
+  addressTitle   String
+  name           String?
+  phone          String?
+  altPhone       String?
+  email          String?
+  addressLineOne String   @default("")
+  addressLineTwo String?
+  pincode        String   @default("")
+  city           String?
+  state          String?
+  country        String?
+  isDefault      Boolean  @default(false)
+  status         String   @default("ACTIVE")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @default(now()) @updatedAt
+
+  @@unique([brand, shipmozoId])
+}
+
+// Real webparex.in passbook rows (Shipmozo's actual wallet ledger) — the ground
+// truth for shipping/RTO deductions, replacing the shippingCost estimate on
+// Shipment. `passbookId` is webparex's own row id (stable, used as unique key).
+// `amount` is signed: DEBIT negative, CREDIT positive. `category` is derived
+// from `narration` (see scripts/sync-zyvor.mjs categorizeNarration) — narration
+// itself is kept verbatim so anything bucketed OTHER can still be broken out.
+model WalletTransaction {
+  id         Int      @id @default(autoincrement())
+  brand      String
+  passbookId Int
+  txnDate    DateTime // event date the deduction/credit happened (parsed from webparex's IST wall-clock created_at)
+  orderId    String? // webparex order_id, e.g. "55063GR1733" — matches Shipment.orderId
+  awb        String?
+  narration  String
+  category   String // FORWARD_SHIPPING | RTO_SHIPPING | CANCEL_REFUND | OTHER
+  type       String // DEBIT | CREDIT (as returned by webparex)
+  amount     Float // signed
+  balance    Float?
+  raw        String // full raw passbook row, JSON
+  syncedAt   DateTime @default(now())
+
+  @@unique([brand, passbookId])
+  @@index([brand, txnDate])
+  @@index([brand, orderId])
+}
+
+model Order {
+  id                String   @id
+  brand             String   @default("towish")
+  name              String
+  createdAt         DateTime
+  customerName      String
+  totalPrice        Float
+  financialStatus   String
+  fulfillmentStatus String
+  lineItemCount     Int
+  lineItems         String
+  phone             String?
+  email             String?
+  checkoutId        String?
+  tags              String   @default("[]") // JSON array of Shopify order tags (e.g. COD_CONFIRMED/COD_CANCELLED from GoKwik Engage)
+  cancelledAt       DateTime? // Shopify's own cancellation timestamp — distinct from financialStatus=VOIDED. NOT used for net_items_sold netting (see RefundLineItem below) — verified live that Shopify's own metric ignores cancellation status entirely and nets purely by refund date.
+  syncedAt          DateTime @default(now()) @updatedAt
+
+  @@index([brand, createdAt])
+  // Shipments tab server-side pagination (2026-08-27) — join key for
+  // Shipment.shopifyOrderName = Order.name, was unindexed.
+  @@index([brand, name])
+}
+
+// Per-refund-line-item ledger row, dated by the REFUND's own creation date —
+// not the parent order's. Required for Product_Quantity tab's net_items_sold
+// to match Shopify's own metric exactly: verified live via ShopifyQL that
+// Shopify computes net_items_sold as TWO independent date-scoped sums over a
+// queried range — gross quantity from orders CREATED in range, minus
+// refunded quantity from refunds themselves CREATED in range — not "orders
+// created in range, netted against their own refunds regardless of when the
+// refund happened." A refund/cancellation that happens after a historical
+// window has closed does NOT retroactively reduce that window's count (e.g.
+// order #1994 refunded 17 min after creation, same IST day → nets out;
+// order #1985 refunded the NEXT day → does NOT net out for the day it was
+// sold, even though it's the exact same "cancelled, ₹0 VOID" refund shape).
+// Transaction kind (VOID vs REFUND) and restockType turned out to be
+// irrelevant — ANY refund line item nets, dated by refund.createdAt alone.
+model RefundLineItem {
+  id           Int      @id @default(autoincrement())
+  brand        String
+  orderId      String   // Shopify order gid — matches Order.id
+  refundId     String   // Shopify refund gid, for dedupe (one order can have multiple refunds)
+  refundDate   DateTime // refund.createdAt
+  productTitle String
+  variantId    String   @default("") // "" (not null) for no-variant products — SQLite treats NULL as distinct-per-row in a unique index, which would defeat dedup on re-sync
+  variantTitle String?
+  quantity     Int
+
+  @@unique([brand, refundId, orderId, variantId, productTitle])
+  @@index([brand, refundDate])
+}
+
+// Internal call-center log for COD confirmation — never synced to Shopify/Shipmozo.
+// Unique on (brand, orderName, callNumber) so 1st and 2nd call are distinct, each updatable.
+model OrderCall {
+  id         Int      @id @default(autoincrement())
+  brand      String
+  orderName  String   // Shopify order name, e.g. "#1234" — matches Shipment.shopifyOrderName
+  callNumber Int      // 1 or 2
+  outcome    String   // ORDER_CONFIRMED | ORDER_CANCEL | NOT_REACHABLE
+  calledAt   DateTime @default(now())
+  calledBy   String?
+
+  @@unique([brand, orderName, callNumber])
+}
+
+// Internal per-order call-center notes — never synced to Shopify/Shimozo.
+// One comment per order, overwritten on each save.
+model OrderComment {
+  id        Int      @id @default(autoincrement())
+  brand     String
+  orderName String   // Shopify order name, matches Shipment.shopifyOrderName
+  comment   String
+  updatedAt DateTime @default(now()) @updatedAt
+  updatedBy String?
+
+  @@unique([brand, orderName])
+}
+
+model ProductCost {
+  id             Int      @id @default(autoincrement())
+  brand          String
+  productId      String
+  title          String
+  product        Float    @default(0)
+  transport      Float    @default(0)
+  packaging      Float    @default(0)
+  shipping       Float    @default(0)
+  transactionFee Float    @default(0)
+  updatedAt      DateTime @updatedAt
+
+  @@unique([brand, productId])
+}
+
+model ProductPriceHistory {
+  id            Int      @id @default(autoincrement())
+  brand         String   @default("towish")
+  productType   String
+  variant       String   @default("single")
+  prepaid       Float
+  cod           Float
+  effectiveFrom String
+  createdAt     DateTime @default(now())
+
+  @@unique([brand, productType, variant, effectiveFrom])
+}
+
+model ChatMessage {
+  id        Int      @id @default(autoincrement())
+  brand     String   @default("towish")
+  role      String
+  content   String
+  createdAt DateTime @default(now())
+}
+
+model MetaAdHealth {
+  id           Int    @id @default(autoincrement())
+  date         String
+  brand        String
+  entityId     String
+  entityType   String @default("ad")
+  entityName   String
+  status       String @default("ACTIVE")
+  campaignId   String @default("")
+  campaignName String @default("")
+  adSetId      String @default("")
+  adSetName    String @default("")
+  spend        Float  @default(0)
+  impressions  Int    @default(0)
+  clicks       Int    @default(0)
+  ctr          Float  @default(0)
+  cpm          Float  @default(0)
+  cpc          Float  @default(0)
+  purchases    Int    @default(0)
+  reach        Int    @default(0)
+  dailyBudget  Float  @default(0)
+  updatedAt    String @default("")
+
+  @@unique([date, brand, entityId])
+}
+
+model MetaAdvisorMessage {
+  id        Int    @id @default(autoincrement())
+  role      String
+  content   String
+  createdAt String @default("")
+}
+
+// Daily spend/impressions/clicks split by publisher_platform (facebook, instagram,
+// audience_network, messenger) — answers "where are sales coming from".
+model MetaPlatformInsight {
+  id          Int    @id @default(autoincrement())
+  date        String
+  brand       String
+  platform    String
+  spend       Float  @default(0)
+  impressions Int    @default(0)
+  clicks      Int    @default(0)
+  purchases   Int    @default(0)
+  updatedAt   String @default("")
+
+  @@unique([date, brand, platform])
+}
+
+// One row per ad, linking it to its Meta creative (video/image/carousel) so ad
+// performance (MetaAdHealth) can be joined against creative type + thumbnail.
+// Synced separately/manually from daily metrics since creatives don't change daily.
+model MetaCreative {
+  id           Int    @id @default(autoincrement())
+  brand        String
+  adId         String
+  creativeId   String @default("")
+  objectType   String @default("")
+  thumbnailUrl String @default("")
+  videoId      String @default("")
+  imageUrl     String @default("")
+  title        String @default("")
+  body         String @default("")
+  updatedAt    String @default("")
+
+  @@unique([brand, adId])
+}
+
+model DailyMetric {
+  date             String
+  brand            String   @default("towish")
+  metaSpend        Float    @default(0)
+  impressions      Int      @default(0)
+  clicks           Int      @default(0)
+  ctr              Float    @default(0)
+  purchases        Int      @default(0)
+  roas             Float    @default(0)
+  reach            Int      @default(0)
+  shopifyOrders    Int      @default(0)
+  shopifyRevenue   Float    @default(0)
+  shopifyQuantity  Int      @default(0)
+  updatedAt        DateTime @updatedAt
+
+  @@id([date, brand])
+}
+
+// Shared cross-process token bucket — ONE row per (brand, external API), read
+// and written by BOTH the Next.js app and the standalone cron scripts so all
+// traffic against a given credential (webparex.in panel API, shipping-api.com
+// v1) draws from a single coordinated budget instead of two independent
+// per-process estimates. Written via raw @libsql/client SQL (single atomic
+// UPDATE...RETURNING, not Prisma's query builder) for the same reason
+// DailyMetric is — see lib/dailyMetric.ts and lib/rateLimiter.ts. tokens/
+// lastRefillEpoch implement a leaky bucket (smooth per-second refill, not a
+// fixed-window reset); cooldownUntilEpoch is a hard stop set from the API's
+// own 429 retry-after header, honored by every process reading this row.
+model RateLimitBucket {
+  id                 String   @id // "<brand>:<api>", e.g. "zyvor:webparex"
+  tokens             Float
+  lastRefillEpoch    Float // seconds since Unix epoch (fractional)
+  cooldownUntilEpoch Float?
+  updatedAt          DateTime @updatedAt
+}
+
+// ── AI ticket-reply agent (Zyvor NDR support tickets) ─────────────────────
+// Draft-and-approve only — nothing here ever auto-posts to webparex. See
+// lib/aiTicketDraft.ts. Auto-reply enable/scope (future graduation, still
+// inert) lives in the existing Setting KV table, not a new column here.
+
+// One row per generated draft; updated in place when the user acts on it
+// (approve/edit/reject). situationTag is a cheap keyword-heuristic category
+// (REFUSED | ADDRESS_ISSUE | NOT_REACHABLE | RESCHEDULE | COD_ISSUE | OTHER),
+// used to retrieve relevant AiApprovedExample rows for the next draft.
+model AiTicketDraft {
+  id              Int       @id @default(autoincrement())
+  brand           String
+  ticketId        String    // webparex numeric ticket id (fetchTicketConversation's `id`)
+  orderName       String    // Shopify order name, e.g. "#1670"
+  situationTag    String
+  lastCommentText String?   // the Shimozo comment this draft replies to — audit + example library
+  draftText       String?   // AI-generated reply (null when needsInput or generation failed)
+  needsInput      Boolean   @default(false)
+  needsInputNote  String?   // AI's stated reason it couldn't draft confidently
+  finalText       String?   // what was actually sent, after any edits
+  outcome         String    @default("PENDING") // PENDING | APPROVED | EDITED | REJECTED
+  errorMessage    String?   // set if generation itself failed (backend down, parse failure, etc.)
+  createdAt       DateTime  @default(now())
+  decidedAt       DateTime?
+
+  @@index([brand, ticketId])
+  @@index([brand, createdAt])
+}
+
+// Approved-reply library — every Approve/Edit-and-Send becomes a few-shot
+// example for future drafts on similar situations. Append-only, never edited.
+model AiApprovedExample {
+  id           Int      @id @default(autoincrement())
+  brand        String
+  situationTag String
+  commentText  String   // the Shimozo comment that was being replied to
+  replyText    String   // the FINAL text the user actually sent
+  wasEdited    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  @@index([brand, situationTag, createdAt])
+}
+
+// User-defined standing rules fed into every draft prompt (e.g. "if address
+// issue -> ask for corrected pincode"). Simple ordered list, active toggle.
+model AiTicketRule {
+  id        Int      @id @default(autoincrement())
+  brand     String
+  text      String
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+
+  @@index([brand, active])
+}
+
+// ── WhatsApp engagement engine ────────────────────────────────────────────
+// All models are brand-scoped so the feature lights up per-store. Provider is
+// the Meta WhatsApp Business Cloud API behind a pluggable sender; see lib/whatsapp.
+
+// A customer's WhatsApp identity + consent, keyed by brand + normalized phone.
+model WaContact {
+  id        Int      @id @default(autoincrement())
+  brand     String
+  phone     String // E.164, no '+' (e.g. 919876543210)
+  name      String?
+  email     String?
+  optedIn   Boolean  @default(true)
+  optOutAt  DateTime?
+  tags      String   @default("[]") // JSON array
+  lastOrderAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+
+  @@unique([brand, phone])
+}
+
+// A message template. `key` is our stable internal id (e.g. "order_confirmed");
+// `metaName` is the WhatsApp-approved template name. `status` mirrors WA review.
+model WaTemplate {
+  id        Int      @id @default(autoincrement())
+  brand     String
+  key       String // internal event key
+  metaName  String   @default("")
+  category  String   @default("UTILITY") // UTILITY | MARKETING | AUTHENTICATION
+  language  String   @default("en")
+  status    String   @default("DRAFT") // DRAFT | PENDING | APPROVED | REJECTED | PAUSED | DISABLED
+  headerType String  @default("NONE") // NONE | TEXT | IMAGE
+  headerText String  @default("")
+  bodyText  String // uses {{1}}, {{2}} … placeholders
+  footerText String  @default("")
+  buttons   String   @default("[]") // JSON: [{type,text,url?,phone?,example?}] — example required for a URL button whose url ends in {{1}}
+  variables String   @default("[]") // JSON: ordered var descriptors for {{n}}
+  metaTemplateId String @default("") // Meta's template id, set on successful submit
+  rejectedReason String @default("") // from Meta's rejected_reason, set on status sync
+  authConfig     String @default("{}") // JSON, only used when category=AUTHENTICATION: {addSecurityRecommendation, codeExpirationMinutes, otpType, packageName?, signatureHash?}
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+
+  @@unique([brand, key])
+}
+
+// Maps a lifecycle trigger to a template, with enable toggle + optional delay.
+model WaAutomation {
+  id          Int     @id @default(autoincrement())
+  brand       String
+  trigger     String // order_confirmed | cod_confirmation | order_paid | order_cancelled | order_shipped | out_for_delivery | order_delivered | order_rto | abandoned_cart
+  templateKey String
+  enabled     Boolean @default(false)
+  delayMinutes Int    @default(0)
+  config      String  @default("{}") // JSON: per-trigger extras (e.g. discount code)
+  updatedAt   DateTime @default(now()) @updatedAt
+
+  @@unique([brand, trigger])
+}
+
+// Every send/receipt — the delivery log and analytics source of truth.
+model WaMessage {
+  id          Int      @id @default(autoincrement())
+  brand       String
+  contactPhone String
+  direction   String   @default("out") // out | in
+  templateKey String   @default("")
+  trigger     String   @default("")
+  campaignId  Int?
+  orderName   String   @default("")
+  waMessageId String   @default("")
+  status      String   @default("queued") // queued | sent | delivered | read | failed
+  error       String   @default("")
+  body        String   @default("")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now()) @updatedAt
+}
+
+// A broadcast campaign to a segment.
+model WaCampaign {
+  id          Int      @id @default(autoincrement())
+  brand       String
+  name        String
+  templateKey String
+  segment     String   @default("{}") // JSON segment definition
+  status      String   @default("draft") // draft | scheduled | sending | sent | failed
+  scheduledAt DateTime?
+  totalCount  Int      @default(0)
+  sentCount   Int      @default(0)
+  failedCount Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now()) @updatedAt
+}
+
+// Durable queue for delayed/scheduled sends + event dedupe (abandoned cart timers,
+// delayed automations). `dedupeKey` prevents double-firing the same event.
+model WaEvent {
+  id          Int      @id @default(autoincrement())
+  brand       String
+  type        String // matches WaAutomation.trigger
+  dedupeKey   String
+  status      String   @default("pending") // pending | processing | done | skipped | failed
+  runAt       DateTime @default(now())
+  payload     String   @default("{}") // JSON snapshot for template vars
+  attempts    Int      @default(0)
+  lastError   String   @default("")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now()) @updatedAt
+
+  @@unique([brand, dedupeKey])
+}
+
+// India Post pincode -> district/state reference data, for the Shipments tab
+// name-hover "delivery place" line (Zyvor). Not brand-scoped — universal
+// geography reference, same pattern as Setting's global keys. Sourced from a
+// one-time CSV import (scripts/import-pincodes.mjs, re-runnable/upsert).
+//
+// The source CSV is India Post's own directory: one row per POST OFFICE, not
+// per pincode — 89% of pincodes have multiple post offices (village-level
+// sub-offices), so `officename` can't be a meaningful single "place". District
+// is ~92.5% unique per pincode (only ~7.5% are genuine district-boundary
+// pincodes with more than one), so district is what's stored/shown as the
+// delivery place — see the import script for the first-occurrence tie-break
+// on those boundary cases.
+model Pincode {
+  pincode  String @id
+  district String
+  state    String
+  updatedAt DateTime @default(now()) @updatedAt
+}
+
+// ── Inventory module (Zyvor) ────────────────────────────────────────────────
+// Per-variant opt-in for low-stock WhatsApp alerts + crossing-state. Selection
+// is opt-in (not all products by default) — see app/[store]/inventory. `alerted`
+// stays true while an unresolved low-stock alert is armed (fired, not yet
+// recovered to >=11) so the hourly job never re-sends while a variant stays low.
+model InventoryAlertVariant {
+  id              Int      @id @default(autoincrement())
+  brand           String
+  variantId       String   // Shopify variant numeric id
+  productId       String
+  inventoryItemId String
+  productTitle    String
+  variantTitle    String
+  sku             String   @default("")
+  selected        Boolean  @default(false)
+  alerted         Boolean  @default(false)
+  lastQty         Int?
+  updatedAt       DateTime @default(now()) @updatedAt
+
+  @@unique([brand, variantId])
+}
+
+// WhatsApp numbers that receive ops alerts (low-stock / Meta balance) — distinct
+// from WaContact, which is customer identity/consent tied to orders.
+model WaAlertRecipient {
+  id        Int      @id @default(autoincrement())
+  brand     String
+  phone     String   // E.164 without '+', normalized via lib/whatsapp/phone.ts
+  label     String   @default("")
+  createdAt DateTime @default(now())
+
+  @@unique([brand, phone])
+}
+
+// ── Meta ad-post comment moderation (Zyvor) ─────────────────────────────────
+// View/reply/hide comments on running ad posts (incl. dark posts, read via
+// effective_object_story_id). Requires pages_read_user_content (read) +
+// pages_manage_engagement (moderate) — both pending Meta App Review as of
+// 2026-09-06. Everything degrades honestly until granted (see
+// lib/adComments/graph.ts's permission_pending discrimination) — same code
+// works with zero changes once the scopes land.
+model AdComment {
+  id               String    @id // Meta's comment id — already globally unique, doubles as our dedupe key
+  brand            String
+  postId           String // effective_object_story_id (post-level, shared by AdComment rows from multiple ads/creatives)
+  adId             String    @default("")
+  adName           String    @default("")
+  parentId         String    @default("") // "" = top-level; else parent comment id (thread, from filter=stream)
+  fromId           String    @default("")
+  fromName         String    @default("")
+  message          String    @default("")
+  createdTime      DateTime
+  likeCount        Int       @default(0)
+  commentCount     Int       @default(0)
+  isHidden         Boolean   @default(false)
+  classification   String    @default("") // "" = not yet classified | GOOD | SPAM | NEGATIVE
+  classifiedReason String    @default("")
+  suggestedReply   String    @default("")
+  status           String    @default("new") // new | replied | dismissed | hidden | deleted
+  moderatedAt      DateTime?
+  syncedAt         DateTime  @default(now())
+  updatedAt        DateTime  @default(now()) @updatedAt
+
+  @@index([brand, postId])
+  @@index([brand, classification, status])
+  @@index([brand, isHidden])
+}
+
+// Every moderation action, manual or automatic — nothing happens invisibly.
+model AdCommentLog {
+  id        Int      @id @default(autoincrement())
+  brand     String
+  commentId String
+  action    String // reply | hide | unhide | delete | classify
+  actor     String // "user:<email>" | "auto"
+  before    String   @default("{}") // JSON snapshot pre-action
+  after     String   @default("{}") // JSON snapshot post-action / result
+  ok        Boolean  @default(true)
+  error     String   @default("")
+  createdAt DateTime @default(now())
+
+  @@index([brand, commentId])
+}
+
+// Auto-mode toggles, singleton row per brand, default OFF — see Part 5 of the
+// build spec: suggestion+approval is the default, auto only after opt-in, and
+// the auto path can never delete (hide only).
+model AdCommentSettings {
+  id            Int      @id @default(autoincrement())
+  brand         String   @unique
+  autoReplyGood Boolean  @default(false)
+  autoHideSpam  Boolean  @default(false)
+  updatedAt     DateTime @default(now()) @updatedAt
+}

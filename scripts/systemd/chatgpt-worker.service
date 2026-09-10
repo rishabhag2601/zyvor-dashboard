@@ -1,0 +1,23 @@
+[Unit]
+Description=ChatGPT browser worker (free img2img for towish-dashboard)
+After=network.target chatgpt-xvfb.service
+Requires=chatgpt-xvfb.service
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/towish-dashboard
+Environment=DISPLAY=:99
+Environment=PORT=8088
+# Bind all interfaces so the dockerized dashboard reaches it via host.docker.internal.
+Environment=BIND=0.0.0.0
+Environment=CHATGPT_PROFILE_DIR=/home/ubuntu/towish-dashboard/.chatgpt-profile
+# Add SEL_* overrides here if chatgpt.com selectors drift.
+ExecStart=/usr/bin/node scripts/chatgpt-worker.mjs
+Restart=always
+RestartSec=5
+# Give the browser time to come up before systemd judges it failed.
+TimeoutStartSec=60
+
+[Install]
+WantedBy=multi-user.target
