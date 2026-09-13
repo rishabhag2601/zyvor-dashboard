@@ -39,12 +39,21 @@ class ResilientClient {
   private label: string;
   private factory: () => PrismaClient;
   private client: PrismaClient;
+  // Resolves once journal_mode/busy_timeout are confirmed applied on the
+  // CURRENT `client` — every query awaits this first (see callWithRetry).
+  // Without this gate, a query issued right after construction/recycle could
+  // run on a connection whose busy_timeout is still 0 (default), racing a
+  // concurrent cron write and throwing SQLITE_BUSY instantly instead of
+  // waiting — this was live-confirmed 2026-09-14 (NDR list fatal errors
+  // immediately following a "[db:zyvor] recycling connection" log line).
+  private ready: Promise<void>;
   public readonly proxy: PrismaClient;
 
   constructor(label: string, factory: () => PrismaClient) {
     this.label = label;
     this.factory = factory;
     this.client = factory();
+    this.ready = applyPragmasWithRetry(this.client, label);
     this.proxy = this.buildProxy([]) as PrismaClient;
     this.startTimers();
   }
@@ -76,6 +85,7 @@ class ResilientClient {
   }
 
   private async callWithRetry(callPath: (string | symbol)[], args: unknown[]) {
+    await this.ready;
     try {
       return await this.invoke(this.client, callPath, args);
     } catch (err) {
@@ -83,6 +93,7 @@ class ResilientClient {
       const pathStr = callPath.join(".");
       console.error(`[db:${this.label}] connection error on ${pathStr}, recycling: ${(err as Error).message}`);
       this.recycle(`query-error:${pathStr}`);
+      await this.ready;
       try {
         return await this.invoke(this.client, callPath, args);
       } catch (err2) {
@@ -100,7 +111,9 @@ class ResilientClient {
   recycle(reason: string) {
     const old = this.client;
     console.error(`[db:${this.label}] recycling connection (${reason})`);
-    this.client = this.factory();
+    const next = this.factory();
+    this.client = next;
+    this.ready = applyPragmasWithRetry(next, this.label);
     Promise.race([old.$disconnect(), new Promise((resolve) => setTimeout(resolve, 2000))]).catch(() => {
       // best-effort — old connection may already be dead
     });
@@ -145,31 +158,52 @@ declare global {
 // above), not just once at boot.
 const SQLITE_BUSY_TIMEOUT_MS = 5000;
 
-async function applyPragmas(client: PrismaClient, label: string): Promise<void> {
-  try {
-    await client.$executeRawUnsafe("PRAGMA journal_mode=WAL;");
-    await client.$executeRawUnsafe(`PRAGMA busy_timeout=${SQLITE_BUSY_TIMEOUT_MS};`);
-  } catch (err) {
-    console.error(`[db:${label}] failed to apply PRAGMAs (journal_mode/busy_timeout):`, err instanceof Error ? err.message : err);
+const PRAGMA_RETRY_ATTEMPTS = 5;
+const PRAGMA_RETRY_DELAY_MS = 200;
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Retries instead of a single try/catch-and-give-up: setting busy_timeout
+// itself can transiently hit SQLITE_BUSY on a brand-new connection if a
+// writer holds the file lock at that exact instant, and giving up on the
+// first attempt used to leave busy_timeout stuck at its default (0) for the
+// connection's entire lifetime — every subsequent query racing a writer
+// would then throw SQLITE_BUSY immediately instead of waiting.
+async function applyPragmasWithRetry(client: PrismaClient, label: string): Promise<void> {
+  for (let attempt = 1; attempt <= PRAGMA_RETRY_ATTEMPTS; attempt++) {
+    try {
+      await client.$executeRawUnsafe("PRAGMA journal_mode=WAL;");
+      await client.$executeRawUnsafe(`PRAGMA busy_timeout=${SQLITE_BUSY_TIMEOUT_MS};`);
+      return;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (attempt === PRAGMA_RETRY_ATTEMPTS) {
+        console.error(`[db:${label}] failed to apply PRAGMAs (journal_mode/busy_timeout) after ${attempt} attempts:`, message);
+        return;
+      }
+      console.error(`[db:${label}] PRAGMA attempt ${attempt}/${PRAGMA_RETRY_ATTEMPTS} failed, retrying:`, message);
+      await sleep(PRAGMA_RETRY_DELAY_MS);
+    }
   }
 }
 
-function createPrismaClient(dbPath: string, label: string): PrismaClient {
+// Pragma application is the caller's job (ResilientClient's constructor/
+// recycle awaits it via `this.ready` before any query runs) — this just
+// builds the raw client, no fire-and-forget side effect.
+function createPrismaClient(dbPath: string): PrismaClient {
   const adapter = new PrismaLibSql({ url: `file:${dbPath}` });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const client = new PrismaClient({ adapter } as any);
-  void applyPragmas(client, label);
-  return client;
+  return new PrismaClient({ adapter } as any);
 }
 
 function createMainResilientClient(): ResilientClient {
   const dbPath = process.env.DATABASE_PATH ?? path.join(process.cwd(), "prisma", "dev.db");
-  return new ResilientClient("main", () => createPrismaClient(dbPath, "main"));
+  return new ResilientClient("main", () => createPrismaClient(dbPath));
 }
 
 function createZyvorResilientClient(): ResilientClient {
   const dbPath = process.env.ZYVOR_DATABASE_PATH ?? path.join(process.cwd(), "prisma", "zyvor.db");
-  return new ResilientClient("zyvor", () => createPrismaClient(dbPath, "zyvor"));
+  return new ResilientClient("zyvor", () => createPrismaClient(dbPath));
 }
 
 const mainResilient: ResilientClient =
