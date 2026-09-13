@@ -63,3 +63,7 @@ scratchpad*
 
 # one-off customer/order data export (contains PII, not for repo)
 wr03eWMsFzX4UoLQSkJA8l2tDI19fn.csv
+
+# caveman tooling — not part of the dashboard
+.agents/
+skills-lock.json

@@ -157,12 +157,24 @@ async function fetchAllOrders(token) {
   return all;
 }
 
-async function smGet(path) {
+async function smGet(path, attempt = 1) {
   const res = await fetch(`${SM_BASE}${path}`, {
     method: "GET",
     headers: { "Content-Type": "application/json", "public-key": SM_PUBLIC, "private-key": SM_PRIVATE },
   });
-  return res.json();
+  const text = await res.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    if (attempt < 4) {
+      const wait = 1500 * attempt;
+      console.warn(`  smGet ${path}: non-JSON response (status ${res.status}), retrying in ${wait}ms (attempt ${attempt})`);
+      await new Promise((r) => setTimeout(r, wait));
+      return smGet(path, attempt + 1);
+    }
+    console.warn(`  smGet ${path}: non-JSON response after ${attempt} attempts, treating as no-match`);
+    return { result: "0", data: [] };
+  }
 }
 
 // Mirrors app/api/shipmozo/status.ts normalizeStatus (RTO check before delivered
