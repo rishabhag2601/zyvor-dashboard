@@ -17,8 +17,11 @@ export interface ProductCostRow {
 }
 
 // GET /api/product-costs — the store's Shopify catalog merged with saved costs.
-// ?refresh=1 forces a live Shopify fetch (otherwise it's attempted and DB rows
-// are the fallback when the store has no credentials).
+// Always attempts a live Shopify fetch (no caching, no query-param gate);
+// DB-saved rows are the fallback only when Shopify is unreachable or the
+// store has no credentials (fetchShopifyProducts returns null). "Refresh
+// from Shopify" (Settings page) just re-calls this same GET — there's
+// nothing separate to trigger.
 export async function GET() {
   const brand = await getActiveBrand();
   const db = getDb(brand);

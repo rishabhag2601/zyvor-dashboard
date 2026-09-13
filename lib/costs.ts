@@ -69,6 +69,20 @@ function decodeHtmlEntities(s: string): string {
     .replace(/&#039;/g, "'");
 }
 
+// Title-match key: case, HTML entities, "&" vs "and", and stray whitespace
+// are all cosmetic variation on the same product name, not a different
+// product — pre-fix orders (no productId) synced with whichever spelling
+// Shopify's title happened to have that day, and merchants edit "&"↔"and"
+// on product pages without changing the productId. Collapsing all of these
+// to one key is what makes title-fallback matching actually work for them.
+function normalizeTitle(s: string): string {
+  return decodeHtmlEntities(s)
+    .toLowerCase()
+    .replace(/\s*&\s*/g, " and ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 /**
  * Joins a line item to its ProductCost row: Shopify productId first (exact,
  * unique on [brand, productId]), title match only as a last-resort fallback
@@ -81,14 +95,14 @@ export function makeLineMatcher(productCosts: ProductCostEntry[]) {
     (p) => p.saved !== false || p.product + p.transport + p.packaging + p.shipping + p.transactionFee > 0
   );
   const byProductId = new Map(configured.map((p) => [p.productId, p]));
-  const byTitle = new Map(configured.map((p) => [decodeHtmlEntities(p.title).toLowerCase(), p]));
+  const byTitle = new Map(configured.map((p) => [normalizeTitle(p.title), p]));
 
   return (li: { title: string; productId?: string }): ProductCostEntry | null => {
     if (li.productId) {
       const exact = byProductId.get(li.productId);
       if (exact) return exact;
     }
-    const t = decodeHtmlEntities(li.title ?? "").toLowerCase();
+    const t = normalizeTitle(li.title ?? "");
     const exactTitle = byTitle.get(t);
     if (exactTitle) return exactTitle;
     for (const [k, v] of byTitle) {
@@ -149,7 +163,7 @@ export function findUnmatchedProductCosts(
   for (const order of orders) {
     for (const li of order.lineItems ?? []) {
       if (findEntry(li)) continue;
-      const key = li.productId ?? `title:${decodeHtmlEntities(li.title ?? "").toLowerCase()}`;
+      const key = li.productId ?? `title:${normalizeTitle(li.title ?? "")}`;
       const existing = byKey.get(key);
       if (existing) {
         existing.orderCount += 1;
