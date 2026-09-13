@@ -28,6 +28,21 @@ const zyvorDb = new PrismaClient({
   adapter: new PrismaLibSql({ url: `file:${join(__dirname, "../prisma/zyvor.db")}` }),
 });
 
+// WAL + busy_timeout — this bypasses lib/db.ts's getDb() (raw PrismaClient,
+// run standalone from cron), so it must set its own pragmas or risk
+// SQLITE_BUSY against the always-running app process or the other zyvor.db
+// cron scripts. busy_timeout is per-connection, must run on this connection.
+const SQLITE_BUSY_TIMEOUT_MS = 5000;
+async function applyPragmas() {
+  try {
+    await zyvorDb.$executeRawUnsafe("PRAGMA journal_mode=WAL;");
+    await zyvorDb.$executeRawUnsafe(`PRAGMA busy_timeout=${SQLITE_BUSY_TIMEOUT_MS};`);
+  } catch (err) {
+    console.error("[sync-zyvor-return-status] failed to apply PRAGMAs (journal_mode/busy_timeout):", err instanceof Error ? err.message : err);
+  }
+}
+await applyPragmas();
+
 async function smGet(path) {
   const res = await fetch(`${SM_BASE}${path}`, {
     method: "GET",
