@@ -1,5 +1,7 @@
 # Zyvor Dashboard — Technical Blueprint
 
+> **STALE INFRA NOTICE (2026-09-13):** server migrated OCI → DigitalOcean. Every live-infra claim below (host path `/home/gkguest/Towish-dashboard`, PM2 uptime/restarts, `app.towish.in` nginx/domain, crontab contents, Node v20.20.2) describes the **old OCI box** and is no longer current. Current infra lives in `CLAUDE.md` at repo root — check there first. Claims sourced from the codebase itself (schema, route logic, business rules) below are still reliable.
+
 Audited directly from the codebase at `/home/gkguest/Towish-dashboard` on 2026-08-26 by walking routes, components, DB schema, sync scripts, env config, cron/systemd, and live DB row counts. Every claim is cited `file:line`. Where a claim is inferred rather than read verbatim, it's marked **(inferred)**.
 
 Scope: the **Zyvor** brand (`zyvor.fashion`) inside a shared multi-brand codebase (`towish`, `shukham`, `zyvor`). Shared infrastructure is called out explicitly; brand-specific gaps/exclusions for Zyvor are flagged wherever found.
