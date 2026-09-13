@@ -164,7 +164,14 @@ async function sendAlertTemplate(waCfg, templateKey, phone, bodyVars) {
 const DISPLAY_STRING_RE = /Available balance \(₹([\d,]+\.\d{2})/;
 
 async function fetchMetaBalance() {
-  const [token, account] = await Promise.all([getSetting(`${BRAND}:meta_access_token`), getSetting(`${BRAND}:meta_ad_account_id`)]);
+  // Env var wins over the Setting row — matches lib/meta.ts's resolveToken()
+  // precedence (ZYVOR_ADS_TOKEN, not the never-set ZYVOR_META_ACCESS_TOKEN
+  // name). This script can't import lib/meta.ts (standalone .mjs, no ts-node),
+  // so the precedence is mirrored here by hand — keep both in sync.
+  const p = BRAND.toUpperCase();
+  const settingToken = await getSetting(`${BRAND}:meta_access_token`);
+  const token = env[`${p}_ADS_TOKEN`] || settingToken;
+  const account = env[`${p}_META_AD_ACCOUNT_ID`] || (await getSetting(`${BRAND}:meta_ad_account_id`));
   if (!token || !account) return { ok: false, error: "Meta not configured" };
   const params = new URLSearchParams({ fields: "balance,funding_source_details", access_token: token });
   const res = await fetch(`https://graph.facebook.com/v20.0/act_${account}?${params}`);

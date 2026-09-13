@@ -6,7 +6,11 @@
 // app/api/settings/route.ts's LEGACY_TOWISH_KEYS convention.
 async function resolveToken(brand: string): Promise<string | null> {
   const p = brand.toUpperCase();
-  if (process.env[`${p}_META_ACCESS_TOKEN`]) return process.env[`${p}_META_ACCESS_TOKEN`]!;
+  // "{BRAND}_ADS_TOKEN", not "{BRAND}_META_ACCESS_TOKEN" — matches the actual
+  // .env.local convention (ZYVOR_ADS_TOKEN) and scripts/meta-sync-zyvor.mjs /
+  // lib/adComments/graph.ts, which already resolve it this way. The old
+  // "{BRAND}_META_ACCESS_TOKEN" name was never actually set for any brand.
+  if (process.env[`${p}_ADS_TOKEN`]) return process.env[`${p}_ADS_TOKEN`]!;
   if (brand === "towish" && process.env.META_ACCESS_TOKEN) return process.env.META_ACCESS_TOKEN;
   try {
     const { mainDb: db } = await import("./db");
