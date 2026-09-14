@@ -704,6 +704,24 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
     || fOrderText || fCustomerText || fMobileText || fShipmozoIdText || fAwbText || fItem || orderDateFilterOn
   );
 
+  // Derived (not a separate boolean state) so the button's highlighted state
+  // can never desync from reality — if the user manually reopens the Status/
+  // COD Confirmed/1st/2nd Call dropdowns and changes any one of them while
+  // this is "on", it correctly un-highlights instead of lying about what's
+  // actually applied.
+  const newOrdersFilterActive =
+    fStatus.size === 1 && fStatus.has("new_order")
+    && fCodStatus.size === 1 && fCodStatus.has(NONE_VALUE)
+    && fCall1.size === 1 && fCall1.has(NONE_VALUE)
+    && fCall2.size === 1 && fCall2.has(NONE_VALUE);
+  const toggleNewOrdersFilter = () => {
+    if (newOrdersFilterActive) {
+      setFStatus(new Set()); setFCodStatus(new Set()); setFCall1(new Set()); setFCall2(new Set());
+    } else {
+      setFStatus(new Set(["new_order"])); setFCodStatus(new Set([NONE_VALUE])); setFCall1(new Set([NONE_VALUE])); setFCall2(new Set([NONE_VALUE]));
+    }
+  };
+
   const statusLabel = (v: string) => (v === NONE_VALUE ? "Not set" : STATUS_MAP[v]?.label ?? v);
   const codStatusLabel = (v: string) => (v === NONE_VALUE ? "Not set" : v === "confirmed" ? "Confirmed" : v === "cancelled" ? "Cancelled" : v);
   const callOutcomeLabel = (v: string) => (v === NONE_VALUE ? "Not set" : CALL_OUTCOMES.find((o) => o.value === v)?.label ?? v);
@@ -724,6 +742,23 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
     setStats({ total: d.total ?? 0, delivered: d.delivered ?? 0, inTransit: d.inTransit ?? 0, rto: d.rto ?? 0, totalShippingCost: d.totalShippingCost ?? 0 });
   }, []);
   useEffect(() => { loadStats(); }, [loadStats]);
+
+  // "New Orders" queue size — status=new_order AND COD Confirmed/1st Call/2nd
+  // Call all blank (untouched). Reuses the main list endpoint's own
+  // server-side filtering (full-dataset count via `total`, not the loaded
+  // page) with the EXACT same NONE_VALUE sentinel + status="new_order" the
+  // filter button itself applies below, so this count can never drift from
+  // what clicking the button actually shows. Independent of the currently
+  // active UI filters — refreshed at every point that can move an order in
+  // or out of this set (sync, call outcome saved, cancel, schedule, link).
+  const [newOrdersCount, setNewOrdersCount] = useState(0);
+  const loadNewOrdersCount = useCallback(async () => {
+    const p = new URLSearchParams({ status: "new_order", codStatus: NONE_VALUE, call1: NONE_VALUE, call2: NONE_VALUE, limit: "1" });
+    const r = await fetch(`/api/shipmozo/shipments?${p.toString()}`);
+    const d = await r.json();
+    setNewOrdersCount(d.total ?? 0);
+  }, []);
+  useEffect(() => { loadNewOrdersCount(); }, [loadNewOrdersCount]);
 
   const buildQuery = useCallback(() => {
     const p = new URLSearchParams();
@@ -801,7 +836,7 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
     else {
       const secs = (d.elapsedMs / 1000).toFixed(1);
       setMsg({ kind: "ok", text: `Synced ${d.synced}, skipped ${d.skippedTerminal} (delivered/cancelled), ${d.notFound} not in Shipmozo yet${d.failed ? `, ${d.failed} failed` : ""} — ${d.apiCalls} calls, ${secs}s` });
-      await Promise.all([load(), loadStats()]);
+      await Promise.all([load(), loadStats(), loadNewOrdersCount()]);
     }
     setSyncing(false);
   };
@@ -811,12 +846,12 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
     const r = await fetch("/api/shipmozo/shipments", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: linkRow.id, orderId: linkId.trim() }) });
     const d = await r.json();
     if (d.error) setMsg({ kind: "err", text: d.error });
-    else { setMsg({ kind: "ok", text: `Linked ${linkRow.name} to Shipmozo ID ${linkId.trim()}` }); setLinkRow(null); setLinkId(""); await load(); }
+    else { setMsg({ kind: "ok", text: `Linked ${linkRow.name} to Shipmozo ID ${linkId.trim()}` }); setLinkRow(null); setLinkId(""); await load(); void loadNewOrdersCount(); }
   };
 
   const del = async (id: number) => {
     await fetch(`/api/shipmozo/shipments?id=${id}`, { method: "DELETE" });
-    await Promise.all([load(), loadStats()]);
+    await Promise.all([load(), loadStats(), loadNewOrdersCount()]);
   };
 
   // Real, irreversible Shimozo shipment cancel. cancelChannelOrder controls
@@ -836,6 +871,7 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
       if (!d.ok) return { ok: false, error: d.error ?? "Cancel failed" };
       setRows((prev) => prev.map((row) => (row.id === s.id ? { ...row, status: "cancelled" } : row)));
       void loadStats();
+      void loadNewOrdersCount();
       return { ok: true, message: d.message };
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : "Cancel failed" };
@@ -857,7 +893,7 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
     if (!s.orderId) return;
     const r = await fetch("/api/shipmozo/schedule-pickup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ order_id: s.orderId }) });
     const d = await r.json();
-    if (d.error) setMsg({ kind: "err", text: d.error }); else { setMsg({ kind: "ok", text: `Pickup scheduled — AWB ${d.data?.awb_number ?? "?"}` }); await Promise.all([load(), loadStats()]); }
+    if (d.error) setMsg({ kind: "err", text: d.error }); else { setMsg({ kind: "ok", text: `Pickup scheduled — AWB ${d.data?.awb_number ?? "?"}` }); await Promise.all([load(), loadStats(), loadNewOrdersCount()]); }
   };
 
   // 1st Call's outcomes (including its OWN "Order Cancel" option) are always
@@ -897,6 +933,7 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
     setRows((prev) => prev.map((row) => row.id === s.id
       ? { ...row, [callNumber === 1 ? "call1" : "call2"]: { outcome: d.call.outcome, calledAt: d.call.calledAt } }
       : row));
+    void loadNewOrdersCount(); // this call's outcome may just have moved the order out of the New Orders queue
   };
 
   const setComment = async (s: Shipment, text: string) => {
@@ -942,6 +979,18 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
         <div style={{ display: "flex", flexDirection: "column", gap: "8px", justifyContent: "center" }}>
           <button onClick={syncShopify} disabled={syncingShopify} style={btn(!syncingShopify)}>{syncingShopify ? "Syncing…" : "Sync Shopify"}</button>
           <button onClick={syncAll} disabled={syncing} style={btn(!syncing)}>{syncing ? "Syncing…" : "Sync Shimozo"}</button>
+          <button
+            onClick={toggleNewOrdersFilter}
+            style={{
+              padding: "7px 18px", borderRadius: "6px", fontSize: "13px", fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap",
+              border: `1px solid ${newOrdersFilterActive ? "#b45309" : C.fieldBorder}`,
+              background: newOrdersFilterActive ? "#b45309" : C.field,
+              color: newOrdersFilterActive ? "#ffffff" : C.ink,
+            }}
+            title="New, untouched orders — status New Order, with COD Confirmed / 1st Call / 2nd Call all blank"
+          >
+            {newOrdersFilterActive ? `✓ New Orders (${newOrdersCount})` : `New Orders (${newOrdersCount})`}
+          </button>
         </div>
       </div>
 
