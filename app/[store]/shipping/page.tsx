@@ -41,7 +41,7 @@ interface Shipment {
   customerOrders: { orderName: string; lineItems: { title: string; quantity: number }[] | null; orderDate: string | null }[] | null;
   shimozoInternalId: number | null;
   consigneePinCode: string | null;
-  place: string | null; // delivery district, pre-joined server-side from Pincode table — see CustomerNameCell
+  place: string | null; // delivery district (Pincode table) or raw consignee city/state fallback, pre-joined server-side — see CustomerNameCell
 }
 
 // Only these statuses may be cancelled — a shipment already in transit,

@@ -330,7 +330,14 @@ export async function GET(req: NextRequest) {
         call1: c?.call1 ? { outcome: c.call1.outcome, calledAt: c.call1.calledAt } : null,
         call2: c?.call2 ? { outcome: c.call2.outcome, calledAt: c.call2.calledAt } : null,
         comment: comment?.comment ?? null,
-        place: s.consigneePinCode ? (placeByPincode.get(s.consigneePinCode) ?? null) : null,
+        // District via Pincode table when available; falls back to the raw
+        // consignee city/state captured directly on the shipment at sync
+        // time when the Pincode reference table has no match for this
+        // pincode (e.g. table not yet (re-)seeded — see import-pincodes.mjs).
+        place: (s.consigneePinCode ? placeByPincode.get(s.consigneePinCode) : undefined)
+          ?? s.consigneeCity
+          ?? s.consigneeState
+          ?? null,
       };
     });
 
