@@ -13,7 +13,7 @@ import { getDb } from "@/lib/db";
 export const config = {
   runtime: "nodejs",
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|manifest.json|sw.js|offline.html|icons/|api/auth|api/ingest|api/whatsapp/webhook|api/internal/ndr-auto-reply-cron).*)",
+    "/((?!_next/static|_next/image|favicon.ico|manifest.json|sw.js|offline.html|icons/|api/auth|api/ingest|api/whatsapp/webhook|api/internal/ndr-auto-reply-cron|api/voice-agent).*)",
   ],
 };
 

@@ -335,6 +335,31 @@ model ShipmentCancelLog {
   @@index([brand, shipmentId])
 }
 
+// Append-only audit trail for every Sarvam voice-agent tool call
+// (app/api/voice-agent/*) — a public, secret-gated surface (SARVAM_TOOL_SECRET,
+// not a browser session), so every invocation is recorded for accountability
+// regardless of endpoint. cancel-order and call-outcome additionally rely on
+// this as their durable "who/what/when" record; the read-only endpoints log
+// here mainly so a suspicious pattern (wrong phone repeatedly probed, secret
+// possibly leaked) is visible after the fact.
+model VoiceAgentLog {
+  id          Int      @id @default(autoincrement())
+  brand       String
+  endpoint    String   // order-lookup | product-search | send-product-link | cancel-order | call-outcome
+  orderId     String?  // Shopify order name, e.g. "#3071" — null for product-search
+  phone       String?
+  outcome     String?  // call-outcome only — Sarvam's raw value: confirmed | cancelled | unclear | wrong_person
+  summary     String?  // call-outcome only
+  transcript  String?  // call-outcome only, when Sarvam sends one
+  requestJson String   // raw request body, for audit/debugging
+  resultOk    Boolean  // whether the endpoint returned a success result to Sarvam
+  errorNote   String?  // set on failure/not-found/phone-mismatch
+  createdAt   DateTime @default(now())
+
+  @@index([brand, endpoint, createdAt])
+  @@index([brand, orderId])
+}
+
 // Rate-Calculator: full request + response logged per quote, for future
 // rate-shopping analysis. Nothing consumes this yet — captured for later.
 model ShipmozoRateQuote {
