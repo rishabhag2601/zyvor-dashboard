@@ -288,7 +288,7 @@ Real shape per [Sarvam's webhook-payload docs](https://docs.sarvam.ai/api-refere
   "status": "connected",
   "interaction_id": "...",
   "failure_reason": null,
-  "final_agent_variables": { "order_confirmation_status": "confirmed" },
+  "final_agent_variables": { "order_confirmation_status": "confirmed", "call_summary": "Customer confirmed the order.", "gender": "female" },
   "interaction_transcript": [
     { "role": "agent", "en_text": "Hi, calling to confirm your order..." },
     { "role": "user", "en_text": "Yes, please deliver." }
@@ -306,6 +306,7 @@ Real shape per [Sarvam's webhook-payload docs](https://docs.sarvam.ai/api-refere
 - **`status === "connected"`** → reads `final_agent_variables.order_confirmation_status` (an agent-prompt-defined variable, same 4 conversational values `call-outcome`'s `outcome` used: `confirmed | cancelled | unclear | wrong_person`). Unrecognized or missing while connected → defaults to `unclear` (flags for manual review, never guesses `confirmed`/`cancelled`) and records why in `VoiceAgentLog.errorNote` — never silently dropped.
 - Same escalation rule, same `OrderCall`/`OrderComment` writes as `call-outcome` (`lib/voiceAgent/callOutcome.ts`, `source: "sarvam_instant_outbound"`).
 - `interaction_transcript` is flattened to `"role: text"` lines and stored in `VoiceAgentLog.transcript` — unlike `push_call_outcome`, Instant Outbound's webhook actually carries one. `interaction_id` is stored in the new `VoiceAgentLog.interactionId` column for pulling the full recording later via Sarvam's Analytics API if ever needed.
+- `VoiceAgentLog.summary`: on a **connected** call, `final_agent_variables.call_summary` (confirmed live 2026-09-15, alongside `order_confirmation_status`/`gender` — neither of the other two currently used). On a `no_answer`/`busy`/`failed` call (no conversation to summarize), `failure_reason` instead.
 
 ### Response
 
@@ -323,7 +324,7 @@ Same shape as `call-outcome`'s success response (`ok`, `order_id`, `call_number_
 - Builds `webhook_config.url` as `{APP_URL or https://tech.zyvor.fashion}/api/voice-agent/sarvam-webhook?secret={SARVAM_WEBHOOK_SECRET}`.
 - Requires `SARVAM_API_KEY`, `SARVAM_ORG_ID`, `SARVAM_WORKSPACE_ID`, `SARVAM_APP_ID`, `SARVAM_APP_VERSION`, `SARVAM_CONNECTION_ID`, `SARVAM_WEBHOOK_SECRET` all set — returns a descriptive `{ ok: false, error }` (never throws) if any are missing, so a caller can surface a clean message instead of a stack trace.
 - Returns `{ ok: true, attemptId, callAttempt }` on success (Sarvam's create-call response is just `{ attempt_id }`), or `{ ok: false, error }` including Sarvam's raw error body on a non-200/missing-`attempt_id` response.
-- **Untested against the real Sarvam API as of this build** — see CLAUDE.md for the open question of whether `SARVAM_APP_VERSION=2` (currently `DRAFT`) is callable via Instant Outbound or needs publishing first.
+- **Verified live 2026-09-15** with two real calls to order `#3107` — draft `SARVAM_APP_VERSION=2` confirmed callable (no rejection from Sarvam), both a `busy` and a `connected` result round-tripped correctly through `sarvam-webhook`, transcript + `interaction_id` both confirmed arriving. See CLAUDE.md's Sarvam platform status for full results.
 
 ---
 

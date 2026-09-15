@@ -95,6 +95,16 @@ export async function POST(req: NextRequest) {
     ? body.interaction_transcript.map((t) => `${t.role ?? "?"}: ${t.en_text ?? ""}`).join("\n")
     : null;
 
+  // On a connected call, the agent's own call_summary (an agent-prompt-
+  // defined variable, confirmed live 2026-09-15 alongside order_confirmation_
+  // status) is a better summary than failure_reason, which is always null
+  // when connected. On a no_answer/busy/failed call there's no conversation
+  // to summarize, so failure_reason (Sarvam's own reason string) is the only
+  // thing worth recording there.
+  const summary = status === "connected"
+    ? (typeof body.final_agent_variables?.call_summary === "string" ? (body.final_agent_variables.call_summary as string) : null)
+    : (typeof body.failure_reason === "string" ? body.failure_reason : null);
+
   const applied = await applyCallOutcome(order, shipment, rawOutcome, "sarvam_instant_outbound");
 
   void logVoiceAgentEvent({
@@ -102,7 +112,7 @@ export async function POST(req: NextRequest) {
     orderId: order.name,
     outcome: rawOutcome,
     callNumber: applied.slot,
-    summary: typeof body.failure_reason === "string" ? body.failure_reason : null,
+    summary,
     transcript,
     interactionId,
     requestJson: body,
