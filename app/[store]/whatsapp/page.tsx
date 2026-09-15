@@ -6,7 +6,7 @@ const card = { background: "#ffffff", border: "1px solid #e7e9ef", borderRadius:
 const input = { background: "#f8f9fb", border: "1px solid #d8dbe3", borderRadius: "6px", padding: "7px 10px", color: "#1e293b", fontSize: "13px", outline: "none" } as const;
 const btn = (on = true) => ({ padding: "7px 16px", borderRadius: "7px", border: "none", background: on ? "#25D366" : "#d8dbe3", color: on ? "#062b16" : "#52607a", fontSize: "12px", fontWeight: 700, cursor: on ? "pointer" : "not-allowed" } as const);
 
-const TABS = ["Overview", "Automations", "Campaigns", "Templates", "Contacts", "Logs", "Settings"] as const;
+const TABS = ["Overview", "Automations", "Campaigns", "Templates", "Contacts", "Logs", "Voice Agent", "Settings"] as const;
 type Tab = (typeof TABS)[number];
 
 const STATUS_COLOR: Record<string, string> = {
@@ -51,6 +51,7 @@ export default function WhatsAppPage() {
       {tab === "Templates" && <Templates />}
       {tab === "Contacts" && <Contacts />}
       {tab === "Logs" && <Logs />}
+      {tab === "Voice Agent" && <VoiceAgentShares />}
       {tab === "Settings" && <Settings onMode={setMode} />}
     </div>
   );
@@ -753,6 +754,86 @@ function Contacts() {
         </tbody>
       </table>
       </div>
+    </div>
+  );
+}
+
+// ── Voice Agent (Sarvam) manual-share queue ─────────────────────────────────
+// send-product-link (app/api/voice-agent/send-product-link) can't send
+// WhatsApp itself yet (no approved template — see CLAUDE.md Gotchas), so it
+// just queues the request here for a staff member to send by hand and mark
+// done. See prisma/schema.prisma's VoiceAgentPendingShare.
+interface PendingShare {
+  id: number; phone: string; productUrl: string; productName: string | null;
+  orderId: string | null; status: string; createdAt: string; doneAt: string | null; doneBy: string | null;
+}
+function VoiceAgentShares() {
+  const [rows, setRows] = useState<PendingShare[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [showDone, setShowDone] = useState(false);
+  const [busyId, setBusyId] = useState<number | null>(null);
+
+  const load = useCallback(() => {
+    setLoading(true);
+    fetch(`/api/pending-shares${showDone ? "" : "?status=pending"}`)
+      .then((r) => r.json())
+      .then((d) => { setRows(d.shares ?? []); setLoading(false); });
+  }, [showDone]);
+  useEffect(() => { load(); }, [load]);
+
+  const markDone = async (id: number) => {
+    setBusyId(id);
+    await fetch("/api/pending-shares", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
+    setBusyId(null);
+    load();
+  };
+
+  const pendingCount = rows.filter((r) => r.status === "pending").length;
+
+  return (
+    <div>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
+        <div style={{ fontSize: "13px", color: "#52607a" }}>
+          Links the voice agent promised a customer, waiting for a staff member to actually send via WhatsApp. {pendingCount > 0 && <strong style={{ color: "#b45309" }}>{pendingCount} pending</strong>}
+        </div>
+        <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", color: "#52607a", cursor: "pointer" }}>
+          <input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} /> Show done
+        </label>
+      </div>
+      {loading ? <Loading /> : rows.length === 0 ? <Empty text="No pending shares — nothing queued from the voice agent right now." /> : (
+        <div style={{ ...card, overflow: "hidden" }}>
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px" }}>
+              <thead><tr style={{ borderBottom: "1px solid #e7e9ef" }}>
+                {["Requested", "Phone", "Product", "Order", "Status", ""].map((h) => <th key={h} style={{ padding: "10px 14px", textAlign: "left", color: "#94a0b8", fontWeight: 600, whiteSpace: "nowrap" }}>{h}</th>)}
+              </tr></thead>
+              <tbody>
+                {rows.map((s) => (
+                  <tr key={s.id} style={{ borderBottom: "1px solid #e7e9ef" }}>
+                    <td style={{ padding: "10px 14px", color: "#94a0b8", whiteSpace: "nowrap" }}>{new Date(s.createdAt).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}</td>
+                    <td style={{ padding: "10px 14px", color: "#52607a", fontFamily: "monospace" }}>{s.phone}</td>
+                    <td style={{ padding: "10px 14px", color: "#1e293b" }}>
+                      <a href={s.productUrl} target="_blank" rel="noreferrer" style={{ color: "#25D366" }}>{s.productName || s.productUrl}</a>
+                    </td>
+                    <td style={{ padding: "10px 14px", color: "#52607a" }}>{s.orderId || "—"}</td>
+                    <td style={{ padding: "10px 14px" }}>
+                      <span style={{ color: s.status === "done" ? "#059669" : "#b45309", fontWeight: 600, textTransform: "capitalize" }}>{s.status}</span>
+                      {s.doneBy && <span style={{ color: "#94a0b8" }}> ({s.doneBy})</span>}
+                    </td>
+                    <td style={{ padding: "10px 14px" }}>
+                      {s.status === "pending" && (
+                        <button onClick={() => markDone(s.id)} disabled={busyId === s.id} style={btn(busyId !== s.id)}>
+                          {busyId === s.id ? "…" : "Mark sent"}
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

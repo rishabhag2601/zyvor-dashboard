@@ -4,22 +4,20 @@ import { checkSarvamSecret, unauthorized, checkRateLimit, rateLimited } from "@/
 import { VOICE_AGENT_BRAND } from "@/lib/voiceAgent/orders";
 import { resolveProductUrl } from "@/lib/voiceAgent/products";
 import { normalizePhone } from "@/lib/whatsapp/phone";
-import { sendTemplate } from "@/lib/whatsapp/send";
 import { logVoiceAgentEvent } from "@/lib/voiceAgent/log";
 
 // Upsell only — does NOT place an order, just gets the customer a link to buy
 // it themselves. See docs/voice-agent-api.md.
 //
-// Real delivery needs a Meta-APPROVED WhatsApp template (business-initiated
-// messages outside a template can't carry arbitrary free text/links). As of
-// this endpoint's build, Zyvor has WA API credentials configured but every
-// WaTemplate row is status=DRAFT — none APPROVED, and none created for this
-// purpose specifically ("voice_agent_product_link"). So today this always
-// falls into the stub branch below; the moment someone creates + gets that
-// template approved on Meta, sends here start going out for real with zero
-// code change.
-const TEMPLATE_KEY = "voice_agent_product_link";
-
+// Manual-for-now by design (2026-09-14 correction): Zyvor has no
+// Meta-APPROVED WhatsApp template yet (business-initiated WhatsApp messages
+// can't carry arbitrary free text/links without one — see CLAUDE.md
+// Gotchas), so this endpoint makes NO attempt to send anything itself. It
+// only queues the request into VoiceAgentPendingShare for a staff member to
+// action by hand from the WhatsApp tab's "Voice Agent" sub-tab
+// (app/[store]/whatsapp/page.tsx) — send the link themselves, then mark it
+// done. The voice agent should tell the customer "we'll share the link on
+// WhatsApp" and nothing more specific than that.
 export async function POST(req: NextRequest) {
   if (!checkSarvamSecret(req)) return unauthorized();
   if (!checkRateLimit("send-product-link", 60)) return rateLimited();
@@ -28,6 +26,8 @@ export async function POST(req: NextRequest) {
   const phoneRaw = typeof body.phone === "string" ? body.phone.trim() : "";
   const productUrlInput = typeof body.product_url === "string" ? body.product_url.trim() : "";
   const productId = typeof body.product_id === "string" ? body.product_id.trim() : "";
+  const productName = typeof body.product_name === "string" ? body.product_name.trim() : null;
+  const orderId = typeof body.order_id === "string" ? body.order_id.trim() : null;
 
   if (!phoneRaw) return NextResponse.json({ ok: false, error: "phone is required" }, { status: 400 });
   if (!productUrlInput && !productId) {
@@ -43,51 +43,18 @@ export async function POST(req: NextRequest) {
   }
 
   const db = getDb(VOICE_AGENT_BRAND);
-  const tpl = await db.waTemplate.findUnique({ where: { brand_key: { brand: VOICE_AGENT_BRAND, key: TEMPLATE_KEY } } });
-
-  let result: { channel: string; sent: boolean; stub: boolean; note: string; waMessageId?: string };
-
-  if (tpl && tpl.status === "APPROVED") {
-    const sendResult = await sendTemplate({
-      brand: VOICE_AGENT_BRAND, templateKey: TEMPLATE_KEY, to: phone,
-      bodyVars: [productUrl], trigger: "voice_agent_product_link",
-    });
-    result = {
-      channel: "whatsapp", sent: sendResult.ok, stub: false,
-      note: sendResult.ok ? "Sent via WhatsApp" : `WhatsApp send failed: ${sendResult.error}`,
-      waMessageId: sendResult.ok ? sendResult.waMessageId : undefined,
-    };
-  } else {
-    // No sending channel configured yet — log the intent (visible in the
-    // existing WhatsApp message log) and report success with a clear flag,
-    // per this endpoint's explicit stub-if-unwired contract.
-    await db.waMessage.create({
-      data: {
-        brand: VOICE_AGENT_BRAND, contactPhone: phone, direction: "out",
-        templateKey: TEMPLATE_KEY, trigger: "voice_agent_product_link",
-        status: "queued", body: `[STUB — no approved send channel] Product link for ${phone}: ${productUrl}`,
-      },
-    });
-    result = {
-      channel: "none", sent: false, stub: true,
-      note: tpl
-        ? `WhatsApp template "${TEMPLATE_KEY}" exists but is not approved yet (status: ${tpl.status}). Get it approved on Meta to enable real sends.`
-        : `No WhatsApp template named "${TEMPLATE_KEY}" is configured for Zyvor yet, and no SMS provider is wired up in this codebase. Create + approve that template (Settings > WhatsApp) to enable real sends.`,
-    };
-  }
+  const share = await db.voiceAgentPendingShare.create({
+    data: { brand: VOICE_AGENT_BRAND, phone, productUrl, productName, orderId, status: "pending" },
+  });
 
   void logVoiceAgentEvent({
-    endpoint: "send-product-link", phone, requestJson: body, resultOk: true,
-    errorNote: result.stub ? "stub_no_channel" : null,
+    endpoint: "send-product-link", orderId, phone, requestJson: body, resultOk: true,
   });
 
   return NextResponse.json({
     ok: true,
-    channel_configured: !result.stub,
-    channel: result.channel,
-    message: result.stub
-      ? "I've noted that down — I'll make sure you get the link."
-      : "Sent! Check your WhatsApp for the link.",
-    detail: result.note,
+    queued: true,
+    pending_share_id: share.id,
+    message: "We'll share the link on WhatsApp.",
   });
 }

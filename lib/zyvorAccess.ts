@@ -72,6 +72,11 @@ export const API_RULES: ApiRule[] = [
   { prefix: "/api/shipmozo", modules: ["shipping"] },
   { prefix: "/api/bigship", modules: ["shipping"] },
   { prefix: "/api/whatsapp", modules: ["whatsapp"] },
+  // Staff-facing to-do queue for the voice-agent's manual WhatsApp shares —
+  // deliberately named to NOT start with "api/voice-agent" (middleware.ts's
+  // matcher excludes that whole prefix from session auth for the Sarvam
+  // secret-gated tool routes; this one must stay session-gated).
+  { prefix: "/api/pending-shares", modules: ["whatsapp"] },
   { prefix: "/api/prompt", modules: ["prompt"] },
   { prefix: "/api/worknotes", modules: ["prompt"] },
   { prefix: "/content-automation/api", modules: ["content"] },

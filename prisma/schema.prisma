@@ -348,7 +348,8 @@ model VoiceAgentLog {
   endpoint    String   // order-lookup | product-search | send-product-link | cancel-order | call-outcome
   orderId     String?  // Shopify order name, e.g. "#3071" — null for product-search
   phone       String?
-  outcome     String?  // call-outcome only — Sarvam's raw value: confirmed | cancelled | unclear | wrong_person
+  outcome     String?  // call-outcome only — Sarvam's raw 5-way value: confirmed | cancelled | unclear | wrong_person | not_reachable (never collapsed — the OrderCall field it maps to only has 3 values, but the RAW value here is what cancel-order's escalation rule reads back)
+  callNumber  Int?     // call-outcome only — which OrderCall slot (1 or 2) this attempt wrote to; lets a later 2nd-call lookup ask "what was call 1's RAW outcome" precisely, instead of guessing from createdAt order or the already-collapsed OrderCall.outcome
   summary     String?  // call-outcome only
   transcript  String?  // call-outcome only, when Sarvam sends one
   requestJson String   // raw request body, for audit/debugging
@@ -358,6 +359,27 @@ model VoiceAgentLog {
 
   @@index([brand, endpoint, createdAt])
   @@index([brand, orderId])
+}
+
+// Manual-share to-do queue for the voice-agent's send-product-link tool —
+// WhatsApp can't send arbitrary free-text/links without a Meta-APPROVED
+// template (Zyvor has none yet, see docs/voice-agent-api.md), so this
+// endpoint doesn't attempt any send at all: it just queues the request here
+// for a staff member to action by hand (send the link themselves, then mark
+// it done). Reviewable in the WhatsApp tab's "Voice Agent" sub-tab.
+model VoiceAgentPendingShare {
+  id          Int       @id @default(autoincrement())
+  brand       String
+  phone       String
+  productUrl  String
+  productName String?
+  orderId     String?   // Shopify order name, if the call was about a specific order
+  status      String    @default("pending") // pending | done
+  createdAt   DateTime  @default(now())
+  doneAt      DateTime?
+  doneBy      String?
+
+  @@index([brand, status, createdAt])
 }
 
 // Rate-Calculator: full request + response logged per quote, for future
