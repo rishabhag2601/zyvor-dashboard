@@ -348,10 +348,11 @@ model VoiceAgentLog {
   endpoint    String   // order-lookup | product-search | send-product-link | cancel-order | call-outcome
   orderId     String?  // Shopify order name, e.g. "#3071" — null for product-search
   phone       String?
-  outcome     String?  // call-outcome only — Sarvam's raw 5-way value: confirmed | cancelled | unclear | wrong_person | not_reachable (never collapsed — the OrderCall field it maps to only has 3 values, but the RAW value here is what cancel-order's escalation rule reads back)
-  callNumber  Int?     // call-outcome only — which OrderCall slot (1 or 2) this attempt wrote to; lets a later 2nd-call lookup ask "what was call 1's RAW outcome" precisely, instead of guessing from createdAt order or the already-collapsed OrderCall.outcome
+  outcome     String?  // call-outcome/sarvam-webhook only — raw 5-way value: confirmed | cancelled | unclear | wrong_person | not_reachable (never collapsed — the OrderCall field it maps to only has 3 values, but the RAW value here is what the cancel-escalation rule reads back)
+  callNumber  Int?     // call-outcome/sarvam-webhook only — which OrderCall slot (1 or 2) this attempt wrote to; lets a later 2nd-call lookup ask "what was call 1's RAW outcome" precisely, instead of guessing from createdAt order or the already-collapsed OrderCall.outcome
   summary     String?  // call-outcome only
-  transcript  String?  // call-outcome only, when Sarvam sends one
+  transcript  String?  // call-outcome (when Sarvam sends one) and sarvam-webhook (interaction_transcript, flattened to text) — push_call_outcome never carried a transcript field, Instant Outbound's result webhook does
+  interactionId String? // sarvam-webhook only — Sarvam's interaction_id, for pulling the full recording/transcript from Sarvam's own Analytics API later if needed
   requestJson String   // raw request body, for audit/debugging
   resultOk    Boolean  // whether the endpoint returned a success result to Sarvam
   errorNote   String?  // set on failure/not-found/phone-mismatch

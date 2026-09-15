@@ -1,0 +1,127 @@
+import { getDb } from "@/lib/db";
+import { VOICE_AGENT_BRAND, normalizeOrderName, parseItemNames } from "./orders";
+
+const SARVAM_OUTBOUND_BASE = "https://apps.sarvam.ai/api/outbounds/v1";
+
+// The Sarvam-rented number the agent calls FROM — same one documented in
+// CLAUDE.md's Sarvam platform status. Env override exists only in case the
+// number ever changes without a code deploy; the fallback is the real,
+// currently-configured number, not a placeholder.
+const DEFAULT_AGENT_PHONE_NUMBER = "+918064260074";
+
+export interface TriggerCallResult {
+  ok: boolean;
+  attemptId?: string;
+  callAttempt?: 1 | 2;
+  error?: string;
+}
+
+// India-only brand (see CLAUDE.md's Pincode/India Post references) — same
+// last-10-digits trust already used by normPhone() (lib/voiceAgent/orders.ts)
+// for matching, but here we need a real dialable E.164 number, not a
+// comparison key.
+function toE164India(raw: string): string | null {
+  const digits = raw.replace(/\D/g, "");
+  const last10 = digits.slice(-10);
+  return last10.length === 10 ? `+91${last10}` : null;
+}
+
+function webhookUrl(): string | null {
+  const secret = process.env.SARVAM_WEBHOOK_SECRET;
+  if (!secret) return null;
+  const base = (process.env.APP_URL ?? "https://tech.zyvor.fashion").replace(/\/+$/, "");
+  return `${base}/api/voice-agent/sarvam-webhook?secret=${encodeURIComponent(secret)}`;
+}
+
+// Triggers one real outbound call via Sarvam's Instant Outbound API for a
+// Zyvor order, with real per-order variables pulled straight from zyvor.db —
+// the reliable replacement for the manual-CSV campaign flow, which sent
+// empty customer_name/order_id on a real test call and caused the agent to
+// loop "are you still there?" until the customer hung up (see CLAUDE.md's
+// Voice Agent section). call_attempt (1st vs 2nd) is derived from the same
+// OrderCall state lib/voiceAgent/callOutcome.ts's escalation rule reads —
+// never trust a caller-supplied attempt number.
+//
+// Not yet wired to any UI or cron — the dashboard's "Call to Confirm"
+// button / New Orders bulk-call queue (next build phase, see CLAUDE.md TODO)
+// is what will call this. Nothing in this codebase invokes it automatically.
+export async function triggerZyvorCall(orderIdRaw: string): Promise<TriggerCallResult> {
+  const apiKey = process.env.SARVAM_API_KEY;
+  const orgId = process.env.SARVAM_ORG_ID;
+  const workspaceId = process.env.SARVAM_WORKSPACE_ID;
+  const appId = process.env.SARVAM_APP_ID;
+  const appVersion = process.env.SARVAM_APP_VERSION;
+  const connectionId = process.env.SARVAM_CONNECTION_ID;
+  if (!apiKey || !orgId || !workspaceId || !appId || !appVersion || !connectionId) {
+    return {
+      ok: false,
+      error: "Sarvam Instant Outbound not fully configured — missing one of SARVAM_API_KEY/SARVAM_ORG_ID/SARVAM_WORKSPACE_ID/SARVAM_APP_ID/SARVAM_APP_VERSION/SARVAM_CONNECTION_ID",
+    };
+  }
+  const wUrl = webhookUrl();
+  if (!wUrl) {
+    return { ok: false, error: "SARVAM_WEBHOOK_SECRET not set — refusing to trigger a call with no securely-authenticated way to receive its result" };
+  }
+
+  const db = getDb(VOICE_AGENT_BRAND);
+  const name = normalizeOrderName(orderIdRaw);
+  const order = await db.order.findFirst({ where: { brand: VOICE_AGENT_BRAND, name } });
+  if (!order) return { ok: false, error: `No order found: ${name}` };
+  if (!order.phone) return { ok: false, error: `Order ${name} has no phone number on file` };
+  const userPhone = toE164India(order.phone);
+  if (!userPhone) return { ok: false, error: `Order ${name}'s phone number ("${order.phone}") doesn't resolve to a valid 10-digit number` };
+
+  const [call1, call2] = await Promise.all([
+    db.orderCall.findUnique({ where: { brand_orderName_callNumber: { brand: VOICE_AGENT_BRAND, orderName: name, callNumber: 1 } } }),
+    db.orderCall.findUnique({ where: { brand_orderName_callNumber: { brand: VOICE_AGENT_BRAND, orderName: name, callNumber: 2 } } }),
+  ]);
+  const callAttempt: 1 | 2 | null = !call1 ? 1 : !call2 ? 2 : null;
+  if (!callAttempt) {
+    return { ok: false, error: `Order ${name} already has both call slots filled (1st + 2nd) — not placing a 3rd automated call` };
+  }
+
+  const items = parseItemNames(order.lineItems);
+  const itemName = items[0]?.title ?? "your order";
+
+  const res = await fetch(
+    `${SARVAM_OUTBOUND_BASE}/orgs/${encodeURIComponent(orgId)}/workspaces/${encodeURIComponent(workspaceId)}/outbounds`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-API-Key": apiKey },
+      body: JSON.stringify({
+        app_config: {
+          app_id: appId,
+          app_version: Number(appVersion),
+          connection_config: {
+            connection_id: connectionId,
+            agent_phone_number: process.env.SARVAM_AGENT_PHONE_NUMBER ?? DEFAULT_AGENT_PHONE_NUMBER,
+          },
+          agent_variables: {
+            customer_name: order.customerName || "Customer",
+            order_id: order.name,
+            item_name: itemName,
+          },
+        },
+        user_config: { user_phone_number: userPhone },
+        webhook_config: { url: wUrl, metadata: { order_id: order.name, call_attempt: callAttempt } },
+      }),
+    }
+  );
+
+  const text = await res.text();
+  let json: { attempt_id?: string; detail?: unknown } | null;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    json = null;
+  }
+
+  if (!res.ok || !json?.attempt_id) {
+    return {
+      ok: false,
+      error: `Sarvam Instant Outbound returned ${res.status}: ${json ? JSON.stringify(json) : text.slice(0, 300)}`,
+    };
+  }
+
+  return { ok: true, attemptId: json.attempt_id, callAttempt };
+}

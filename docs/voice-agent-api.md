@@ -1,16 +1,18 @@
 # Zyvor Voice-Agent Tool API (Sarvam)
 
-Read-only (+ one guarded write) endpoints for an AI voice agent (Sarvam) to call as "tools" during customer phone calls. Scope: **Zyvor only**. All routes live under `/api/voice-agent/...` and are reachable directly from the public internet — the shared secret below is the *only* barrier, so treat `SARVAM_TOOL_SECRET` like a production credential.
+Endpoints for an AI voice agent (Sarvam) to call as "tools" during customer phone calls, plus the Instant Outbound result webhook and call-trigger function. Scope: **Zyvor only**. All routes live under `/api/voice-agent/...` and are reachable directly from the public internet — the secrets below are the *only* barrier, so treat both like production credentials.
 
 ## Auth
 
-Every request must carry:
+Every tool endpoint (`order-lookup`, `product-search`, `send-product-link`, `cancel-order`, `call-outcome`) must carry:
 
 ```
 X-Sarvam-Secret: <SARVAM_TOOL_SECRET>
 ```
 
 Missing or wrong → `401 { "ok": false, "error": "Unauthorized" }`. The secret is read from the `SARVAM_TOOL_SECRET` env var only — never hardcoded, never falls back to a default. If the env var itself isn't set, every request is rejected (fail closed).
+
+**`sarvam-webhook` is different** — Sarvam's Instant Outbound webhook payload has no custom-header support, so it's authenticated via a `?secret=` query param against `SARVAM_WEBHOOK_SECRET` instead. See that endpoint's own section below.
 
 ## Rate limits
 
@@ -23,6 +25,7 @@ Per-endpoint in-memory sliding window (resets on process restart — fine at thi
 | `send-product-link` | 60 / min |
 | `cancel-order` | 30 / min |
 | `call-outcome` | 120 / min |
+| `sarvam-webhook` | 60 / min |
 
 ## Middleware bypass
 
@@ -203,7 +206,7 @@ If the order is still in a cancellable state (`new_order` or `pickup_scheduled`)
 
 ## POST `/api/voice-agent/call-outcome`
 
-Outcome webhook — Sarvam POSTs this once after every call ends.
+Outcome webhook — the on_end `push_call_outcome` tool POSTs this once after a call ends. **Being superseded by `/api/voice-agent/sarvam-webhook` below** (Instant Outbound's own result webhook, which gets a real `not_reachable` signal from call status instead of relying on the agent to self-report it) — kept live during the transition since `push_call_outcome`'s registration status on Sarvam's side is currently ambiguous (see CLAUDE.md). Both routes share the exact same escalation logic via `lib/voiceAgent/callOutcome.ts`.
 
 ### Request
 
@@ -216,7 +219,7 @@ Outcome webhook — Sarvam POSTs this once after every call ends.
 }
 ```
 
-- `outcome` must be one of: `confirmed | cancelled | unclear | wrong_person`.
+- `outcome` must be one of: `confirmed | cancelled | unclear | wrong_person | not_reachable`.
 - `summary` required. `transcript` optional.
 - No `phone` field — identity is assumed already verified by an earlier `order-lookup` call in the same conversation.
 
@@ -224,16 +227,25 @@ Outcome webhook — Sarvam POSTs this once after every call ends.
 
 The dashboard's call-confirmation system only has 3 values (`OrderCall.outcome`: `ORDER_CONFIRMED | ORDER_CANCEL | NOT_REACHABLE` — see `app/[store]/shipping/page.tsx`'s `CALL_OUTCOMES`). There's no independent "COD Confirmed" write path anywhere in this app — that field is derived from a Shopify tag GoKwik's own WhatsApp flow sets, never written by this codebase. So "confirmed via a call" already *is* exactly what `ORDER_CONFIRMED` means, and this webhook slots into that same field:
 
-| Sarvam `outcome` | Written as |
+| Raw `outcome` | Written as |
 |---|---|
 | `confirmed` | `ORDER_CONFIRMED` |
 | `cancelled` | `ORDER_CANCEL` |
 | `unclear` | `NOT_REACHABLE` |
 | `wrong_person` | `NOT_REACHABLE` |
+| `not_reachable` | `NOT_REACHABLE` |
 
-The original 4-way value, plus `summary`/`transcript` in full, is preserved regardless in `VoiceAgentLog` — the collapse above only affects which dashboard badge lights up.
+The original raw value, plus `summary`/`transcript` in full, is preserved regardless in `VoiceAgentLog` — the collapse above only affects which dashboard badge lights up.
 
 Fills **1st Call** if it's still blank; otherwise writes/overwrites **2nd Call** (same "latest call wins" semantics as the manual call-logging route).
+
+### Cancel-escalation rule
+
+A flat "`outcome: "cancelled"` → cancel the order" would be wrong — the real rule (shared with `sarvam-webhook`, implemented once in `lib/voiceAgent/callOutcome.ts`):
+
+- **1st call, cancelled** → flag only (`OrderComment` note + `needs_manual_review: true`), never auto-cancels.
+- **2nd call, cancelled, AND the 1st call's raw outcome was literally `not_reachable`** → auto-cancels for real, via the same `cancelShipmentForBrand()` path the dashboard's own manual cancel button uses (`cancel_channel_order: true`, so it closes the Shopify order too — see `app/api/shipmozo/shipment-cancel.ts`).
+- **Any other cancelled case** (2nd call following a `confirmed`/`unclear`/`wrong_person` 1st call, or an unmodeled 3rd+ attempt) → flag only.
 
 ### Response — real sample, captured 2026-09-14
 
@@ -242,15 +254,76 @@ Fills **1st Call** if it's still blank; otherwise writes/overwrites **2nd Call**
   "ok": true,
   "order_id": "#2881",
   "call_number_set": 1,
-  "outcome_recorded": "ORDER_CONFIRMED"
+  "outcome_recorded": "ORDER_CONFIRMED",
+  "auto_cancelled": false,
+  "needs_manual_review": false
 }
 ```
+
+`auto_cancel_error` is present (string) only when an auto-cancel was attempted and failed.
 
 ### Response — order not found
 
 ```json
 { "ok": false, "reason": "not_found", "message": "No order found with that order_id." }
 ```
+
+---
+
+## POST `/api/voice-agent/sarvam-webhook`
+
+Result webhook for Sarvam's **Instant Outbound API** — not a tool the agent calls mid-conversation, but the callback Sarvam POSTs to a URL *we* generate and hand it at call-trigger time (`lib/voiceAgent/triggerCall.ts`), once per call attempt, after it ends. This is the replacement for `call-outcome` above and for the manual-CSV campaign flow (unreliable variable injection — see CLAUDE.md). One webhook now carries both signals that used to be separate: whether the call even connected, and — if it did — what the customer said.
+
+### Auth — different from every other endpoint on this page
+
+Sarvam's webhook payload schema has no custom-header support, so this route can't use `X-Sarvam-Secret`. Instead it's checked via a `?secret=` query param on the URL we ourselves embed in `webhook_config.url` when triggering the call (`SARVAM_WEBHOOK_SECRET` env var, `lib/voiceAgent/security.ts`'s `checkSarvamWebhookSecret`). Missing/wrong secret → same `401` shape as every other endpoint.
+
+### Request (Sarvam → us)
+
+Real shape per [Sarvam's webhook-payload docs](https://docs.sarvam.ai/api-reference/instant-outbound/webhook-payload):
+
+```json
+{
+  "attempt_id": "...",
+  "status": "connected",
+  "interaction_id": "...",
+  "failure_reason": null,
+  "final_agent_variables": { "order_confirmation_status": "confirmed" },
+  "interaction_transcript": [
+    { "role": "agent", "en_text": "Hi, calling to confirm your order..." },
+    { "role": "user", "en_text": "Yes, please deliver." }
+  ],
+  "webhook_config": { "url": "...", "metadata": { "order_id": "#2881", "call_attempt": 1 } }
+}
+```
+
+- `order_id` is read from `webhook_config.metadata.order_id` — the exact metadata we set when triggering the call, echoed back by Sarvam. Missing → `400`.
+- `metadata.call_attempt` is informational only (logging); the actual 1st-vs-2nd-call slot is always recomputed from live `OrderCall` state (same as `call-outcome`), never trusted from the caller.
+
+### Outcome derivation
+
+- **`status !== "connected"`** (`no_answer` / `busy` / `failed`) → raw outcome `not_reachable`. This is the real dialer-level signal the cancel-escalation rule needed and never had before — previously `not_reachable` only ever came from the agent's own self-report.
+- **`status === "connected"`** → reads `final_agent_variables.order_confirmation_status` (an agent-prompt-defined variable, same 4 conversational values `call-outcome`'s `outcome` used: `confirmed | cancelled | unclear | wrong_person`). Unrecognized or missing while connected → defaults to `unclear` (flags for manual review, never guesses `confirmed`/`cancelled`) and records why in `VoiceAgentLog.errorNote` — never silently dropped.
+- Same escalation rule, same `OrderCall`/`OrderComment` writes as `call-outcome` (`lib/voiceAgent/callOutcome.ts`, `source: "sarvam_instant_outbound"`).
+- `interaction_transcript` is flattened to `"role: text"` lines and stored in `VoiceAgentLog.transcript` — unlike `push_call_outcome`, Instant Outbound's webhook actually carries one. `interaction_id` is stored in the new `VoiceAgentLog.interactionId` column for pulling the full recording later via Sarvam's Analytics API if ever needed.
+
+### Response
+
+Same shape as `call-outcome`'s success response (`ok`, `order_id`, `call_number_set`, `outcome_recorded`, `auto_cancelled`, `needs_manual_review`, optional `auto_cancel_error`).
+
+---
+
+## Instant Outbound call trigger (internal, not an HTTP endpoint)
+
+`lib/voiceAgent/triggerZyvorCall(orderIdRaw)` — not exposed as a route yet, meant to be called server-side by the dashboard's future "Call to Confirm" button / New Orders bulk-call queue (see CLAUDE.md TODO). Nothing in this codebase invokes it automatically as of this build.
+
+- Pulls the order's real `customerName`/`name`/first line-item title from `zyvor.db` and sends them as `app_config.agent_variables.customer_name`/`order_id`/`item_name` — the reliable replacement for the manual-CSV flow that sent these empty on a real test call.
+- Derives `call_attempt` (1 or 2) from the same live `OrderCall` state the escalation rule reads — refuses to place a 3rd call if both slots are already filled.
+- Converts the order's phone to E.164 (`+91` + last 10 digits, India-only brand) for `user_config.user_phone_number`.
+- Builds `webhook_config.url` as `{APP_URL or https://tech.zyvor.fashion}/api/voice-agent/sarvam-webhook?secret={SARVAM_WEBHOOK_SECRET}`.
+- Requires `SARVAM_API_KEY`, `SARVAM_ORG_ID`, `SARVAM_WORKSPACE_ID`, `SARVAM_APP_ID`, `SARVAM_APP_VERSION`, `SARVAM_CONNECTION_ID`, `SARVAM_WEBHOOK_SECRET` all set — returns a descriptive `{ ok: false, error }` (never throws) if any are missing, so a caller can surface a clean message instead of a stack trace.
+- Returns `{ ok: true, attemptId, callAttempt }` on success (Sarvam's create-call response is just `{ attempt_id }`), or `{ ok: false, error }` including Sarvam's raw error body on a non-200/missing-`attempt_id` response.
+- **Untested against the real Sarvam API as of this build** — see CLAUDE.md for the open question of whether `SARVAM_APP_VERSION=2` (currently `DRAFT`) is callable via Instant Outbound or needs publishing first.
 
 ---
 

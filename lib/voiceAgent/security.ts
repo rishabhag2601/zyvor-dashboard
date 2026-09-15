@@ -20,6 +20,25 @@ export function unauthorized(): NextResponse {
   return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
 }
 
+// Sarvam's Instant Outbound result webhook (POST to whatever URL we hand it
+// in webhook_config.url) has no documented header/signature auth — its
+// payload schema only exposes {url, metadata}, no custom-header option — so
+// unlike the X-Sarvam-Secret tool endpoints above, we can't have Sarvam send
+// a header back. Instead we embed the secret as a query param in the URL WE
+// construct and hand to Sarvam at trigger time (lib/voiceAgent/triggerCall.ts),
+// and verify it here. Deliberately a separate env var (SARVAM_WEBHOOK_SECRET)
+// from SARVAM_TOOL_SECRET — different auth surface, different rotation
+// lifecycle (SARVAM_TOOL_SECRET is Sarvam→us for tool calls; this is also
+// Sarvam→us but only ever reachable via a URL we generate ourselves).
+const WEBHOOK_QUERY_PARAM = "secret";
+
+export function checkSarvamWebhookSecret(req: NextRequest): boolean {
+  const expected = process.env.SARVAM_WEBHOOK_SECRET;
+  if (!expected) return false;
+  const got = req.nextUrl.searchParams.get(WEBHOOK_QUERY_PARAM);
+  return !!got && got === expected;
+}
+
 // Simple in-memory sliding-window limiter, one bucket per endpoint name —
 // Sarvam is the only caller (single shared secret, not per-caller keys), so
 // limiting per endpoint is what actually protects against a runaway loop or

@@ -9,6 +9,7 @@ interface LogArgs {
   callNumber?: number | null;
   summary?: string | null;
   transcript?: string | null;
+  interactionId?: string | null;
   requestJson: unknown;
   resultOk: boolean;
   errorNote?: string | null;
@@ -29,6 +30,7 @@ export async function logVoiceAgentEvent(args: LogArgs): Promise<void> {
         callNumber: args.callNumber ?? null,
         summary: args.summary ?? null,
         transcript: args.transcript ?? null,
+        interactionId: args.interactionId ?? null,
         requestJson: JSON.stringify(args.requestJson ?? {}),
         resultOk: args.resultOk,
         errorNote: args.errorNote ?? null,
