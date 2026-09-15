@@ -617,11 +617,18 @@ async function importNewShipments() {
     const status = detail?.order_status ? normalizeStatus(detail.order_status) : "pending";
     const paymentType = detail?.payment_type?.toUpperCase() ?? (order.financialStatus === "paid" ? "PREPAID" : null);
     const shippingCost = detail?.total_shipping_charges != null ? Number(detail.total_shipping_charges) : null;
+    // "Amount to actually collect from the customer" — 0 for prepaid orders,
+    // the order total for COD (confirmed live 2026-09-15). Was never mapped
+    // here despite always being present on this response — every read site
+    // already gates on paymentType === "COD" before showing it, so storing
+    // it unconditionally (including the 0 for prepaid) is safe and simpler
+    // than re-deriving that gate here.
+    const codAmount = detail?.collectable_amount != null ? Number(detail.collectable_amount) : null;
     await db.shipment.create({
       data: {
         brand: BRAND, provider: "shipmozo", shopifyOrderName: order.name, orderDate: order.createdAt,
         orderId: resolvedOrderId, referenceId: resolvedOrderId, awbNumber, courier, lrNumber, status, paymentType,
-        shippingCost, pickupScheduled: ["pickup_scheduled", "picked_up"].includes(status), lastSynced: detail ? new Date() : null,
+        shippingCost, codAmount, pickupScheduled: ["pickup_scheduled", "picked_up"].includes(status), lastSynced: detail ? new Date() : null,
       },
     });
     imported++;

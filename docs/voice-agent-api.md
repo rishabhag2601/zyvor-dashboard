@@ -61,7 +61,7 @@ Tier 1, read-only. Looks up one order's items, payment, dates, and tracking stat
   ],
   "items_summary": "Crimson Weave Leatherite Bracelet for Men",
   "payment_type": "Cash on Delivery",
-  "amount_due": "not available",
+  "amount_due": "799 rupees",
   "order_date": "14 September",
   "status": "in transit",
   "estimated_delivery": "19 September",
@@ -69,7 +69,7 @@ Tier 1, read-only. Looks up one order's items, payment, dates, and tracking stat
 }
 ```
 
-*(Real sample response, captured 2026-09-14 against live `zyvor.db` order `#3060`. `amount_due` is `"not available"` here because this order's `Shipment.codAmount` was never populated by sync — a pre-existing data gap, not a voice-agent bug; the field is returned honestly rather than guessed.)*
+*(Real sample response, re-captured 2026-09-15 against live `zyvor.db` order `#3060` after fixing the `Shipment.codAmount` sync gap — see CLAUDE.md Gotchas. Previously `amount_due` returned `"not available"` for every COD order; that was a pre-existing sync bug, not a voice-agent bug, and is now fixed.)*
 
 ### Response — not found / wrong phone
 

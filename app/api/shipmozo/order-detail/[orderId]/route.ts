@@ -8,6 +8,7 @@ interface SmOrderDetail {
   order_status?: string;
   payment_type?: string;
   total_shipping_charges?: string | number;
+  collectable_amount?: string | number; // amount to collect from customer — 0 for prepaid, order total for COD
   shipping_details?: { awb_number?: string; courier_company?: string; lr_number?: string | null };
 }
 
@@ -25,6 +26,7 @@ async function fetchAndPersist(orderId: string, brand: Awaited<ReturnType<typeof
         status: detail.order_status ? normalizeStatus(detail.order_status) : undefined,
         paymentType: detail.payment_type?.toUpperCase() ?? undefined,
         shippingCost: detail.total_shipping_charges != null ? Number(detail.total_shipping_charges) : undefined,
+        codAmount: detail.collectable_amount != null ? Number(detail.collectable_amount) : undefined,
         awbNumber: detail.shipping_details?.awb_number ?? undefined,
         courier: detail.shipping_details?.courier_company ?? undefined,
         lrNumber: detail.shipping_details?.lr_number ?? undefined,
