@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { inr, toISTDate, todayIST, fmtDate } from "@/lib/format";
 import DateRangePicker, { computeRange } from "@/app/components/DateRangePicker";
 import { PieChart, Pie, Cell, Tooltip as RTooltip, Legend, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, ComposedChart, Line } from "recharts";
+import { isAiConfirmed, isAiCancelled, formatAiCallLabel } from "@/lib/voiceAgent/aiCallingShared";
 
 /* ─────────────────────────── shared bits ─────────────────────────── */
 
@@ -42,6 +43,7 @@ interface Shipment {
   shimozoInternalId: number | null;
   consigneePinCode: string | null;
   place: string | null; // delivery district (Pincode table) or raw consignee city/state fallback, pre-joined server-side — see CustomerNameCell
+  aiCall: { outcome: string | null; attempts: number; outcomeAttempt: number | null; lastCalledAt: string | null } | null; // AI Calling module (Zyvor-only) — see lib/voiceAgent/aiCallingShared.ts
 }
 
 // Only these statuses may be cancelled — a shipment already in transit,
@@ -170,6 +172,16 @@ function CallButton({ orderId, callNumber, outcome, saving, forceCancelled, forc
       )}
     </div>
   );
+}
+
+// Shipping's "AI Call" column — analytics surface for the AI Calling module
+// (Zyvor-only, see lib/voiceAgent/aiCallingShared.ts). Read-only display; the
+// AI Calling module's own detail drawer is where staff act on it.
+function AiCallCell({ aiCall }: { aiCall: { outcome: string | null; attempts: number; outcomeAttempt: number | null } | null }) {
+  const label = formatAiCallLabel(aiCall);
+  if (!label) return <span style={{ fontSize: "11px", color: C.faint }}>—</span>;
+  const color = aiCall?.outcome === "confirmed" ? "#059669" : isAiCancelled(aiCall?.outcome) ? "#dc2626" : aiCall?.outcome === "wrong_person" ? "#b45309" : C.dim;
+  return <span style={{ fontSize: "10px", fontWeight: 600, padding: "2px 8px", borderRadius: "10px", background: `${color}22`, color, whiteSpace: "nowrap" }}>{label}</span>;
 }
 
 function CustomerNameCell({ name, orderCreatedAt, lineItems, place }: {
@@ -337,13 +349,16 @@ function filterDisplayLabel(v: string): string {
   return v === NONE_VALUE ? "Not set" : v;
 }
 
-// Auto-confirm triggers: PREPAID payment, or the Shopify tag PPCOD
+// Auto-confirm triggers: PREPAID payment, the Shopify tag PPCOD
 // (partial-payment COD — customer already part-paid, no confirmation call
-// needed). Single source of truth for both the badge/button render-time
-// overrides below AND the effective* filter helpers, so they can never drift
-// apart the way codStatus/call1/call2 vs their display already once did.
-function isAutoConfirmed(s: { paymentType: string | null; orderTags: string[] }): boolean {
-  return s.paymentType === "PREPAID" || s.orderTags.includes("PPCOD");
+// needed), or an AI Call confirmed outcome (see lib/voiceAgent/aiCallingShared.ts
+// — the "any signal confirms -> all confirmation indicators show confirmed"
+// rule from the AI Calling module). Single source of truth for both the
+// badge/button render-time overrides below AND the effective* filter
+// helpers, so they can never drift apart the way codStatus/call1/call2 vs
+// their display already once did.
+function isAutoConfirmed(s: { paymentType: string | null; orderTags: string[]; aiCall?: { outcome: string | null } | null }): boolean {
+  return s.paymentType === "PREPAID" || s.orderTags.includes("PPCOD") || isAiConfirmed(s.aiCall?.outcome);
 }
 
 // Effective (displayed) value for the COD Confirmed / 1st Call / 2nd Call
@@ -353,17 +368,17 @@ function isAutoConfirmed(s: { paymentType: string | null; orderTags: string[] })
 // these would wrongly bucket auto-confirmed and COD_CANCELLED-forced orders
 // under "Not Set", since those overrides are render-time only and never
 // written to call1/call2.
-function effectiveCodStatus(s: { codStatus: "confirmed" | "cancelled" | null; paymentType: string | null; orderTags: string[] }): string {
+function effectiveCodStatus(s: { codStatus: "confirmed" | "cancelled" | null; paymentType: string | null; orderTags: string[]; aiCall?: { outcome: string | null } | null }): string {
   if (isAutoConfirmed(s)) return "confirmed"; // forceAutoConfirmed wins unconditionally, same as CodBadge
   return s.codStatus ?? NONE_VALUE;
 }
-// applyCancelOverride: false for 2nd Call — COD_CANCELLED-tagged orders show
-// 1st Call auto-cancelled but leave 2nd Call actionable ("Set outcome") so
-// the user can manually trigger the real Shimozo+Shopify cancel from there
-// instead of nothing being left to click.
-function effectiveCallOutcome(outcome: string | null, s: { codStatus: "confirmed" | "cancelled" | null; paymentType: string | null; orderTags: string[] }, applyCancelOverride = true): string {
+// applyCancelOverride: false for 2nd Call — COD_CANCELLED-tagged (or
+// AI-Call-cancelled) orders show 1st Call auto-cancelled but leave 2nd Call
+// actionable ("Set outcome") so the user can manually trigger the real
+// Shimozo+Shopify cancel from there instead of nothing being left to click.
+function effectiveCallOutcome(outcome: string | null, s: { codStatus: "confirmed" | "cancelled" | null; paymentType: string | null; orderTags: string[]; aiCall?: { outcome: string | null } | null }, applyCancelOverride = true): string {
   if (isAutoConfirmed(s)) return "ORDER_CONFIRMED"; // forceAutoConfirmed, checked first, same as CallButton
-  if (applyCancelOverride && s.codStatus === "cancelled") return "ORDER_CANCEL"; // forceCancelled
+  if (applyCancelOverride && (s.codStatus === "cancelled" || isAiCancelled(s.aiCall?.outcome))) return "ORDER_CANCEL"; // forceCancelled
   return outcome ?? NONE_VALUE;
 }
 
@@ -1065,7 +1080,7 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px" }}>
               <thead>
                 <tr style={{ borderBottom: `1px solid ${C.border}` }}>
-                  {["Order", "Customer", "Mobile", "Status_tag", "COD Confirmed", "1st Call", "2nd Call", "Comments", "Type", "Status", "ITEMS", "Shipmozo ID", "AWB", "Courier", "Tracking", "Cost", "Est. Delivery", "Synced", "Actions"].map((h) => (
+                  {["Order", "Customer", "Mobile", "Status_tag", "COD Confirmed", "1st Call", "2nd Call", "AI Call", "Comments", "Type", "Status", "ITEMS", "Shipmozo ID", "AWB", "Courier", "Tracking", "Cost", "Est. Delivery", "Synced", "Actions"].map((h) => (
                     <th key={h} style={{ padding: "10px 12px", textAlign: "left", color: C.faint, fontWeight: 600, whiteSpace: "nowrap" }}>{h}</th>
                   ))}
                 </tr>
@@ -1077,6 +1092,7 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
                   <td style={{ padding: "6px 12px", minWidth: "110px" }}><MultiSelectFilter options={COD_STATUS_OPTIONS} selected={fCodStatus} onChange={setFCodStatus} labelFor={codStatusLabel} /></td>
                   <td style={{ padding: "6px 12px", minWidth: "110px" }}><MultiSelectFilter options={CALL_OPTIONS} selected={fCall1} onChange={setFCall1} labelFor={callOutcomeLabel} /></td>
                   <td style={{ padding: "6px 12px", minWidth: "110px" }}><MultiSelectFilter options={CALL_OPTIONS} selected={fCall2} onChange={setFCall2} labelFor={callOutcomeLabel} /></td>
+                  <td style={{ padding: "6px 12px" }} />
                   <td style={{ padding: "6px 12px" }} />
                   <td style={{ padding: "6px 12px", minWidth: "100px" }}><MultiSelectFilter options={PAYMENT_TYPE_OPTIONS} selected={fPaymentType} onChange={setFPaymentType} /></td>
                   <td style={{ padding: "6px 12px", minWidth: "110px" }}><MultiSelectFilter options={STATUS_OPTIONS} selected={fStatus} onChange={setFStatus} labelFor={statusLabel} /></td>
@@ -1093,7 +1109,7 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
               </thead>
               <tbody>
                 {rows.length === 0 ? (
-                  <tr><td colSpan={19} style={{ padding: "28px", textAlign: "center", color: C.faint }}>No shipments match the current filters.</td></tr>
+                  <tr><td colSpan={20} style={{ padding: "28px", textAlign: "center", color: C.faint }}>No shipments match the current filters.</td></tr>
                 ) : rows.map((s) => (
                   <tr key={s.id} style={{ borderBottom: `1px solid ${C.border}` }}>
                     <td style={{ padding: "11px 12px", color: C.ink, fontWeight: 600 }}>{s.shopifyOrderName ?? "—"}</td>
@@ -1111,11 +1127,12 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
                     <td style={{ padding: "11px 12px" }}><StatusTagCell tags={s.orderTags} /></td>
                     <td style={{ padding: "11px 12px" }}><CodBadge status={s.codStatus} forceAutoConfirmed={isAutoConfirmed(s)} /></td>
                     <td style={{ padding: "11px 12px" }}>
-                      <CallButton orderId={s.shopifyOrderName ?? ""} callNumber={1} outcome={s.call1?.outcome ?? null} saving={callSaving === `${s.id}:1`} forceCancelled={s.codStatus === "cancelled"} forceAutoConfirmed={isAutoConfirmed(s)} onSet={(o) => setCallOutcome(s, 1, o)} />
+                      <CallButton orderId={s.shopifyOrderName ?? ""} callNumber={1} outcome={s.call1?.outcome ?? null} saving={callSaving === `${s.id}:1`} forceCancelled={s.codStatus === "cancelled" || isAiCancelled(s.aiCall?.outcome)} forceAutoConfirmed={isAutoConfirmed(s)} onSet={(o) => setCallOutcome(s, 1, o)} />
                     </td>
                     <td style={{ padding: "11px 12px" }}>
                       <CallButton orderId={s.shopifyOrderName ?? ""} callNumber={2} outcome={s.call2?.outcome ?? null} saving={callSaving === `${s.id}:2`} forceAutoConfirmed={isAutoConfirmed(s)} onSet={(o) => setCallOutcome(s, 2, o)} />
                     </td>
+                    <td style={{ padding: "11px 12px" }}><AiCallCell aiCall={s.aiCall} /></td>
                     <td style={{ padding: "11px 12px" }}>
                       <CommentCell comment={s.comment} saving={commentSaving === s.id} onSave={(text) => setComment(s, text)} />
                     </td>

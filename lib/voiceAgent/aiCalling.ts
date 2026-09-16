@@ -1,0 +1,144 @@
+// "AI Calling" module (Zyvor-only) — shared helpers for the up-to-5-attempt
+// AI confirmation-call system, layered on top of (and independent from) the
+// existing 2-slot OrderCall (1st/2nd Call) mechanism staff use manually. See
+// CLAUDE.md's AI Calling section for the full design/rationale.
+import { getDb } from "@/lib/db";
+import { MAX_AI_CALL_ATTEMPTS, MAX_AI_CALLS_PER_DAY, isAiConfirmed, isAiCancelled, formatAiCallLabel } from "./aiCallingShared";
+
+export const VOICE_AGENT_BRAND = "zyvor" as const;
+export { MAX_AI_CALL_ATTEMPTS, MAX_AI_CALLS_PER_DAY, isAiConfirmed, isAiCancelled, formatAiCallLabel };
+
+// Raw outcome values, same 5-way vocabulary sarvam-webhook already uses for
+// the OrderCall system (lib/voiceAgent/callOutcome.ts's RawOutcome) — reused
+// here so a webhook payload maps into either system with the same values.
+export type AiRawOutcome = "confirmed" | "cancelled" | "unclear" | "wrong_person" | "not_reachable";
+
+// Terminal outcome values stored on AiCallOrder.outcome. "exhausted" is
+// distinct from "cancelled" so the audit trail can tell "customer said
+// cancel" apart from "5 no-answers, auto-cancelled" — both count as a
+// cancel signal for the unified confirmation logic (isAiCancelled above).
+export type AiCallOutcome = "confirmed" | "cancelled" | "exhausted" | "wrong_person";
+
+// India is a single timezone (no DST) — a fixed +5:30 offset is exact, not
+// an approximation. Used to bucket "today" for the 2-dials-per-day cap so a
+// UTC midnight rollover (5:30am IST) doesn't reset the counter mid-shift.
+export function getIstDateBucket(d: Date = new Date()): string {
+  const ist = new Date(d.getTime() + 5.5 * 60 * 60 * 1000);
+  return ist.toISOString().slice(0, 10);
+}
+
+// Resets callsToday to 0 if dateBucket has rolled over to a new IST day —
+// call before checking/incrementing the daily cap, never trust a stale
+// callsToday from a previous day.
+function rollDailyBucket(row: { callsToday: number; dateBucket: string | null }): { callsToday: number; dateBucket: string } {
+  const today = getIstDateBucket();
+  if (row.dateBucket === today) return { callsToday: row.callsToday, dateBucket: today };
+  return { callsToday: 0, dateBucket: today };
+}
+
+export interface AiCallEligibility {
+  eligible: boolean;
+  reason?: "already_terminal" | "attempts_exhausted" | "daily_cap_reached";
+  row: { attempts: number; callsToday: number; dateBucket: string | null; outcome: string | null } | null;
+}
+
+// Single source of truth for "can we dial this order right now" — used by
+// both the per-row manual Call button and the bulk Call All sequencer, so
+// they can never disagree about the daily cap or attempt ceiling.
+export async function checkAiCallEligibility(orderName: string): Promise<AiCallEligibility> {
+  const db = getDb(VOICE_AGENT_BRAND);
+  const row = await db.aiCallOrder.findUnique({ where: { brand_orderName: { brand: VOICE_AGENT_BRAND, orderName } } });
+  if (!row) return { eligible: true, row: null };
+  if (row.outcome) return { eligible: false, reason: "already_terminal", row };
+  if (row.attempts >= MAX_AI_CALL_ATTEMPTS) return { eligible: false, reason: "attempts_exhausted", row };
+  const { callsToday } = rollDailyBucket(row);
+  if (callsToday >= MAX_AI_CALLS_PER_DAY) return { eligible: false, reason: "daily_cap_reached", row };
+  return { eligible: true, row };
+}
+
+// Records a dial attempt (increments callsToday, stamps lastCalledAt/attemptId)
+// — called right after triggerZyvorCall succeeds, BEFORE the outcome is known.
+// Creates the AiCallOrder row on first dial.
+export async function recordAiCallDialed(orderName: string, attemptId: string): Promise<void> {
+  const db = getDb(VOICE_AGENT_BRAND);
+  const existing = await db.aiCallOrder.findUnique({ where: { brand_orderName: { brand: VOICE_AGENT_BRAND, orderName } } });
+  const { callsToday, dateBucket } = rollDailyBucket(existing ?? { callsToday: 0, dateBucket: null });
+  await db.aiCallOrder.upsert({
+    where: { brand_orderName: { brand: VOICE_AGENT_BRAND, orderName } },
+    create: { brand: VOICE_AGENT_BRAND, orderName, callsToday: 1, dateBucket, lastCalledAt: new Date(), lastAttemptId: attemptId },
+    update: { callsToday: callsToday + 1, dateBucket, lastCalledAt: new Date(), lastAttemptId: attemptId },
+  });
+}
+
+export interface ApplyAiCallOutcomeResult {
+  outcome: AiCallOutcome | null; // null when still in-progress (not_reachable/unclear, attempts remain)
+  attempts: number;
+  autoCancelled: boolean;
+}
+
+// Called from sarvam-webhook when the triggering call was an AI-Calling-queue
+// dial (identified by an existing AiCallOrder row with a matching
+// lastAttemptId — see sarvam-webhook's routing). Applies the retry/terminal
+// state machine documented in CLAUDE.md's AI Calling section:
+//   confirmed      -> terminal, drops off queue
+//   cancelled      -> terminal, drops off queue (FLAG ONLY — never fires a
+//                     real Shimozo/Shopify cancel here; reuses cancel-order's
+//                     existing flag-for-review behavior, not call-outcome's
+//                     narrow hard-cancel escalation. A human confirms via the
+//                     detail drawer's manual override or the normal 2nd-Call
+//                     flow before anything irreversible happens)
+//   wrong_person   -> terminal, drops off queue, flagged for manual review —
+//                     NOT counted as cancelled (a wrong number is not
+//                     evidence the order itself is unwanted; auto-cancelling
+//                     on a possible misdial is worse than leaving it to a
+//                     human)
+//   unclear        -> treated as not_reachable: increments attempts, stays
+//                     in queue (the agent didn't get a usable answer this
+//                     time, not evidence of a real negative signal)
+//   not_reachable  -> increments attempts; at MAX_AI_CALL_ATTEMPTS, this IS a
+//                     real auto-cancel (reuses the same guarded
+//                     cancelShipmentForBrand path call-outcome's escalation
+//                     uses) since the user explicitly asked for exhaustion to
+//                     auto-cancel, distinct from the customer-said-cancel case
+export async function applyAiCallOutcome(orderName: string, raw: AiRawOutcome): Promise<ApplyAiCallOutcomeResult> {
+  const db = getDb(VOICE_AGENT_BRAND);
+  const row = await db.aiCallOrder.findUnique({ where: { brand_orderName: { brand: VOICE_AGENT_BRAND, orderName } } });
+  const attempts = row?.attempts ?? 0;
+
+  if (raw === "confirmed" || raw === "cancelled" || raw === "wrong_person") {
+    const outcome: AiCallOutcome = raw;
+    await db.aiCallOrder.upsert({
+      where: { brand_orderName: { brand: VOICE_AGENT_BRAND, orderName } },
+      create: { brand: VOICE_AGENT_BRAND, orderName, attempts: attempts + 1, outcome, outcomeAttempt: attempts + 1 },
+      update: { attempts: attempts + 1, outcome, outcomeAttempt: attempts + 1 },
+    });
+    return { outcome, attempts: attempts + 1, autoCancelled: false };
+  }
+
+  // unclear | not_reachable: increment attempts, stay in queue unless this
+  // exhausts the budget.
+  const nextAttempts = attempts + 1;
+  const exhausted = nextAttempts >= MAX_AI_CALL_ATTEMPTS;
+  await db.aiCallOrder.upsert({
+    where: { brand_orderName: { brand: VOICE_AGENT_BRAND, orderName } },
+    create: { brand: VOICE_AGENT_BRAND, orderName, attempts: nextAttempts, outcome: exhausted ? "exhausted" : null, outcomeAttempt: exhausted ? nextAttempts : null },
+    update: { attempts: nextAttempts, outcome: exhausted ? "exhausted" : null, outcomeAttempt: exhausted ? nextAttempts : null },
+  });
+  return { outcome: exhausted ? "exhausted" : null, attempts: nextAttempts, autoCancelled: exhausted };
+}
+
+// Manual override from the detail drawer — staff directly sets a terminal
+// outcome without a real call outcome behind it (e.g. they confirmed by some
+// other channel, or want to give up and cancel). Same terminal-state shape as
+// applyAiCallOutcome's confirmed/cancelled branch, so both paths feed the
+// same unified confirmation logic identically.
+export async function setAiCallManualOverride(orderName: string, outcome: "confirmed" | "cancelled", actor: string | null): Promise<void> {
+  const db = getDb(VOICE_AGENT_BRAND);
+  const row = await db.aiCallOrder.findUnique({ where: { brand_orderName: { brand: VOICE_AGENT_BRAND, orderName } } });
+  const attempts = row?.attempts ?? 0;
+  await db.aiCallOrder.upsert({
+    where: { brand_orderName: { brand: VOICE_AGENT_BRAND, orderName } },
+    create: { brand: VOICE_AGENT_BRAND, orderName, attempts, outcome, outcomeAttempt: attempts, lastAttemptId: actor ? `manual:${actor}` : "manual" },
+    update: { outcome, outcomeAttempt: attempts, lastAttemptId: actor ? `manual:${actor}` : "manual" },
+  });
+}

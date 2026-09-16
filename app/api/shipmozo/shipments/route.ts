@@ -285,7 +285,7 @@ export async function GET(req: NextRequest) {
   // indexed lookup per page load, not per hover. See prisma/schema.prisma's
   // Pincode model for why district (not the raw post-office name) is "place".
   const pincodes = [...new Set(shipments.map((s) => s.consigneePinCode).filter(Boolean) as string[])];
-  const [orders, calls, comments, { countByName, ordersByName }, pincodeRows] = await Promise.all([
+  const [orders, calls, comments, { countByName, ordersByName }, pincodeRows, aiCalls] = await Promise.all([
     names.length
       ? db.order.findMany({ where: { name: { in: names } }, select: { name: true, customerName: true, phone: true, tags: true, createdAt: true, lineItems: true } })
       : Promise.resolve([]),
@@ -299,6 +299,9 @@ export async function GET(req: NextRequest) {
     pincodes.length
       ? db.pincode.findMany({ where: { pincode: { in: pincodes } }, select: { pincode: true, district: true } })
       : Promise.resolve([]),
+    names.length
+      ? db.aiCallOrder.findMany({ where: { brand, orderName: { in: names } } })
+      : Promise.resolve([]),
   ]);
   const orderMap = Object.fromEntries(orders.map((o) => [o.name, o]));
   const callMap: Record<string, { call1?: typeof calls[number]; call2?: typeof calls[number] }> = {};
@@ -307,6 +310,7 @@ export async function GET(req: NextRequest) {
   }
   const commentMap = Object.fromEntries(comments.map((c) => [c.orderName, c]));
   const placeByPincode = new Map(pincodeRows.map((p) => [p.pincode, p.district]));
+  const aiCallMap = Object.fromEntries(aiCalls.map((a) => [a.orderName, a]));
 
   const result = pageIds
     .map((id) => shipmentById.get(id))
@@ -315,6 +319,7 @@ export async function GET(req: NextRequest) {
       const o = s.shopifyOrderName ? orderMap[s.shopifyOrderName] : undefined;
       const c = s.shopifyOrderName ? callMap[s.shopifyOrderName] : undefined;
       const comment = s.shopifyOrderName ? commentMap[s.shopifyOrderName] : undefined;
+      const aiCall = s.shopifyOrderName ? aiCallMap[s.shopifyOrderName] : undefined;
       return {
         ...s,
         // Expose a provider-agnostic id the UI can key on.
@@ -330,6 +335,7 @@ export async function GET(req: NextRequest) {
         call1: c?.call1 ? { outcome: c.call1.outcome, calledAt: c.call1.calledAt } : null,
         call2: c?.call2 ? { outcome: c.call2.outcome, calledAt: c.call2.calledAt } : null,
         comment: comment?.comment ?? null,
+        aiCall: aiCall ? { outcome: aiCall.outcome, attempts: aiCall.attempts, outcomeAttempt: aiCall.outcomeAttempt, lastCalledAt: aiCall.lastCalledAt } : null,
         // District via Pincode table when available; falls back to the raw
         // consignee city/state captured directly on the shipment at sync
         // time when the Pincode reference table has no match for this

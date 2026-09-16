@@ -973,3 +973,27 @@ model AdCommentSettings {
   autoHideSpam  Boolean  @default(false)
   updatedAt     DateTime @default(now()) @updatedAt
 }
+
+// "AI Calling" module (Zyvor-only) — a SEPARATE, up-to-5-attempt calling
+// system layered on top of the existing 2-slot OrderCall (1st/2nd Call)
+// mechanism staff use manually. One row per order, tracking the bulk/manual
+// AI-confirmation call queue independently of OrderCall so the two systems'
+// attempt counters/limits never collide. See CLAUDE.md's AI Calling section
+// for the full retry/cancel state machine this backs.
+model AiCallOrder {
+  id                 Int       @id @default(autoincrement())
+  brand              String
+  orderName          String    // Shopify order name, e.g. "#3107" — matches Shipment.shopifyOrderName
+  attempts           Int       @default(0) // lifetime not-reachable-class attempts, 0-5; hits 5 -> auto-cancel
+  callsToday         Int       @default(0) // dials fired today, resets when dateBucket rolls over — enforces the 2/day cap
+  dateBucket         String?   // "YYYY-MM-DD" in IST, the day callsToday is counted against
+  lastCalledAt       DateTime?
+  lastAttemptId      String?   // Sarvam's Instant Outbound attempt_id from the most recent trigger, for correlating the next webhook
+  outcome            String?   // null (still calling) | confirmed | cancelled | not_reachable | unclear | wrong_person — terminal states drop the order off the callable list
+  outcomeAttempt     Int?      // which attempt number the terminal outcome resolved on
+  updatedAt          DateTime  @default(now()) @updatedAt
+  createdAt          DateTime  @default(now())
+
+  @@unique([brand, orderName])
+  @@index([brand, outcome])
+}
