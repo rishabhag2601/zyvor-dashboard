@@ -5,12 +5,73 @@
 import { getDb } from "@/lib/db";
 import { cancelShipmentForBrand } from "@/app/api/shipmozo/shipment-cancel";
 import { triggerZyvorCall } from "./triggerCall";
-import { MAX_AI_CALL_ATTEMPTS, MAX_AI_CALLS_PER_DAY, isAiConfirmed, isAiCancelled, formatAiCallLabel } from "./aiCallingShared";
+import { normPhone } from "./orders";
+import { MAX_AI_CALL_ATTEMPTS, MAX_AI_CALLS_PER_DAY, isAiConfirmed, isAiCancelled, isAiPendingReview, AI_CONFIRMED_PARTIAL, formatAiCallLabel } from "./aiCallingShared";
 
 const CANCELLABLE_STATUSES = new Set(["new_order", "pickup_scheduled"]);
 
 export const VOICE_AGENT_BRAND = "zyvor" as const;
-export { MAX_AI_CALL_ATTEMPTS, MAX_AI_CALLS_PER_DAY, isAiConfirmed, isAiCancelled, formatAiCallLabel };
+export { MAX_AI_CALL_ATTEMPTS, MAX_AI_CALLS_PER_DAY, isAiConfirmed, isAiCancelled, isAiPendingReview, AI_CONFIRMED_PARTIAL, formatAiCallLabel };
+
+// ── RTO-risk-based confirmation (2026-09-16) ────────────────────────────
+// A customer is "risky" if ANY of their OTHER local orders (matched by
+// normalized phone — same last-10-digits comparison used throughout, see
+// ./orders's normPhone) currently sits in a status that's evidence of a
+// delivery problem, either already realized or still in progress:
+//   - RTO / failed / undelivered: "rto" (courier confirmed return), "return_
+//     initiated" (staff-pushed return, same bucket sync-zyvor-return-
+//     status.mjs already treats "rto"+"return_initiated" as one return set),
+//     "undelivered" (a failed delivery attempt / NDR — precedes RTO, same
+//     "NDR" bucket report/route.ts's STATUS_LABELS groups it under).
+//   - Currently in transit (shipped, outcome not yet known): "pickup_
+//     scheduled", "picked_up", "in_transit", "out_for_delivery" — an order
+//     still moving toward the customer is exactly the situation where a
+//     PAST return matters most (a live parcel could still turn into
+//     another RTO), and even with no bad history yet, "shipped but not yet
+//     resolved" is itself the in-transit half of the risk signal.
+// "delivered"/"cancelled"/"pending"/"new_order" on another order are NOT
+// risk signals (delivered = fine; cancelled/pending/new_order carry no
+// delivery-outcome evidence either way).
+//
+// Known gap, disclosed not silently accepted: CLAUDE.md's RTO convention
+// elsewhere in this app is passbook-first (WalletTransaction "Order RTO
+// amount Deducted" rows are the source of truth — Shipment.status can lag
+// or never catch up, see app/api/shipmozo/report/route.ts's own comment on
+// this exact undercount). This risk check reads Shipment.status only, not
+// the passbook, to keep the query cheap and synchronous with the webhook
+// call — a small number of true RTOs whose local status never updated could
+// be missed. Not fixed here; flagged for whoever revisits this.
+const RTO_FAILED_STATUSES = new Set(["rto", "return_initiated", "undelivered"]);
+const IN_TRANSIT_STATUSES = new Set(["pickup_scheduled", "picked_up", "in_transit", "out_for_delivery"]);
+
+export interface CustomerRiskResult {
+  risky: boolean;
+  reason: string | null; // e.g. `#2885 is "in_transit"` — the OTHER order + status that tripped it, for the audit note
+}
+
+export async function assessCustomerRtoRisk(orderName: string, phone: string | null | undefined): Promise<CustomerRiskResult> {
+  const target = normPhone(phone);
+  if (!target) return { risky: false, reason: null }; // no phone to match on — can't find history, treat as new/unknown (not risky)
+
+  const db = getDb(VOICE_AGENT_BRAND);
+  const candidates = await db.order.findMany({
+    where: { brand: VOICE_AGENT_BRAND, name: { not: orderName }, phone: { not: null } },
+    select: { name: true, phone: true },
+  });
+  const matchNames = candidates.filter((o) => normPhone(o.phone) === target).map((o) => o.name);
+  if (!matchNames.length) return { risky: false, reason: null }; // first-time buyer — no other orders at all
+
+  const shipments = await db.shipment.findMany({
+    where: { brand: VOICE_AGENT_BRAND, provider: "shipmozo", shopifyOrderName: { in: matchNames } },
+    select: { shopifyOrderName: true, status: true },
+  });
+  for (const s of shipments) {
+    if (RTO_FAILED_STATUSES.has(s.status) || IN_TRANSIT_STATUSES.has(s.status)) {
+      return { risky: true, reason: `${s.shopifyOrderName ?? "?"} is "${s.status}"` };
+    }
+  }
+  return { risky: false, reason: null }; // repeat customer, but every other order delivered clean
+}
 
 // Raw outcome values, same 5-way vocabulary sarvam-webhook already uses for
 // the OrderCall system (lib/voiceAgent/callOutcome.ts's RawOutcome) — reused
@@ -21,7 +82,7 @@ export type AiRawOutcome = "confirmed" | "cancelled" | "unclear" | "wrong_person
 // distinct from "cancelled" so the audit trail can tell "customer said
 // cancel" apart from "5 no-answers, auto-cancelled" — both count as a
 // cancel signal for the unified confirmation logic (isAiCancelled above).
-export type AiCallOutcome = "confirmed" | "cancelled" | "exhausted" | "wrong_person";
+export type AiCallOutcome = "confirmed" | "cancelled" | "exhausted" | "wrong_person" | typeof AI_CONFIRMED_PARTIAL;
 
 // India is a single timezone (no DST) — a fixed +5:30 offset is exact, not
 // an approximation. Used to bucket "today" for the 2-dials-per-day cap so a
@@ -102,9 +163,19 @@ async function flagOrderComment(orderName: string, line: string): Promise<void> 
 // dial (identified by an existing AiCallOrder row with a matching
 // lastAttemptId — see sarvam-webhook's routing). Applies the retry/terminal
 // state machine documented in CLAUDE.md's AI Calling section:
-//   confirmed      -> terminal, drops off queue, writes directly — no review
-//                     step. Already unconditional (isAutoConfirmed() picks
-//                     up any aiCall.outcome === "confirmed" immediately).
+//   confirmed      -> terminal, drops off queue. FULL ship-it auto-confirm
+//                     (isAutoConfirmed() picks up aiCall.outcome ===
+//                     "confirmed" immediately) UNLESS assessCustomerRtoRisk()
+//                     flags the customer as risky (any OTHER order of theirs,
+//                     matched by phone, is RTO/failed/undelivered or
+//                     currently in transit — see that function's own
+//                     comment) — 2026-09-16 addition. A risky customer's
+//                     confirm is instead stored as AI_CONFIRMED_PARTIAL:
+//                     still terminal/drops off queue (the call succeeded,
+//                     no need to keep dialing), but does NOT auto-confirm —
+//                     only a display-only 1st-Call-confirmed override (see
+//                     Shipping's CallButton forceReviewConfirmed), 2nd Call
+//                     stays actionable so staff make the real call.
 //   cancelled      -> terminal, drops off queue. REAL cancel, no review step
 //                     — changed 2026-09-16 (was flag-only in the original
 //                     Phase 2 build); the user decided direct action on a
@@ -129,22 +200,34 @@ async function flagOrderComment(orderName: string, line: string): Promise<void> 
 //                     real auto-cancel (same guarded path as customer-said-
 //                     cancel above) since the user explicitly asked for
 //                     exhaustion to auto-cancel too
-export async function applyAiCallOutcome(orderName: string, shipment: ShipmentLike, raw: AiRawOutcome): Promise<ApplyAiCallOutcomeResult> {
+export async function applyAiCallOutcome(orderName: string, shipment: ShipmentLike, raw: AiRawOutcome, phone?: string | null): Promise<ApplyAiCallOutcomeResult> {
   const db = getDb(VOICE_AGENT_BRAND);
   const row = await db.aiCallOrder.findUnique({ where: { brand_orderName: { brand: VOICE_AGENT_BRAND, orderName } } });
   const attempts = row?.attempts ?? 0;
 
-  if (raw === "confirmed" || raw === "wrong_person") {
+  if (raw === "confirmed") {
+    const risk = await assessCustomerRtoRisk(orderName, phone);
+    const outcome: AiCallOutcome = risk.risky ? AI_CONFIRMED_PARTIAL : "confirmed";
+    await db.aiCallOrder.upsert({
+      where: { brand_orderName: { brand: VOICE_AGENT_BRAND, orderName } },
+      create: { brand: VOICE_AGENT_BRAND, orderName, attempts: attempts + 1, outcome, outcomeAttempt: attempts + 1 },
+      update: { attempts: attempts + 1, outcome, outcomeAttempt: attempts + 1 },
+    });
+    if (outcome === AI_CONFIRMED_PARTIAL) {
+      await flagOrderComment(orderName, `🤖 AI Call: customer confirmed (call ${attempts + 1}) — ${new Date().toISOString()}. Held for manual review: customer has a risky order history (${risk.reason}). Decide via the 2nd Call button.`);
+    }
+    return { outcome, attempts: attempts + 1, autoCancelled: false, autoCancelError: null, needsManualReview: outcome === AI_CONFIRMED_PARTIAL };
+  }
+
+  if (raw === "wrong_person") {
     const outcome: AiCallOutcome = raw;
     await db.aiCallOrder.upsert({
       where: { brand_orderName: { brand: VOICE_AGENT_BRAND, orderName } },
       create: { brand: VOICE_AGENT_BRAND, orderName, attempts: attempts + 1, outcome, outcomeAttempt: attempts + 1 },
       update: { attempts: attempts + 1, outcome, outcomeAttempt: attempts + 1 },
     });
-    if (outcome === "wrong_person") {
-      await flagOrderComment(orderName, `🤖 AI Call: reached the wrong person (call ${attempts + 1}) — ${new Date().toISOString()}. Needs staff review.`);
-    }
-    return { outcome, attempts: attempts + 1, autoCancelled: false, autoCancelError: null, needsManualReview: outcome === "wrong_person" };
+    await flagOrderComment(orderName, `🤖 AI Call: reached the wrong person (call ${attempts + 1}) — ${new Date().toISOString()}. Needs staff review.`);
+    return { outcome, attempts: attempts + 1, autoCancelled: false, autoCancelError: null, needsManualReview: true };
   }
 
   if (raw === "cancelled") {

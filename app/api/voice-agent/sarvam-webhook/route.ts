@@ -121,7 +121,7 @@ export async function POST(req: NextRequest) {
   const isAiCallingDial = !!aiCallOrder && !!body.attempt_id && aiCallOrder.lastAttemptId === body.attempt_id;
 
   if (isAiCallingDial) {
-    const applied = await applyAiCallOutcome(order.name, shipment, rawOutcome);
+    const applied = await applyAiCallOutcome(order.name, shipment, rawOutcome, order.phone);
 
     void logVoiceAgentEvent({
       endpoint: "sarvam-webhook",

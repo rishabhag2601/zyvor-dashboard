@@ -154,6 +154,12 @@ function csvParam(v: string | null): string[] {
 // in the AI Calling queue, same as c1./c2. above).
 const IS_AI_CONFIRMED_SQL = `(ai."outcome" = 'confirmed')`;
 const IS_AI_CANCELLED_SQL = `(ai."outcome" IN ('cancelled', 'exhausted'))`;
+// RTO-risk partial confirm (2026-09-16) — mirrors aiCallingShared.ts's
+// isAiPendingReview. Call1-only override (see EFFECTIVE_CALL1_SQL below);
+// deliberately excluded from IS_AI_CONFIRMED_SQL/IS_AUTO_CONFIRMED_SQL so it
+// never ship-queue-confirms, and from IS_AI_CANCELLED_SQL so it's never
+// treated as a cancel either — held for manual review via 2nd Call instead.
+const IS_AI_PENDING_REVIEW_SQL = `(ai."outcome" = 'confirmed_partial')`;
 const IS_AUTO_CONFIRMED_SQL = `(s."paymentType" = 'PREPAID' OR s."orderTags" LIKE '%"PPCOD"%' OR ${IS_AI_CONFIRMED_SQL})`;
 const COD_STATUS_DERIVED_SQL = `(CASE WHEN o."tags" LIKE '%"COD_CONFIRMED"%' THEN 'confirmed' WHEN o."tags" LIKE '%"COD_CANCELLED"%' THEN 'cancelled' ELSE NULL END)`;
 const EFFECTIVE_COD_STATUS_SQL = `(CASE WHEN ${IS_AUTO_CONFIRMED_SQL} THEN 'confirmed' ELSE COALESCE(${COD_STATUS_DERIVED_SQL}, '${NONE_VALUE}') END)`;
@@ -162,7 +168,7 @@ const EFFECTIVE_COD_STATUS_SQL = `(CASE WHEN ${IS_AUTO_CONFIRMED_SQL} THEN 'conf
 // Calling section, fixed 2026-09-16); a COD_CANCELLED tag stays call1-only
 // (2nd Call left actionable for a real manual cancel) — same asymmetry as
 // app/[store]/shipping/page.tsx's effectiveCallOutcome, which this mirrors.
-const EFFECTIVE_CALL1_SQL = `(CASE WHEN ${IS_AUTO_CONFIRMED_SQL} THEN 'ORDER_CONFIRMED' WHEN ${IS_AI_CANCELLED_SQL} THEN 'ORDER_CANCEL' WHEN ${COD_STATUS_DERIVED_SQL} = 'cancelled' THEN 'ORDER_CANCEL' ELSE COALESCE(c1."outcome", '${NONE_VALUE}') END)`;
+const EFFECTIVE_CALL1_SQL = `(CASE WHEN ${IS_AUTO_CONFIRMED_SQL} THEN 'ORDER_CONFIRMED' WHEN ${IS_AI_CANCELLED_SQL} THEN 'ORDER_CANCEL' WHEN ${IS_AI_PENDING_REVIEW_SQL} THEN 'ORDER_CONFIRMED' WHEN ${COD_STATUS_DERIVED_SQL} = 'cancelled' THEN 'ORDER_CANCEL' ELSE COALESCE(c1."outcome", '${NONE_VALUE}') END)`;
 const EFFECTIVE_CALL2_SQL = `(CASE WHEN ${IS_AUTO_CONFIRMED_SQL} THEN 'ORDER_CONFIRMED' WHEN ${IS_AI_CANCELLED_SQL} THEN 'ORDER_CANCEL' ELSE COALESCE(c2."outcome", '${NONE_VALUE}') END)`;
 
 // List Shipmozo shipments for the active brand, server-side paginated and

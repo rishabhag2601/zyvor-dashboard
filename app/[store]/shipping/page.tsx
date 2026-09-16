@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { inr, toISTDate, todayIST, fmtDate } from "@/lib/format";
 import DateRangePicker, { computeRange } from "@/app/components/DateRangePicker";
 import { PieChart, Pie, Cell, Tooltip as RTooltip, Legend, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, ComposedChart, Line } from "recharts";
-import { isAiConfirmed, isAiCancelled, formatAiCallLabel } from "@/lib/voiceAgent/aiCallingShared";
+import { isAiConfirmed, isAiCancelled, isAiPendingReview, formatAiCallLabel } from "@/lib/voiceAgent/aiCallingShared";
 
 /* ─────────────────────────── shared bits ─────────────────────────── */
 
@@ -128,12 +128,12 @@ const CALL_OUTCOMES: { value: string; label: string; color: string }[] = [
   { value: "NOT_REACHABLE", label: "Not Reachable", color: "#b45309" },
 ];
 
-function CallButton({ orderId, callNumber, outcome, saving, forceCancelled, forceAutoConfirmed, onSet }: {
-  orderId: string; callNumber: 1 | 2; outcome: string | null; saving: boolean; forceCancelled?: boolean; forceAutoConfirmed?: boolean; onSet: (outcome: string) => void;
+function CallButton({ orderId, callNumber, outcome, saving, forceCancelled, forceAutoConfirmed, forceReviewConfirmed, onSet }: {
+  orderId: string; callNumber: 1 | 2; outcome: string | null; saving: boolean; forceCancelled?: boolean; forceAutoConfirmed?: boolean; forceReviewConfirmed?: boolean; onSet: (outcome: string) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const locked = forceCancelled || forceAutoConfirmed;
-  // Two render-time overrides, neither written to DB — same pattern:
+  const locked = forceCancelled || forceAutoConfirmed || forceReviewConfirmed;
+  // Three render-time overrides, none written to DB — same pattern:
   // forceCancelled forces "Order Cancelled" — for a COD_CANCELLED tag, the
   // caller passes it for 1st Call ONLY (2nd Call stays actionable so the
   // user can manually trigger the real Shimozo+Shopify cancel from there);
@@ -146,7 +146,16 @@ function CallButton({ orderId, callNumber, outcome, saving, forceCancelled, forc
   // wins over any real logged outcome. Auto-confirm checked first per the
   // explicit "wins regardless of manual call
   // outcomes" precedence rule.
-  const info = forceAutoConfirmed
+  // forceReviewConfirmed (2026-09-16, RTO-risk confirmation) — an AI-Call
+  // "confirmed" outcome from a risky customer (see lib/voiceAgent/aiCalling
+  // .ts's assessCustomerRtoRisk) is written as AiCallOrder.outcome ===
+  // "confirmed_partial", never a real OrderCall row. Caller passes this for
+  // call1 ONLY, display-only "Order Confirmed" so it never bleeds into
+  // "confirmed" being written to the real OrderCall table (which would wake
+  // the Confirmed Shipment queue's own call1-based signal and ship a held
+  // order) — call2 stays a normal actionable button so staff make the real
+  // confirm-vs-cancel decision.
+  const info = forceAutoConfirmed || forceReviewConfirmed
     ? { value: "ORDER_CONFIRMED", label: "Order Confirmed", color: "#059669" }
     : forceCancelled
     ? { value: "ORDER_CANCEL", label: "Order Cancelled", color: "#dc2626" }
@@ -184,7 +193,7 @@ function CallButton({ orderId, callNumber, outcome, saving, forceCancelled, forc
 function AiCallCell({ aiCall }: { aiCall: { outcome: string | null; attempts: number; outcomeAttempt: number | null } | null }) {
   const label = formatAiCallLabel(aiCall);
   if (!label) return <span style={{ fontSize: "11px", color: C.faint }}>—</span>;
-  const color = aiCall?.outcome === "confirmed" ? "#059669" : isAiCancelled(aiCall?.outcome) ? "#dc2626" : aiCall?.outcome === "wrong_person" ? "#b45309" : C.dim;
+  const color = aiCall?.outcome === "confirmed" ? "#059669" : isAiCancelled(aiCall?.outcome) ? "#dc2626" : isAiPendingReview(aiCall?.outcome) || aiCall?.outcome === "wrong_person" ? "#b45309" : C.dim;
   return <span style={{ fontSize: "10px", fontWeight: 600, padding: "2px 8px", borderRadius: "10px", background: `${color}22`, color, whiteSpace: "nowrap" }}>{label}</span>;
 }
 
@@ -389,6 +398,7 @@ function effectiveCodStatus(s: { codStatus: "confirmed" | "cancelled" | null; pa
 function effectiveCallOutcome(outcome: string | null, s: { codStatus: "confirmed" | "cancelled" | null; paymentType: string | null; orderTags: string[]; aiCall?: { outcome: string | null } | null }, applyCancelOverride = true): string {
   if (isAutoConfirmed(s)) return "ORDER_CONFIRMED"; // forceAutoConfirmed, checked first, same as CallButton
   if (isAiCancelled(s.aiCall?.outcome)) return "ORDER_CANCEL"; // unconditional — applies to call1 AND call2
+  if (applyCancelOverride && isAiPendingReview(s.aiCall?.outcome)) return "ORDER_CONFIRMED"; // forceReviewConfirmed, call1 only — same param call1-only callers already pass for the COD_CANCELLED case
   if (applyCancelOverride && s.codStatus === "cancelled") return "ORDER_CANCEL"; // forceCancelled, call1 only
   return outcome ?? NONE_VALUE;
 }
@@ -1180,7 +1190,7 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
                     <td style={{ padding: "11px 12px" }}><StatusTagCell tags={s.orderTags} /></td>
                     <td style={{ padding: "11px 12px" }}><CodBadge status={s.codStatus} forceAutoConfirmed={isAutoConfirmed(s)} /></td>
                     <td style={{ padding: "11px 12px" }}>
-                      <CallButton orderId={s.shopifyOrderName ?? ""} callNumber={1} outcome={s.call1?.outcome ?? null} saving={callSaving === `${s.id}:1`} forceCancelled={s.codStatus === "cancelled" || isAiCancelled(s.aiCall?.outcome)} forceAutoConfirmed={isAutoConfirmed(s)} onSet={(o) => setCallOutcome(s, 1, o)} />
+                      <CallButton orderId={s.shopifyOrderName ?? ""} callNumber={1} outcome={s.call1?.outcome ?? null} saving={callSaving === `${s.id}:1`} forceCancelled={s.codStatus === "cancelled" || isAiCancelled(s.aiCall?.outcome)} forceAutoConfirmed={isAutoConfirmed(s)} forceReviewConfirmed={isAiPendingReview(s.aiCall?.outcome)} onSet={(o) => setCallOutcome(s, 1, o)} />
                     </td>
                     <td style={{ padding: "11px 12px" }}>
                       <CallButton orderId={s.shopifyOrderName ?? ""} callNumber={2} outcome={s.call2?.outcome ?? null} saving={callSaving === `${s.id}:2`} forceCancelled={isAiCancelled(s.aiCall?.outcome)} forceAutoConfirmed={isAutoConfirmed(s)} onSet={(o) => setCallOutcome(s, 2, o)} />

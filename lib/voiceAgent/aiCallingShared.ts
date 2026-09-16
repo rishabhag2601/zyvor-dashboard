@@ -10,6 +10,21 @@ export function isAiConfirmed(outcome: string | null | undefined): boolean {
   return outcome === "confirmed";
 }
 
+// RTO-risk-based confirmation (2026-09-16) — a CONFIRM outcome from a
+// customer with a risky order history (see lib/voiceAgent/aiCalling.ts's
+// assessCustomerRtoRisk) is stored as this PARTIAL state instead of
+// "confirmed": only 1st Call is marked confirmed (display-only override,
+// never a real OrderCall row — see applyAiCallOutcome), full ship-it
+// auto-confirm is withheld, and the order is held for a human to resolve via
+// the 2nd Call button. Distinct from "confirmed" so isAiConfirmed/the ship
+// queue never treat it as ready to ship, and distinct from "cancelled" so
+// isAiCancelled never treats it as a cancel either.
+export const AI_CONFIRMED_PARTIAL = "confirmed_partial" as const;
+
+export function isAiPendingReview(outcome: string | null | undefined): boolean {
+  return outcome === AI_CONFIRMED_PARTIAL;
+}
+
 // Both a customer-requested cancel and a 5-attempt exhaustion auto-cancel
 // count as "cancelled" for display/unified-confirmation purposes — see
 // lib/voiceAgent/aiCalling.ts's applyAiCallOutcome for why they're stored as
@@ -23,6 +38,7 @@ export function isAiCancelled(outcome: string | null | undefined): boolean {
 export function formatAiCallLabel(row: { outcome: string | null; attempts: number; outcomeAttempt: number | null } | null | undefined): string | null {
   if (!row) return null;
   if (row.outcome === "confirmed") return `Confirmed (call ${row.outcomeAttempt ?? row.attempts})`;
+  if (row.outcome === AI_CONFIRMED_PARTIAL) return `Confirmed (call ${row.outcomeAttempt ?? row.attempts}) — review`;
   if (row.outcome === "cancelled") return `Cancelled (call ${row.outcomeAttempt ?? row.attempts})`;
   if (row.outcome === "exhausted") return `Cancelled (${MAX_AI_CALL_ATTEMPTS}/${MAX_AI_CALL_ATTEMPTS} not reached)`;
   if (row.outcome === "wrong_person") return `Wrong person (call ${row.outcomeAttempt ?? row.attempts})`;
