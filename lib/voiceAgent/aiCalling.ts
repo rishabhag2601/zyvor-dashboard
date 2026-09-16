@@ -102,51 +102,68 @@ async function flagOrderComment(orderName: string, line: string): Promise<void> 
 // dial (identified by an existing AiCallOrder row with a matching
 // lastAttemptId — see sarvam-webhook's routing). Applies the retry/terminal
 // state machine documented in CLAUDE.md's AI Calling section:
-//   confirmed      -> terminal, drops off queue
-//   cancelled      -> terminal, drops off queue. FLAG ONLY — never fires a
-//                     real Shimozo/Shopify cancel here. Reuses cancel-order's
-//                     existing flag-for-review BEHAVIOR (an OrderComment
-//                     note staff must act on), but deliberately does NOT
-//                     write into OrderCall's 2nd-Call slot the way
-//                     cancel-order does — that slot belongs to the SEPARATE
-//                     manual staff-calling system (Phase 1's explicit "no
-//                     shared counters" design), and writing there would
-//                     misattribute an AI Calling outcome as a staff manual
-//                     call. A human confirms via the detail drawer's manual
-//                     override or the normal 2nd-Call flow before anything
-//                     irreversible happens.
+//   confirmed      -> terminal, drops off queue, writes directly — no review
+//                     step. Already unconditional (isAutoConfirmed() picks
+//                     up any aiCall.outcome === "confirmed" immediately).
+//   cancelled      -> terminal, drops off queue. REAL cancel, no review step
+//                     — changed 2026-09-16 (was flag-only in the original
+//                     Phase 2 build); the user decided direct action on a
+//                     customer's own stated outcome is the entire point of
+//                     the automation, not a narrower "only exhaustion
+//                     auto-cancels" carve-out. Reuses the exact same guarded
+//                     cancelShipmentForBrand path + CANCELLABLE_STATUSES gate
+//                     as the exhaustion branch below. Still does NOT touch
+//                     OrderCall's 2nd-Call slot — that stays the SEPARATE
+//                     manual staff-calling system's own state (Phase 1's "no
+//                     shared counters" design), unrelated to which real
+//                     cancel path fires.
 //   wrong_person   -> terminal, drops off queue, flagged for manual review —
-//                     NOT counted as cancelled (a wrong number is not
-//                     evidence the order itself is unwanted; auto-cancelling
-//                     on a possible misdial is worse than leaving it to a
-//                     human)
+//                     UNCHANGED, still never auto-cancels. NOT counted as
+//                     cancelled (a wrong number is not evidence the order
+//                     itself is unwanted; auto-cancelling on a possible
+//                     misdial is worse than leaving it to a human)
 //   unclear        -> treated as not_reachable: increments attempts, stays
 //                     in queue (the agent didn't get a usable answer this
 //                     time, not evidence of a real negative signal)
 //   not_reachable  -> increments attempts; at MAX_AI_CALL_ATTEMPTS, this IS a
-//                     real auto-cancel (reuses the same guarded
-//                     cancelShipmentForBrand path call-outcome's escalation
-//                     uses, same CANCELLABLE_STATUSES gate) since the user
-//                     explicitly asked for exhaustion to auto-cancel,
-//                     distinct from the customer-said-cancel case above
+//                     real auto-cancel (same guarded path as customer-said-
+//                     cancel above) since the user explicitly asked for
+//                     exhaustion to auto-cancel too
 export async function applyAiCallOutcome(orderName: string, shipment: ShipmentLike, raw: AiRawOutcome): Promise<ApplyAiCallOutcomeResult> {
   const db = getDb(VOICE_AGENT_BRAND);
   const row = await db.aiCallOrder.findUnique({ where: { brand_orderName: { brand: VOICE_AGENT_BRAND, orderName } } });
   const attempts = row?.attempts ?? 0;
 
-  if (raw === "confirmed" || raw === "cancelled" || raw === "wrong_person") {
+  if (raw === "confirmed" || raw === "wrong_person") {
     const outcome: AiCallOutcome = raw;
     await db.aiCallOrder.upsert({
       where: { brand_orderName: { brand: VOICE_AGENT_BRAND, orderName } },
       create: { brand: VOICE_AGENT_BRAND, orderName, attempts: attempts + 1, outcome, outcomeAttempt: attempts + 1 },
       update: { attempts: attempts + 1, outcome, outcomeAttempt: attempts + 1 },
     });
-    if (outcome === "cancelled") {
-      await flagOrderComment(orderName, `🤖 AI Call: customer requested cancellation (call ${attempts + 1}) — ${new Date().toISOString()}. Needs staff review/action.`);
-    } else if (outcome === "wrong_person") {
+    if (outcome === "wrong_person") {
       await flagOrderComment(orderName, `🤖 AI Call: reached the wrong person (call ${attempts + 1}) — ${new Date().toISOString()}. Needs staff review.`);
     }
-    return { outcome, attempts: attempts + 1, autoCancelled: false, autoCancelError: null, needsManualReview: outcome !== "confirmed" };
+    return { outcome, attempts: attempts + 1, autoCancelled: false, autoCancelError: null, needsManualReview: outcome === "wrong_person" };
+  }
+
+  if (raw === "cancelled") {
+    await db.aiCallOrder.upsert({
+      where: { brand_orderName: { brand: VOICE_AGENT_BRAND, orderName } },
+      create: { brand: VOICE_AGENT_BRAND, orderName, attempts: attempts + 1, outcome: "cancelled", outcomeAttempt: attempts + 1 },
+      update: { attempts: attempts + 1, outcome: "cancelled", outcomeAttempt: attempts + 1 },
+    });
+    let autoCancelled = false;
+    let autoCancelError: string | null = null;
+    if (shipment && CANCELLABLE_STATUSES.has(shipment.status)) {
+      const cancelResult = await cancelShipmentForBrand(VOICE_AGENT_BRAND, shipment.id, true);
+      autoCancelled = cancelResult.body.ok === true;
+      if (!autoCancelled) autoCancelError = cancelResult.body.error ?? "Cancel failed";
+    } else {
+      autoCancelError = shipment ? `Shipment status "${shipment.status}" not cancellable` : "No shipment record found to cancel";
+    }
+    await flagOrderComment(orderName, `🤖 AI Call: customer requested cancellation (call ${attempts + 1}) — ${new Date().toISOString()}. ${autoCancelled ? "Order cancelled." : `Cancel failed (${autoCancelError}) — needs staff review.`}`);
+    return { outcome: "cancelled", attempts: attempts + 1, autoCancelled, autoCancelError, needsManualReview: !autoCancelled };
   }
 
   // unclear | not_reachable: increment attempts, stay in queue unless this
