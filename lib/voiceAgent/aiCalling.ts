@@ -3,7 +3,11 @@
 // existing 2-slot OrderCall (1st/2nd Call) mechanism staff use manually. See
 // CLAUDE.md's AI Calling section for the full design/rationale.
 import { getDb } from "@/lib/db";
+import { cancelShipmentForBrand } from "@/app/api/shipmozo/shipment-cancel";
+import { triggerZyvorCall } from "./triggerCall";
 import { MAX_AI_CALL_ATTEMPTS, MAX_AI_CALLS_PER_DAY, isAiConfirmed, isAiCancelled, formatAiCallLabel } from "./aiCallingShared";
+
+const CANCELLABLE_STATUSES = new Set(["new_order", "pickup_scheduled"]);
 
 export const VOICE_AGENT_BRAND = "zyvor" as const;
 export { MAX_AI_CALL_ATTEMPTS, MAX_AI_CALLS_PER_DAY, isAiConfirmed, isAiCancelled, formatAiCallLabel };
@@ -74,6 +78,24 @@ export interface ApplyAiCallOutcomeResult {
   outcome: AiCallOutcome | null; // null when still in-progress (not_reachable/unclear, attempts remain)
   attempts: number;
   autoCancelled: boolean;
+  autoCancelError: string | null;
+  needsManualReview: boolean;
+}
+
+type ShipmentLike = { id: number; status: string } | null;
+
+// Non-destructive: prepends to any existing staff note rather than
+// overwriting it — same technique cancel-order/route.ts and
+// callOutcome.ts's applyCallOutcome already use for their own flag comments.
+async function flagOrderComment(orderName: string, line: string): Promise<void> {
+  const db = getDb(VOICE_AGENT_BRAND);
+  const existing = await db.orderComment.findUnique({ where: { brand_orderName: { brand: VOICE_AGENT_BRAND, orderName } } });
+  const newComment = existing?.comment ? `${line}\n\n${existing.comment}` : line;
+  await db.orderComment.upsert({
+    where: { brand_orderName: { brand: VOICE_AGENT_BRAND, orderName } },
+    create: { brand: VOICE_AGENT_BRAND, orderName, comment: newComment, updatedBy: "ai_calling" },
+    update: { comment: newComment, updatedBy: "ai_calling" },
+  });
 }
 
 // Called from sarvam-webhook when the triggering call was an AI-Calling-queue
@@ -81,12 +103,18 @@ export interface ApplyAiCallOutcomeResult {
 // lastAttemptId — see sarvam-webhook's routing). Applies the retry/terminal
 // state machine documented in CLAUDE.md's AI Calling section:
 //   confirmed      -> terminal, drops off queue
-//   cancelled      -> terminal, drops off queue (FLAG ONLY — never fires a
-//                     real Shimozo/Shopify cancel here; reuses cancel-order's
-//                     existing flag-for-review behavior, not call-outcome's
-//                     narrow hard-cancel escalation. A human confirms via the
-//                     detail drawer's manual override or the normal 2nd-Call
-//                     flow before anything irreversible happens)
+//   cancelled      -> terminal, drops off queue. FLAG ONLY — never fires a
+//                     real Shimozo/Shopify cancel here. Reuses cancel-order's
+//                     existing flag-for-review BEHAVIOR (an OrderComment
+//                     note staff must act on), but deliberately does NOT
+//                     write into OrderCall's 2nd-Call slot the way
+//                     cancel-order does — that slot belongs to the SEPARATE
+//                     manual staff-calling system (Phase 1's explicit "no
+//                     shared counters" design), and writing there would
+//                     misattribute an AI Calling outcome as a staff manual
+//                     call. A human confirms via the detail drawer's manual
+//                     override or the normal 2nd-Call flow before anything
+//                     irreversible happens.
 //   wrong_person   -> terminal, drops off queue, flagged for manual review —
 //                     NOT counted as cancelled (a wrong number is not
 //                     evidence the order itself is unwanted; auto-cancelling
@@ -98,9 +126,10 @@ export interface ApplyAiCallOutcomeResult {
 //   not_reachable  -> increments attempts; at MAX_AI_CALL_ATTEMPTS, this IS a
 //                     real auto-cancel (reuses the same guarded
 //                     cancelShipmentForBrand path call-outcome's escalation
-//                     uses) since the user explicitly asked for exhaustion to
-//                     auto-cancel, distinct from the customer-said-cancel case
-export async function applyAiCallOutcome(orderName: string, raw: AiRawOutcome): Promise<ApplyAiCallOutcomeResult> {
+//                     uses, same CANCELLABLE_STATUSES gate) since the user
+//                     explicitly asked for exhaustion to auto-cancel,
+//                     distinct from the customer-said-cancel case above
+export async function applyAiCallOutcome(orderName: string, shipment: ShipmentLike, raw: AiRawOutcome): Promise<ApplyAiCallOutcomeResult> {
   const db = getDb(VOICE_AGENT_BRAND);
   const row = await db.aiCallOrder.findUnique({ where: { brand_orderName: { brand: VOICE_AGENT_BRAND, orderName } } });
   const attempts = row?.attempts ?? 0;
@@ -112,7 +141,12 @@ export async function applyAiCallOutcome(orderName: string, raw: AiRawOutcome): 
       create: { brand: VOICE_AGENT_BRAND, orderName, attempts: attempts + 1, outcome, outcomeAttempt: attempts + 1 },
       update: { attempts: attempts + 1, outcome, outcomeAttempt: attempts + 1 },
     });
-    return { outcome, attempts: attempts + 1, autoCancelled: false };
+    if (outcome === "cancelled") {
+      await flagOrderComment(orderName, `🤖 AI Call: customer requested cancellation (call ${attempts + 1}) — ${new Date().toISOString()}. Needs staff review/action.`);
+    } else if (outcome === "wrong_person") {
+      await flagOrderComment(orderName, `🤖 AI Call: reached the wrong person (call ${attempts + 1}) — ${new Date().toISOString()}. Needs staff review.`);
+    }
+    return { outcome, attempts: attempts + 1, autoCancelled: false, autoCancelError: null, needsManualReview: outcome !== "confirmed" };
   }
 
   // unclear | not_reachable: increment attempts, stay in queue unless this
@@ -124,7 +158,49 @@ export async function applyAiCallOutcome(orderName: string, raw: AiRawOutcome): 
     create: { brand: VOICE_AGENT_BRAND, orderName, attempts: nextAttempts, outcome: exhausted ? "exhausted" : null, outcomeAttempt: exhausted ? nextAttempts : null },
     update: { attempts: nextAttempts, outcome: exhausted ? "exhausted" : null, outcomeAttempt: exhausted ? nextAttempts : null },
   });
-  return { outcome: exhausted ? "exhausted" : null, attempts: nextAttempts, autoCancelled: exhausted };
+
+  if (!exhausted) {
+    return { outcome: null, attempts: nextAttempts, autoCancelled: false, autoCancelError: null, needsManualReview: false };
+  }
+
+  // Exhausted the 5-attempt budget — real auto-cancel, same guarded path
+  // call-outcome's escalation uses.
+  let autoCancelled = false;
+  let autoCancelError: string | null = null;
+  if (shipment && CANCELLABLE_STATUSES.has(shipment.status)) {
+    const cancelResult = await cancelShipmentForBrand(VOICE_AGENT_BRAND, shipment.id, true);
+    autoCancelled = cancelResult.body.ok === true;
+    if (!autoCancelled) autoCancelError = cancelResult.body.error ?? "Cancel failed";
+  } else {
+    autoCancelError = shipment ? `Shipment status "${shipment.status}" not cancellable` : "No shipment record found to cancel";
+  }
+  await flagOrderComment(orderName, `🤖 AI Call: exhausted ${MAX_AI_CALL_ATTEMPTS}/${MAX_AI_CALL_ATTEMPTS} attempts, all not reachable — ${new Date().toISOString()}. ${autoCancelled ? "Order auto-cancelled." : `Auto-cancel failed (${autoCancelError}) — needs staff review.`}`);
+  return { outcome: "exhausted", attempts: nextAttempts, autoCancelled, autoCancelError, needsManualReview: !autoCancelled };
+}
+
+export interface TriggerAiCallResult {
+  ok: boolean;
+  attemptId?: string;
+  error?: string;
+  reason?: "already_terminal" | "attempts_exhausted" | "daily_cap_reached";
+}
+
+// Single entry point for both the per-row manual "Call" button and the bulk
+// "Call All" sequencer — checks eligibility, reuses the existing Sarvam
+// Instant Outbound trigger (lib/voiceAgent/triggerCall.ts's
+// triggerZyvorCall(), same function ad-hoc test calls have used all along),
+// then records the dial (callsToday/lastAttemptId) so eligibility and the
+// webhook-routing match (see sarvam-webhook's routing) both see it. Never
+// throws — mirrors triggerZyvorCall's own contract.
+export async function triggerAiConfirmationCall(orderName: string): Promise<TriggerAiCallResult> {
+  const eligibility = await checkAiCallEligibility(orderName);
+  if (!eligibility.eligible) return { ok: false, error: `Not eligible: ${eligibility.reason}`, reason: eligibility.reason };
+
+  const result = await triggerZyvorCall(orderName);
+  if (!result.ok || !result.attemptId) return { ok: false, error: result.error ?? "triggerZyvorCall failed" };
+
+  await recordAiCallDialed(orderName, result.attemptId);
+  return { ok: true, attemptId: result.attemptId };
 }
 
 // Manual override from the detail drawer — staff directly sets a terminal
