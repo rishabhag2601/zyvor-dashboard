@@ -3,7 +3,7 @@
 // import the module list without pulling bcrypt/jose into the client bundle.
 export type ModuleKey =
   | "today" | "pnl" | "meta" | "shipping" | "inventory" | "expenses"
-  | "content" | "prompt" | "whatsapp" | "settings" | "system-users";
+  | "content" | "prompt" | "whatsapp" | "settings" | "system-users" | "ai-calling";
 
 export const ALL_MODULES: { key: ModuleKey; label: string }[] = [
   { key: "today", label: "Today" },
@@ -15,16 +15,19 @@ export const ALL_MODULES: { key: ModuleKey; label: string }[] = [
   { key: "content", label: "Content" },
   { key: "prompt", label: "Prompt Notes" },
   { key: "whatsapp", label: "WhatsApp" },
+  { key: "ai-calling", label: "AI Calling" },
   { key: "settings", label: "Settings" },
   { key: "system-users", label: "System Users" },
 ];
 
 // Settings holds live API credentials; System Users controls everyone's
-// access. Both must be unreachable by non-admins regardless of what's ticked
-// in their stored modules list — enforcement checks role, not the list, for
-// these two (see lib/zyvorAccess.ts / middleware.ts). Never offered as a
-// checkbox for an employee in the System Users UI either.
-export const ADMIN_ONLY_MODULES = new Set<ModuleKey>(["settings", "system-users"]);
+// access; AI Calling places real outbound phone calls and can auto-cancel
+// real orders (see CLAUDE.md's AI Calling section) — all three must be
+// unreachable by non-admins regardless of what's ticked in their stored
+// modules list — enforcement checks role, not the list, for these (see
+// lib/zyvorAccess.ts / middleware.ts). Never offered as a checkbox for an
+// employee in the System Users UI either.
+export const ADMIN_ONLY_MODULES = new Set<ModuleKey>(["settings", "system-users", "ai-calling"]);
 
 export const EMPLOYEE_ASSIGNABLE_MODULES = ALL_MODULES.filter((m) => !ADMIN_ONLY_MODULES.has(m.key));
 

@@ -149,6 +149,17 @@ const USERS_ICON = (
     <path d="M16 3.13a4 4 0 0 1 0 7.75" />
   </svg>
 );
+// AI Calling (Zyvor-only, admin-gated + feature-flagged — see
+// lib/zyvorModules.ts's ADMIN_ONLY_MODULES and the aiCallingEnabled fetch
+// below). Deliberately NOT in the shared NAV array below: NAV renders
+// unconditionally for Towish/Shukham (`!isZyvorStore ? NAV : ...`), and this
+// feature doesn't exist for those brands at all.
+const AI_CALLING_ICON = (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z" />
+    <circle cx="18" cy="6" r="3" fill="currentColor" stroke="none" />
+  </svg>
+);
 
 export default function Sidebar() {
   const pathname = usePathname();
@@ -160,7 +171,7 @@ export default function Sidebar() {
   // Zyvor-only: who's logged in and what they're allowed to see. null while
   // loading (nav renders empty rather than briefly flashing modules the user
   // may not have) — towish/shukham never touch this, they keep the full NAV.
-  const [zyvorAccess, setZyvorAccess] = useState<{ role: string; modules: ModuleKey[] } | null>(null);
+  const [zyvorAccess, setZyvorAccess] = useState<{ role: string; modules: ModuleKey[]; aiCallingEnabled: boolean } | null>(null);
 
   useEffect(() => {
     setCookieStore(getClientStore());
@@ -171,7 +182,7 @@ export default function Sidebar() {
     if (!isZyvorStore) { setZyvorAccess(null); return; }
     let cancelled = false;
     fetch("/api/zyvor-auth/me").then((r) => (r.ok ? r.json() : null)).then((d) => {
-      if (!cancelled && d) setZyvorAccess({ role: d.role, modules: d.modules });
+      if (!cancelled && d) setZyvorAccess({ role: d.role, modules: d.modules, aiCallingEnabled: !!d.aiCallingEnabled });
     });
     return () => { cancelled = true; };
   }, [isZyvorStore, pathname]);
@@ -222,6 +233,9 @@ export default function Sidebar() {
     : zyvorAccess
       ? [
           ...NAV.filter((item) => zyvorAccess.modules.includes(item.module)),
+          ...(zyvorAccess.modules.includes("ai-calling") && zyvorAccess.aiCallingEnabled
+            ? [{ href: "/ai-calling", module: "ai-calling" as ModuleKey, label: "AI Calling", icon: AI_CALLING_ICON }]
+            : []),
           { href: "/my-account", module: "today" as ModuleKey, label: "My Account", icon: ACCOUNT_ICON },
           ...(zyvorAccess.role === "admin" ? [{ href: "/system-users", module: "system-users" as ModuleKey, label: "System Users", icon: USERS_ICON }] : []),
         ]

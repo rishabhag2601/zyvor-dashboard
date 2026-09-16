@@ -18,6 +18,7 @@ export const PAGE_MODULE_MAP: Record<string, ModuleKey> = {
   "/prompt": "prompt",
   "/settings": "settings",
   "/system-users": "system-users",
+  "/ai-calling": "ai-calling",
 };
 
 type ApiRule =
@@ -42,6 +43,10 @@ export const API_RULES: ApiRule[] = [
 
   // Admin-only surfaces.
   { prefix: "/api/zyvor-users", modules: ["system-users"] },
+  // Places real outbound phone calls and can auto-cancel real orders — see
+  // CLAUDE.md's AI Calling section. Admin-only (lib/zyvorModules.ts's
+  // ADMIN_ONLY_MODULES), same enforcement pattern as settings/system-users.
+  { prefix: "/api/ai-calling", modules: ["ai-calling"] },
   // Non-secret config subset (rent/AI-cost/target settings) that Today + P&L
   // need — must be listed before the general /api/settings rule below since
   // resolveApiRule takes the first prefix match.

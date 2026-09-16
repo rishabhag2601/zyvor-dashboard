@@ -178,21 +178,119 @@ export async function applyAiCallOutcome(orderName: string, shipment: ShipmentLi
   return { outcome: "exhausted", attempts: nextAttempts, autoCancelled, autoCancelError, needsManualReview: !autoCancelled };
 }
 
+// Store-wide kill switch (Setting "zyvor:ai_calling_enabled", mainDb) —
+// checked by the trigger endpoints (single + bulk) before placing a real
+// call, so disabling the module actually stops calls, not just hides the
+// nav link (see app/api/ai-calling/settings/route.ts).
+export async function isAiCallingEnabled(): Promise<boolean> {
+  const { mainDb } = await import("@/lib/db");
+  const row = await mainDb.setting.findUnique({ where: { key: "zyvor:ai_calling_enabled" } });
+  return row?.value === "true";
+}
+
+export interface AiCallableOrderRow {
+  orderName: string;
+  customerName: string | null;
+  phone: string | null;
+  lineItems: { title: string; quantity: number }[];
+  codAmount: number | null;
+  attempts: number;
+  lastOutcome: string | null;
+  lastCalledAt: Date | null;
+}
+
+function parseLineItemsForAiCalling(raw: string): { title: string; quantity: number }[] {
+  try {
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr.map((li) => ({ title: String(li.title ?? "Item"), quantity: Number(li.quantity ?? 1) })) : [];
+  } catch {
+    return [];
+  }
+}
+
+// The AI Calling module's main table: orders NOT confirmed by any signal,
+// NOT cancelled by any signal (incl. WhatsApp/GoKwik tags and a manually-set
+// OrderCall "Order Cancel"), with fewer than MAX_AI_CALL_ATTEMPTS lifetime
+// attempts, AND no existing terminal AiCallOrder outcome at all (this last
+// check is what actually drops a wrong_person-flagged order off the list —
+// wrong_person isn't "confirmed" or "cancelled" but is still terminal, see
+// applyAiCallOutcome's design-decision comment above). Scoped to
+// status="new_order" shipments, same universe the existing "New Orders"
+// Shipping-tab filter and Confirmed Shipment queue both draw from.
+export async function getAiCallableOrders(): Promise<AiCallableOrderRow[]> {
+  const db = getDb(VOICE_AGENT_BRAND);
+  const shipments = await db.shipment.findMany({
+    where: { brand: VOICE_AGENT_BRAND, provider: "shipmozo", status: "new_order" },
+    orderBy: { orderDate: "desc" },
+  });
+  const names = shipments.map((s) => s.shopifyOrderName).filter((n): n is string => Boolean(n));
+  if (!names.length) return [];
+
+  const [orders, calls, aiCalls] = await Promise.all([
+    db.order.findMany({ where: { name: { in: names } }, select: { name: true, customerName: true, phone: true, tags: true, lineItems: true } }),
+    db.orderCall.findMany({ where: { brand: VOICE_AGENT_BRAND, orderName: { in: names } } }),
+    db.aiCallOrder.findMany({ where: { brand: VOICE_AGENT_BRAND, orderName: { in: names } } }),
+  ]);
+  const orderMap = new Map(orders.map((o) => [o.name, o]));
+  const callMap = new Map<string, { call1?: string; call2?: string }>();
+  for (const c of calls) {
+    const entry = callMap.get(c.orderName) ?? {};
+    if (c.callNumber === 1) entry.call1 = c.outcome; else entry.call2 = c.outcome;
+    callMap.set(c.orderName, entry);
+  }
+  const aiCallMap = new Map(aiCalls.map((a) => [a.orderName, a]));
+
+  const result: AiCallableOrderRow[] = [];
+  for (const s of shipments) {
+    if (!s.shopifyOrderName) continue;
+    const o = orderMap.get(s.shopifyOrderName);
+    if (!o) continue;
+    let tags: string[] = [];
+    try { const parsed = JSON.parse(o.tags); if (Array.isArray(parsed)) tags = parsed; } catch { /* malformed */ }
+    const call = callMap.get(s.shopifyOrderName);
+    const aiCall = aiCallMap.get(s.shopifyOrderName);
+    const aiOutcome = aiCall?.outcome ?? null;
+    const aiAttempts = aiCall?.attempts ?? 0;
+
+    const confirmed = tags.includes("COD_CONFIRMED") || call?.call1 === "ORDER_CONFIRMED" || call?.call2 === "ORDER_CONFIRMED" || s.paymentType === "PREPAID" || tags.includes("PPCOD") || isAiConfirmed(aiOutcome);
+    const cancelledByOtherSignal = tags.includes("COD_CANCELLED") || call?.call1 === "ORDER_CANCEL" || call?.call2 === "ORDER_CANCEL";
+    const aiTerminal = aiOutcome !== null; // confirmed/cancelled/exhausted/wrong_person all drop off the list
+    const attemptsExhausted = aiAttempts >= MAX_AI_CALL_ATTEMPTS;
+
+    if (confirmed || cancelledByOtherSignal || aiTerminal || attemptsExhausted) continue;
+
+    result.push({
+      orderName: s.shopifyOrderName,
+      customerName: o.customerName,
+      phone: o.phone,
+      lineItems: parseLineItemsForAiCalling(o.lineItems),
+      codAmount: s.codAmount,
+      attempts: aiAttempts,
+      lastOutcome: aiOutcome,
+      lastCalledAt: aiCall?.lastCalledAt ?? null,
+    });
+  }
+  return result;
+}
+
 export interface TriggerAiCallResult {
   ok: boolean;
   attemptId?: string;
   error?: string;
-  reason?: "already_terminal" | "attempts_exhausted" | "daily_cap_reached";
+  reason?: "already_terminal" | "attempts_exhausted" | "daily_cap_reached" | "module_disabled";
 }
 
 // Single entry point for both the per-row manual "Call" button and the bulk
-// "Call All" sequencer — checks eligibility, reuses the existing Sarvam
-// Instant Outbound trigger (lib/voiceAgent/triggerCall.ts's
-// triggerZyvorCall(), same function ad-hoc test calls have used all along),
-// then records the dial (callsToday/lastAttemptId) so eligibility and the
-// webhook-routing match (see sarvam-webhook's routing) both see it. Never
-// throws — mirrors triggerZyvorCall's own contract.
+// "Call All" sequencer — checks the module's own kill switch + eligibility,
+// reuses the existing Sarvam Instant Outbound trigger
+// (lib/voiceAgent/triggerCall.ts's triggerZyvorCall(), same function ad-hoc
+// test calls have used all along), then records the dial
+// (callsToday/lastAttemptId) so eligibility and the webhook-routing match
+// (see sarvam-webhook's routing) both see it. Never throws — mirrors
+// triggerZyvorCall's own contract.
 export async function triggerAiConfirmationCall(orderName: string): Promise<TriggerAiCallResult> {
+  if (!(await isAiCallingEnabled())) return { ok: false, error: "AI Calling module is disabled", reason: "module_disabled" };
+
   const eligibility = await checkAiCallEligibility(orderName);
   if (!eligibility.eligible) return { ok: false, error: `Not eligible: ${eligibility.reason}`, reason: eligibility.reason };
 
