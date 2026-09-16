@@ -667,6 +667,7 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [syncingShopify, setSyncingShopify] = useState(false);
+  const [syncingNew, setSyncingNew] = useState(false);
   const [msg, setMsg] = useState<{ kind: "ok" | "err" | "warn"; text: string } | null>(null);
   const [openMenu, setOpenMenu] = useState<number | null>(null);
   const [linkRow, setLinkRow] = useState<{ id: number; name: string } | null>(null);
@@ -842,6 +843,46 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
     setSyncingShopify(false);
   };
 
+  // On-demand version of scripts/sync-zyvor.mjs's Stage 3 (importNewShipments)
+  // — that stage only otherwise runs on the 5-min cron, so an order that's
+  // already placed + synced to Shimozo could sit invisible in this tab for
+  // up to ~5 minutes. Two steps, chained, so one click gives a fully usable
+  // row instead of a blank shell: (1) /import-new creates a local Shipment
+  // row for any order that doesn't have one at all yet (v1 API, candidate-
+  // guess lookup — often can't resolve a BRAND-NEW order Shimozo hasn't
+  // finished ingesting, same limitation the cron itself has); (2) the
+  // existing /sync route (webparex panel, ref_order_id-matched) enriches
+  // that row's orderId/status/AWB/etc — proven live 2026-09-16 that this
+  // step alone can fully enrich a shell row the cron already created but
+  // left blank, since it matches by Shopify order name even when the local
+  // orderId is still null. Running both covers "row doesn't exist yet" AND
+  // "row exists but is blank" in one click. Distinct from "Sync Shopify"
+  // (pushes NEW Shopify orders into Shimozo itself, doesn't touch our DB).
+  const fetchNewOrders = async () => {
+    setSyncingNew(true); setMsg(null);
+    const r1 = await fetch("/api/shipmozo/shipments/import-new", { method: "POST" });
+    const d1 = await r1.json();
+    if (d1.error === "not_configured") {
+      setMsg({ kind: "warn", text: d1.message ?? "Shipmozo v1 API key not configured" });
+      setSyncingNew(false);
+      return;
+    }
+    if (d1.error) {
+      setMsg({ kind: "err", text: d1.message ?? d1.error });
+      setSyncingNew(false);
+      return;
+    }
+    const r2 = await fetch("/api/shipmozo/shipments/sync", { method: "POST" });
+    const d2 = await r2.json();
+    if (d2.error) {
+      setMsg({ kind: "warn", text: `Fetched ${d1.imported} new order${d1.imported === 1 ? "" : "s"}, but the enrichment pass failed: ${d2.message ?? d2.error}` });
+    } else {
+      setMsg({ kind: "ok", text: `Fetched ${d1.imported} new order${d1.imported === 1 ? "" : "s"}, enriched ${d2.synced} — ${((d1.elapsedMs + d2.elapsedMs) / 1000).toFixed(1)}s` });
+    }
+    await Promise.all([load(), loadStats(), loadNewOrdersCount()]);
+    setSyncingNew(false);
+  };
+
   const syncAll = async () => {
     setSyncing(true); setMsg(null);
     const r = await fetch("/api/shipmozo/shipments/sync", { method: "POST" });
@@ -993,6 +1034,7 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
         <StatCard label="Shipping Cost" value={inr(totalCost)} color="#b45309" />
         <div style={{ display: "flex", flexDirection: "column", gap: "8px", justifyContent: "center" }}>
           <button onClick={syncShopify} disabled={syncingShopify} style={btn(!syncingShopify)}>{syncingShopify ? "Syncing…" : "Sync Shopify"}</button>
+          <button onClick={fetchNewOrders} disabled={syncingNew} style={btn(!syncingNew)} title="Pull orders already synced to Shimozo into this tab immediately, instead of waiting for the 5-min cron">{syncingNew ? "Fetching…" : "Fetch New Orders"}</button>
           <button onClick={syncAll} disabled={syncing} style={btn(!syncing)}>{syncing ? "Syncing…" : "Sync Shimozo"}</button>
           <button
             onClick={toggleNewOrdersFilter}
