@@ -34,6 +34,17 @@ interface WebparexSyncRow {
   is_rto?: string; // "YES" | "NO"
   buyer_detail?: WebparexBuyerDetail;
   order_tags?: string[]; // e.g. ["fastrr","low","SR_STANDARD","Standard","rto_prediction_high"] — confirmed present on every status, not just NDR-filtered rows (captured 2026-08-18)
+  // Amount to collect from the customer — named differently than the v1
+  // API's `collectable_amount` (see order-detail/[orderId]/route.ts and
+  // sync-zyvor.mjs's importNewShipments), same semantic value,
+  // payment_type-gated: cod_amount for COD, order_amount for prepaid. This
+  // bulk panel endpoint was never mapping either field into Shipment.codAmount
+  // — fixed 2026-09-16 (see CLAUDE.md Gotchas) after a live order (#3160)
+  // got quoted a wrong hallucinated price by the voice agent because this
+  // was the path that enriched it (v1 API couldn't resolve it yet) and left
+  // codAmount null.
+  cod_amount?: string | number;
+  order_amount?: string | number;
 }
 interface WebparexOrdersResponse {
   result?: string;
@@ -80,6 +91,16 @@ function statusFromRow(row: WebparexSyncRow, fallback: string): string {
   if (row.webparex_status === "PICKUP_PENDING" && !row.awb_number) return "new_order";
   if (row.is_rto === "YES" && RTO_IN_PROGRESS_WEBPAREX_STATUSES.has(row.webparex_status ?? "")) return "rto";
   return WEBPAREX_STATUS_MAP[row.webparex_status ?? ""] ?? fallback;
+}
+
+// Same payment_type-gated field selection scripts/backfill-zyvor-cod-amount.mjs
+// used one-time — cod_amount for COD orders, order_amount for prepaid (0).
+// Returns null (leave existing value alone) rather than 0 when the row has
+// neither field, so a transient missing field on one sync pass can't
+// overwrite a previously-good amount with a wrong zero.
+function codAmountFromRow(row: WebparexSyncRow): number | null {
+  const raw = row.payment_type?.toUpperCase() === "COD" ? row.cod_amount : row.order_amount;
+  return raw != null ? Number(raw) : null;
 }
 
 async function fetchAllOrders(token: string, dateFrom: string, dateTo: string): Promise<{ rows: WebparexSyncRow[]; pages: number }> {
@@ -176,7 +197,8 @@ export async function POST() {
       // fetch above already has it in memory (no extra API call). Only write
       // once per row (orderTags null) so repeat runs don't re-write unchanged
       // terminal rows every time.
-      if ((row?.order_tags && s.orderTags == null) || (row?.id && s.shimozoInternalId == null) || (row?.buyer_detail?.pincode && s.consigneePinCode == null)) {
+      const terminalCodAmount = row ? codAmountFromRow(row) : null;
+      if ((row?.order_tags && s.orderTags == null) || (row?.id && s.shimozoInternalId == null) || (row?.buyer_detail?.pincode && s.consigneePinCode == null) || (terminalCodAmount != null && s.codAmount == null)) {
         try {
           await db.shipment.update({
             where: { id: s.id },
@@ -186,6 +208,7 @@ export async function POST() {
               consigneePinCode: row?.buyer_detail?.pincode && s.consigneePinCode == null ? row.buyer_detail.pincode : undefined,
               consigneeCity: row?.buyer_detail?.city && s.consigneeCity == null ? row.buyer_detail.city : undefined,
               consigneeState: row?.buyer_detail?.state && s.consigneeState == null ? row.buyer_detail.state : undefined,
+              codAmount: terminalCodAmount != null && s.codAmount == null ? terminalCodAmount : undefined,
             },
           });
         } catch { /* non-fatal, next run retries */ }
@@ -198,6 +221,7 @@ export async function POST() {
     try {
       const status = statusFromRow(row, s.status);
       const rtoDelivered = row.webparex_status === "RTO_DELIVERED";
+      const codAmount = codAmountFromRow(row);
       await db.shipment.update({
         where: { id: s.id },
         data: {
@@ -208,6 +232,7 @@ export async function POST() {
           courier: row.courier || s.courier,
           lrNumber: row.lr_number || s.lrNumber,
           paymentType: row.payment_type ? row.payment_type.toUpperCase() : s.paymentType,
+          codAmount: codAmount ?? s.codAmount,
           orderTags: row.order_tags ? JSON.stringify(row.order_tags) : s.orderTags,
           shimozoInternalId: row.id ?? s.shimozoInternalId,
           consigneePinCode: row.buyer_detail?.pincode || s.consigneePinCode,
