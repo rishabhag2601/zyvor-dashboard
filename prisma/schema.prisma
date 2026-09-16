@@ -354,6 +354,7 @@ model VoiceAgentLog {
   transcript  String?  // call-outcome (when Sarvam sends one) and sarvam-webhook (interaction_transcript, flattened to text) — push_call_outcome never carried a transcript field, Instant Outbound's result webhook does
   interactionId String? // sarvam-webhook only — Sarvam's interaction_id, for pulling the full recording/transcript from Sarvam's own Analytics API later if needed
   requestJson String   // raw request body, for audit/debugging
+  responseJson String? // raw response body actually sent back to Sarvam — added 2026-09-16 (order-lookup/product-search only initially) so a "wrong amount spoken" report can be checked against exactly what we returned, not just what we received. Null for endpoints/paths not yet wired to log it.
   resultOk    Boolean  // whether the endpoint returned a success result to Sarvam
   errorNote   String?  // set on failure/not-found/phone-mismatch
   createdAt   DateTime @default(now())

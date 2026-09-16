@@ -23,15 +23,16 @@ export async function POST(req: NextRequest) {
     // Same generic message for both cases — don't let a caller distinguish
     // "wrong order number" from "right number, wrong phone" (order-number
     // enumeration protection). Real reason still goes to the audit log.
-    void logVoiceAgentEvent({
-      endpoint: "order-lookup", orderId, phone, requestJson: body,
-      resultOk: false, errorNote: result.status,
-    });
-    return NextResponse.json({
+    const notFoundBody = {
       ok: false,
       reason: "not_found",
       message: "I couldn't find an order matching those details. Could you double-check the order number?",
+    };
+    void logVoiceAgentEvent({
+      endpoint: "order-lookup", orderId, phone, requestJson: body, responseJson: notFoundBody,
+      resultOk: false, errorNote: result.status,
     });
+    return NextResponse.json(notFoundBody);
   }
 
   const { order, shipment } = result;
@@ -52,8 +53,13 @@ export async function POST(req: NextRequest) {
     tracking_available: !!shipment?.awbNumber,
   };
 
+  // responseJson logged verbatim (2026-09-16) — added after a "agent spoke
+  // wrong amount" report (#3181, 999 vs spoken 699) turned out unprovable
+  // from the audit trail: requestJson alone confirms Sarvam called us for
+  // the right order, but not what we actually told it back. This closes
+  // that gap for the next occurrence.
   void logVoiceAgentEvent({
-    endpoint: "order-lookup", orderId: order.name, phone, requestJson: body, resultOk: true,
+    endpoint: "order-lookup", orderId: order.name, phone, requestJson: body, responseJson: responseBody, resultOk: true,
   });
 
   return NextResponse.json(responseBody);

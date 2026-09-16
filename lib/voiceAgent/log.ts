@@ -11,6 +11,7 @@ interface LogArgs {
   transcript?: string | null;
   interactionId?: string | null;
   requestJson: unknown;
+  responseJson?: unknown; // raw response body actually returned to Sarvam — see schema comment
   resultOk: boolean;
   errorNote?: string | null;
 }
@@ -32,6 +33,7 @@ export async function logVoiceAgentEvent(args: LogArgs): Promise<void> {
         transcript: args.transcript ?? null,
         interactionId: args.interactionId ?? null,
         requestJson: JSON.stringify(args.requestJson ?? {}),
+        responseJson: args.responseJson !== undefined ? JSON.stringify(args.responseJson) : null,
         resultOk: args.resultOk,
         errorNote: args.errorNote ?? null,
       },

@@ -17,24 +17,22 @@ export async function POST(req: NextRequest) {
 
   const products = await searchInStockProducts(query, 5);
 
+  const responseBody = products.length === 0
+    ? { ok: true, results: [], message: `No in-stock products found matching "${query}".` }
+    : {
+        ok: true,
+        results: products.map((p) => ({
+          name: p.title,
+          price: speakRupees(p.price),
+          url: p.url,
+        })),
+      };
+
+  // responseJson logged verbatim, same reasoning as order-lookup's — see
+  // that route's comment.
   void logVoiceAgentEvent({
-    endpoint: "product-search", requestJson: body, resultOk: true,
+    endpoint: "product-search", requestJson: body, responseJson: responseBody, resultOk: true,
   });
 
-  if (products.length === 0) {
-    return NextResponse.json({
-      ok: true,
-      results: [],
-      message: `No in-stock products found matching "${query}".`,
-    });
-  }
-
-  return NextResponse.json({
-    ok: true,
-    results: products.map((p) => ({
-      name: p.title,
-      price: speakRupees(p.price),
-      url: p.url,
-    })),
-  });
+  return NextResponse.json(responseBody);
 }
