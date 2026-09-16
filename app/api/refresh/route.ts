@@ -62,6 +62,7 @@ export async function POST() {
               id: o.id, name: o.name, brand,
               createdAt: new Date(o.createdAt),
               customerName: o.customerName,
+              phone: o.phone, email: o.email,
               totalPrice: o.totalPrice,
               financialStatus: o.financialStatus,
               fulfillmentStatus: o.fulfillmentStatus,
@@ -70,6 +71,7 @@ export async function POST() {
             },
             update: {
               brand,
+              phone: o.phone ?? undefined, email: o.email ?? undefined,
               financialStatus: o.financialStatus,
               fulfillmentStatus: o.fulfillmentStatus,
               lineItemCount: o.lineItemCount,

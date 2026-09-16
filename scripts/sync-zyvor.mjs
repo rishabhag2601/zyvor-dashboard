@@ -427,6 +427,7 @@ async function syncShopify() {
           totalPriceSet { shopMoney { amount } }
           displayFinancialStatus displayFulfillmentStatus
           customer { firstName lastName phone email }
+          shippingAddress { phone }
           lineItems(first: 20) { edges { node { id title quantity sku product { id } variant { id title } discountedUnitPriceSet { shopMoney { amount } } } } }
           refunds(first: 20) {
             id createdAt
@@ -465,7 +466,12 @@ async function syncShopify() {
       totalPrice: parseFloat(node.totalPriceSet.shopMoney.amount),
       financialStatus: node.displayFinancialStatus,
       fulfillmentStatus: node.displayFulfillmentStatus,
-      phone: node.phone || customer?.phone || null,
+      // shippingAddress.phone is a real 3rd source, distinct from the
+      // top-level order/customer contact phone — confirmed live 2026-09-16
+      // (order #2671: order.phone and customer.phone both null, but
+      // shippingAddress.phone had a real number) — some checkout flows only
+      // ever populate the delivery address's phone, not the contact one.
+      phone: node.phone || customer?.phone || node.shippingAddress?.phone || null,
       email: node.email || customer?.email || null,
       tags: JSON.stringify(node.tags ?? []),
       lineItemCount: lineItems.reduce((s, li) => s + li.node.quantity, 0),

@@ -51,6 +51,8 @@ export interface ShopifyOrder {
   name: string;
   createdAt: string;
   customerName: string;
+  phone?: string | null;
+  email?: string | null;
   totalPrice: number;
   financialStatus: string;
   fulfillmentStatus: string;
@@ -106,6 +108,17 @@ function parseNode(e: Record<string, unknown>): ShopifyOrder {
     customerName: customer
       ? `${customer.firstName ?? ""} ${customer.lastName ?? ""}`.trim()
       : "Guest",
+    // Same fallback order scripts/sync-zyvor.mjs's own Stage 1 uses (order-level
+    // field first, customer as fallback) — this route is a separate parallel
+    // fetch path (Today tab's "Sync Live Data") that never mapped phone/email
+    // at all until 2026-09-16, so a brand-new order this route touches before
+    // the cron does would otherwise get created with a permanently-blank
+    // mobile number until the cron's own next pass happened to fix it.
+    // shippingAddress.phone is a real 3rd source, distinct from the
+    // top-level order/customer contact phone — confirmed live 2026-09-16,
+    // some checkout flows only ever populate the delivery address's phone.
+    phone: (node.phone as string | undefined) || customer?.phone || (node.shippingAddress as { phone?: string } | null)?.phone || null,
+    email: (node.email as string | undefined) || customer?.email || null,
     totalPrice: parseFloat(
       (node.totalPriceSet as { shopMoney: { amount: string } }).shopMoney.amount
     ),
@@ -193,11 +206,12 @@ export async function fetchShopifyOrders(brand: StoreId = "towish", days = 90): 
           pageInfo { hasNextPage endCursor }
           edges {
             node {
-              id name createdAt
+              id name createdAt phone email
               totalPriceSet { shopMoney { amount } }
               displayFinancialStatus
               displayFulfillmentStatus
-              customer { firstName lastName }
+              customer { firstName lastName phone email }
+              shippingAddress { phone }
               lineItems(first: 10) {
                 edges { node { title quantity } }
               }
