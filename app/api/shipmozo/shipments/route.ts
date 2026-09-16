@@ -148,11 +148,22 @@ function csvParam(v: string | null): string[] {
 // DB fields instead of these SQL equivalents would wrongly bucket
 // auto-confirmed/COD_CANCELLED-forced rows under "Not Set". If those page.tsx
 // functions change, these CASE expressions must change too.
-const IS_AUTO_CONFIRMED_SQL = `(s."paymentType" = 'PREPAID' OR s."orderTags" LIKE '%"PPCOD"%')`;
+// ai."outcome" IN ('confirmed'/'cancelled'/'exhausted'/'wrong_person'/NULL) —
+// mirrors lib/voiceAgent/aiCallingShared.ts's isAiConfirmed/isAiCancelled
+// (an AiCallOrder row can be NULL — no LEFT JOIN match — for any order never
+// in the AI Calling queue, same as c1./c2. above).
+const IS_AI_CONFIRMED_SQL = `(ai."outcome" = 'confirmed')`;
+const IS_AI_CANCELLED_SQL = `(ai."outcome" IN ('cancelled', 'exhausted'))`;
+const IS_AUTO_CONFIRMED_SQL = `(s."paymentType" = 'PREPAID' OR s."orderTags" LIKE '%"PPCOD"%' OR ${IS_AI_CONFIRMED_SQL})`;
 const COD_STATUS_DERIVED_SQL = `(CASE WHEN o."tags" LIKE '%"COD_CONFIRMED"%' THEN 'confirmed' WHEN o."tags" LIKE '%"COD_CANCELLED"%' THEN 'cancelled' ELSE NULL END)`;
 const EFFECTIVE_COD_STATUS_SQL = `(CASE WHEN ${IS_AUTO_CONFIRMED_SQL} THEN 'confirmed' ELSE COALESCE(${COD_STATUS_DERIVED_SQL}, '${NONE_VALUE}') END)`;
-const EFFECTIVE_CALL1_SQL = `(CASE WHEN ${IS_AUTO_CONFIRMED_SQL} THEN 'ORDER_CONFIRMED' WHEN ${COD_STATUS_DERIVED_SQL} = 'cancelled' THEN 'ORDER_CANCEL' ELSE COALESCE(c1."outcome", '${NONE_VALUE}') END)`;
-const EFFECTIVE_CALL2_SQL = `(CASE WHEN ${IS_AUTO_CONFIRMED_SQL} THEN 'ORDER_CONFIRMED' ELSE COALESCE(c2."outcome", '${NONE_VALUE}') END)`;
+// AI-cancel applies to BOTH call1 and call2 unconditionally (real cancel
+// already fired by the time this outcome exists — see CLAUDE.md's AI
+// Calling section, fixed 2026-09-16); a COD_CANCELLED tag stays call1-only
+// (2nd Call left actionable for a real manual cancel) — same asymmetry as
+// app/[store]/shipping/page.tsx's effectiveCallOutcome, which this mirrors.
+const EFFECTIVE_CALL1_SQL = `(CASE WHEN ${IS_AUTO_CONFIRMED_SQL} THEN 'ORDER_CONFIRMED' WHEN ${IS_AI_CANCELLED_SQL} THEN 'ORDER_CANCEL' WHEN ${COD_STATUS_DERIVED_SQL} = 'cancelled' THEN 'ORDER_CANCEL' ELSE COALESCE(c1."outcome", '${NONE_VALUE}') END)`;
+const EFFECTIVE_CALL2_SQL = `(CASE WHEN ${IS_AUTO_CONFIRMED_SQL} THEN 'ORDER_CONFIRMED' WHEN ${IS_AI_CANCELLED_SQL} THEN 'ORDER_CANCEL' ELSE COALESCE(c2."outcome", '${NONE_VALUE}') END)`;
 
 // List Shipmozo shipments for the active brand, server-side paginated and
 // filtered (2026-08-26 rebuild — was "load all ~1,089 rows, filter
@@ -256,6 +267,7 @@ export async function GET(req: NextRequest) {
     LEFT JOIN "Order" o ON o."name" = s."shopifyOrderName" AND o."brand" = ${brand}
     LEFT JOIN "OrderCall" c1 ON c1."orderName" = s."shopifyOrderName" AND c1."brand" = ${brand} AND c1."callNumber" = 1
     LEFT JOIN "OrderCall" c2 ON c2."orderName" = s."shopifyOrderName" AND c2."brand" = ${brand} AND c2."callNumber" = 2
+    LEFT JOIN "AiCallOrder" ai ON ai."orderName" = s."shopifyOrderName" AND ai."brand" = ${brand}
     WHERE ${whereSql}
   `;
 

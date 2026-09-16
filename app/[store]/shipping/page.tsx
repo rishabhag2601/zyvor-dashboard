@@ -134,13 +134,17 @@ function CallButton({ orderId, callNumber, outcome, saving, forceCancelled, forc
   const [open, setOpen] = useState(false);
   const locked = forceCancelled || forceAutoConfirmed;
   // Two render-time overrides, neither written to DB — same pattern:
-  // COD_CANCELLED tag forces "Order Cancelled" (caller passes forceCancelled
-  // for 1st Call only, NOT 2nd Call — 2nd Call stays actionable so the user
-  // can manually trigger the real Shimozo+Shopify cancel instead of nothing
-  // being left to click); PREPAID payment type OR the PPCOD tag
-  // (partial-payment COD — already part-paid, no confirmation call needed)
-  // forces "Order Confirmed" and wins over any real logged outcome. Auto-
-  // confirm checked first per the explicit "wins regardless of manual call
+  // forceCancelled forces "Order Cancelled" — for a COD_CANCELLED tag, the
+  // caller passes it for 1st Call ONLY (2nd Call stays actionable so the
+  // user can manually trigger the real Shimozo+Shopify cancel from there);
+  // for an AI Call cancel, the caller passes it for BOTH 1st and 2nd Call
+  // (fixed 2026-09-16 — an AI cancel has already fired the real cancel by
+  // the time this outcome exists, so 2nd Call has nothing left to stay
+  // actionable for, and showing it un-cancelled was inconsistent/misleading).
+  // PREPAID payment type OR the PPCOD tag (partial-payment COD — already
+  // part-paid, no confirmation call needed) forces "Order Confirmed" and
+  // wins over any real logged outcome. Auto-confirm checked first per the
+  // explicit "wins regardless of manual call
   // outcomes" precedence rule.
   const info = forceAutoConfirmed
     ? { value: "ORDER_CONFIRMED", label: "Order Confirmed", color: "#059669" }
@@ -372,13 +376,20 @@ function effectiveCodStatus(s: { codStatus: "confirmed" | "cancelled" | null; pa
   if (isAutoConfirmed(s)) return "confirmed"; // forceAutoConfirmed wins unconditionally, same as CodBadge
   return s.codStatus ?? NONE_VALUE;
 }
-// applyCancelOverride: false for 2nd Call — COD_CANCELLED-tagged (or
-// AI-Call-cancelled) orders show 1st Call auto-cancelled but leave 2nd Call
-// actionable ("Set outcome") so the user can manually trigger the real
-// Shimozo+Shopify cancel from there instead of nothing being left to click.
+// applyCancelOverride: false for 2nd Call — a COD_CANCELLED TAG (GoKwik)
+// shows 1st Call auto-cancelled but leaves 2nd Call actionable ("Set
+// outcome") so the user can manually trigger the real Shimozo+Shopify
+// cancel from there instead of nothing being left to click. An AI-Call
+// cancel is different and applies to BOTH calls unconditionally — by the
+// time that outcome exists, the real cancel has ALREADY fired (see
+// lib/voiceAgent/aiCalling.ts's applyAiCallOutcome), so there's nothing
+// left for 2nd Call to stay actionable for; leaving it showing "Set
+// outcome" would be actively misleading (fixed 2026-09-16, was previously
+// call1-only, same gap this comment now documents on purpose).
 function effectiveCallOutcome(outcome: string | null, s: { codStatus: "confirmed" | "cancelled" | null; paymentType: string | null; orderTags: string[]; aiCall?: { outcome: string | null } | null }, applyCancelOverride = true): string {
   if (isAutoConfirmed(s)) return "ORDER_CONFIRMED"; // forceAutoConfirmed, checked first, same as CallButton
-  if (applyCancelOverride && (s.codStatus === "cancelled" || isAiCancelled(s.aiCall?.outcome))) return "ORDER_CANCEL"; // forceCancelled
+  if (isAiCancelled(s.aiCall?.outcome)) return "ORDER_CANCEL"; // unconditional — applies to call1 AND call2
+  if (applyCancelOverride && s.codStatus === "cancelled") return "ORDER_CANCEL"; // forceCancelled, call1 only
   return outcome ?? NONE_VALUE;
 }
 
@@ -1172,7 +1183,7 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
                       <CallButton orderId={s.shopifyOrderName ?? ""} callNumber={1} outcome={s.call1?.outcome ?? null} saving={callSaving === `${s.id}:1`} forceCancelled={s.codStatus === "cancelled" || isAiCancelled(s.aiCall?.outcome)} forceAutoConfirmed={isAutoConfirmed(s)} onSet={(o) => setCallOutcome(s, 1, o)} />
                     </td>
                     <td style={{ padding: "11px 12px" }}>
-                      <CallButton orderId={s.shopifyOrderName ?? ""} callNumber={2} outcome={s.call2?.outcome ?? null} saving={callSaving === `${s.id}:2`} forceAutoConfirmed={isAutoConfirmed(s)} onSet={(o) => setCallOutcome(s, 2, o)} />
+                      <CallButton orderId={s.shopifyOrderName ?? ""} callNumber={2} outcome={s.call2?.outcome ?? null} saving={callSaving === `${s.id}:2`} forceCancelled={isAiCancelled(s.aiCall?.outcome)} forceAutoConfirmed={isAutoConfirmed(s)} onSet={(o) => setCallOutcome(s, 2, o)} />
                     </td>
                     <td style={{ padding: "11px 12px" }}><AiCallCell aiCall={s.aiCall} /></td>
                     <td style={{ padding: "11px 12px" }}>
