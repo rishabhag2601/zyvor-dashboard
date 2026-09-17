@@ -1,5 +1,5 @@
 import { getDb } from "@/lib/db";
-import { VOICE_AGENT_BRAND, normalizeOrderName, parseItemNames, findOrder } from "./orders";
+import { VOICE_AGENT_BRAND, normalizeOrderName, parseItemNames, findOrder, deriveItemCategory } from "./orders";
 import { speakAmountDue } from "./format";
 import { logVoiceAgentEvent } from "./log";
 
@@ -96,10 +96,16 @@ export async function triggerZyvorCall(orderIdRaw: string): Promise<TriggerCallR
   // returned the correct one, so the fix is to hand it the real figure from
   // turn 0 instead of relying on it reading a tool result correctly.
   const codAmount = speakAmountDue(shipment?.paymentType ?? null, shipment?.codAmount ?? null);
+  // Casual re-mention word ("bracelet"/"ring"/...) for when a customer
+  // forgets which item this call is about mid-conversation — see
+  // deriveItemCategory's own comment (lib/voiceAgent/orders.ts) for how the
+  // category is picked out of the title.
+  const itemCategory = deriveItemCategory(itemName);
   const agentVariables = {
     customer_name: order.customerName || "Customer",
     order_id: order.name,
     item_name: itemName,
+    item_category: itemCategory,
     cod_amount: codAmount,
   };
 

@@ -66,3 +66,38 @@ export function parseItemNames(raw: string): { title: string; quantity: number }
     return [];
   }
 }
+
+// Order.lineItems never carries a product-type field (sync-zyvor.mjs's
+// GraphQL query only fetches title/quantity/sku/product{id}/variant — see
+// scripts/sync-zyvor.mjs) — so category has to come from the TITLE, not a
+// separate type column. Real Zyvor titles follow "<adjectives/material>
+// [<style word>] <TYPE> for <audience>" — the true category is whichever
+// keyword appears LAST, not first, confirmed against all 61 distinct titles
+// in zyvor.db at the time this was written: "Rope Chain Necklace" / "Cuban
+// Chain Bracelet" / "Titan Chain ... Ring" all have "chain" as a style
+// modifier, not the type — the word AFTER it wins. Same logic makes "X
+// Pendant Necklace for Y" correctly resolve to "necklace" (a full necklace
+// with a pendant charm) while a standalone "Zyvor Onyx Tile Pendant" (no
+// trailing "Necklace") correctly resolves to "pendant" (sold on its own,
+// no chain) — a real, meaningful catalog distinction, not just a heuristic
+// quirk. "chain" only wins when nothing else follows it (e.g. "Silver Snake
+// Chain for Men", "Stainless Steel Silver Eagle Chain" — genuine standalone
+// chain products). Falls back to "product" for anything outside these 5
+// categories (rings/bracelets/necklaces/pendants/chains are Zyvor's main
+// lines — ear cuffs, the one-off "Ottoman Stool" novelty item, etc. all
+// correctly fall through).
+const ITEM_CATEGORY_KEYWORDS = ["bracelet", "ring", "necklace", "pendant", "chain"];
+
+export function deriveItemCategory(title: string | null | undefined): string {
+  if (!title) return "product";
+  const lower = title.toLowerCase();
+  let best: { word: string; index: number } | null = null;
+  for (const word of ITEM_CATEGORY_KEYWORDS) {
+    const re = new RegExp(`\\b${word}\\b`, "g");
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(lower))) {
+      if (!best || m.index > best.index) best = { word, index: m.index };
+    }
+  }
+  return best?.word ?? "product";
+}
