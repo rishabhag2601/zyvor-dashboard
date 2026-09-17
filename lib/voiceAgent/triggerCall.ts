@@ -1,6 +1,7 @@
 import { getDb } from "@/lib/db";
 import { VOICE_AGENT_BRAND, normalizeOrderName, parseItemNames, findOrder } from "./orders";
 import { speakAmountDue } from "./format";
+import { logVoiceAgentEvent } from "./log";
 
 const SARVAM_OUTBOUND_BASE = "https://apps.sarvam.ai/api/outbounds/v1";
 
@@ -95,6 +96,12 @@ export async function triggerZyvorCall(orderIdRaw: string): Promise<TriggerCallR
   // returned the correct one, so the fix is to hand it the real figure from
   // turn 0 instead of relying on it reading a tool result correctly.
   const codAmount = speakAmountDue(shipment?.paymentType ?? null, shipment?.codAmount ?? null);
+  const agentVariables = {
+    customer_name: order.customerName || "Customer",
+    order_id: order.name,
+    item_name: itemName,
+    cod_amount: codAmount,
+  };
 
   const res = await fetch(
     `${SARVAM_OUTBOUND_BASE}/orgs/${encodeURIComponent(orgId)}/workspaces/${encodeURIComponent(workspaceId)}/outbounds`,
@@ -109,12 +116,7 @@ export async function triggerZyvorCall(orderIdRaw: string): Promise<TriggerCallR
             connection_id: connectionId,
             agent_phone_number: process.env.SARVAM_AGENT_PHONE_NUMBER ?? DEFAULT_AGENT_PHONE_NUMBER,
           },
-          agent_variables: {
-            customer_name: order.customerName || "Customer",
-            order_id: order.name,
-            item_name: itemName,
-            cod_amount: codAmount,
-          },
+          agent_variables: agentVariables,
         },
         user_config: { user_phone_number: userPhone },
         webhook_config: { url: wUrl, metadata: { order_id: order.name, call_attempt: callAttempt } },
@@ -130,12 +132,24 @@ export async function triggerZyvorCall(orderIdRaw: string): Promise<TriggerCallR
     json = null;
   }
 
-  if (!res.ok || !json?.attempt_id) {
+  const ok = res.ok && !!json?.attempt_id;
+  // Previously this function had NO audit trail at all — the only way to
+  // check what agent_variables (esp. cod_amount) a real trigger actually
+  // sent was a throwaway debug log, deleted after use (see CLAUDE.md's
+  // "Mitigation attempt" entry). Logging it for real here closes that gap
+  // the same way order-lookup/product-search's responseJson logging did.
+  void logVoiceAgentEvent({
+    endpoint: "trigger-call", orderId: order.name, phone: userPhone,
+    callNumber: callAttempt, requestJson: agentVariables, responseJson: json ?? text.slice(0, 500),
+    resultOk: ok, errorNote: ok ? null : `Sarvam ${res.status}`,
+  });
+
+  if (!ok) {
     return {
       ok: false,
       error: `Sarvam Instant Outbound returned ${res.status}: ${json ? JSON.stringify(json) : text.slice(0, 300)}`,
     };
   }
 
-  return { ok: true, attemptId: json.attempt_id, callAttempt };
+  return { ok: true, attemptId: json!.attempt_id, callAttempt };
 }
