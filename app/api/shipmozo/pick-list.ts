@@ -11,7 +11,7 @@ import ExcelJS from "exceljs";
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from "pdf-lib";
 import { getDb } from "../../../lib/db";
 import type { StoreId } from "../../../lib/stores";
-import { getWebparexToken, defaultDateRange } from "./webparex-client";
+import { getWebparexToken, defaultDateRange, floorDateFrom } from "./webparex-client";
 import { fetchAllPickupPendingRows } from "./print-labels";
 import { THERMAL_PAGE_WIDTH_PT, THERMAL_PAGE_HEIGHT_PT } from "../../../lib/labelSize";
 
@@ -51,7 +51,7 @@ function parseLineItems(raw: string): { title: string; quantity: number }[] {
 export async function buildPickList({ store, dateFrom, dateTo, selectedOrderNames, orderSequence }: { store: StoreId; dateFrom?: string; dateTo?: string; selectedOrderNames?: string[]; orderSequence?: string[] }): Promise<PickListResult> {
   const empty = { section1: [], section2: [], totalOrders: 0, missingLocalData: [], totalUnitsSection1: 0, totalUnitsSection2: 0 };
   const defaults = defaultDateRange();
-  const resolvedDateFrom = dateFrom ?? defaults.dateFrom;
+  const resolvedDateFrom = floorDateFrom(dateFrom);
   const resolvedDateTo = dateTo ?? defaults.dateTo;
 
   try {

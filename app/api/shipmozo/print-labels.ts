@@ -21,7 +21,7 @@ import { PDFDocument, PDFArray, PDFRawStream, decodePDFRawStream, type PDFPage }
 import { STORES, type StoreId } from "../../../lib/stores";
 import { getDb } from "../../../lib/db";
 import { THERMAL_PAGE_WIDTH_PT, THERMAL_PAGE_HEIGHT_PT } from "../../../lib/labelSize";
-import { WEBPAREX_BASE, WEBPAREX_PRIORITY, getWebparexToken, webparexFetch, defaultDateRange } from "./webparex-client";
+import { WEBPAREX_BASE, WEBPAREX_PRIORITY, getWebparexToken, webparexFetch, defaultDateRange, floorDateFrom } from "./webparex-client";
 import { getOrderLabelInvoiceBatch } from "./order-management";
 import { buildPickListGrouped, renderPickListPdfPages } from "./pick-list";
 
@@ -250,7 +250,7 @@ export async function reconcilePickupPendingToDb(store: StoreId, rows: PickupPen
 export async function fetchAndReconcilePickupPending(store: StoreId, dateFrom?: string, dateTo?: string, priority: number = WEBPAREX_PRIORITY.HIGH): Promise<{ rows: PickupPendingRow[]; total: number; unmatched: string[] }> {
   const defaults = defaultDateRange();
   const token = await getWebparexToken();
-  const { rows, total } = await fetchAllPickupPendingRows(dateFrom ?? defaults.dateFrom, dateTo ?? defaults.dateTo, token, priority);
+  const { rows, total } = await fetchAllPickupPendingRows(floorDateFrom(dateFrom), dateTo ?? defaults.dateTo, token, priority);
   const { unmatched } = await reconcilePickupPendingToDb(store, rows);
   return { rows, total, unmatched };
 }
@@ -347,7 +347,7 @@ async function listGroupedPickupPending(dateFrom: string, dateTo: string, select
 
 export async function getPickupPendingSummary({ dateFrom, dateTo, selectedOrderNames }: { dateFrom?: string; dateTo?: string; selectedOrderNames?: string[] } = {}): Promise<PickupPendingSummary> {
   const defaults = defaultDateRange();
-  const resolvedDateFrom = dateFrom ?? defaults.dateFrom;
+  const resolvedDateFrom = floorDateFrom(dateFrom);
   const resolvedDateTo = dateTo ?? defaults.dateTo;
   try {
     const { sortedKeys, groups, total, noId } = await listGroupedPickupPending(resolvedDateFrom, resolvedDateTo, selectedOrderNames ? new Set(selectedOrderNames) : undefined);
@@ -411,7 +411,7 @@ export async function generateGroupedThermalPdf({
   onProgress?: PrintLabelsProgress;
 }): Promise<PrintLabelsResult> {
   const defaults = defaultDateRange();
-  const resolvedDateFrom = dateFrom ?? defaults.dateFrom;
+  const resolvedDateFrom = floorDateFrom(dateFrom);
   const resolvedDateTo = dateTo ?? defaults.dateTo;
 
   try {

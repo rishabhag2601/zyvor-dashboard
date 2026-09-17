@@ -321,3 +321,24 @@ export function defaultDateRange(): { dateFrom: string; dateTo: string } {
     dateFrom: toISTDateOnly(new Date(now.getTime() - 31 * 86400_000)),
   };
 }
+
+// Print Labels / Pick List need EVERY still-PICKUP_PENDING order captured,
+// regardless of how old its order date is — a still-unpicked order from a
+// few days ago must not silently vanish just because someone narrowed the
+// date range for a same-day run. Confirmed live 2026-09-17: order #3165
+// (placed 2026-09-16, still "pickup_scheduled" the next day, a genuine
+// 3-unit multi-item order) was completely absent from BOTH pick-list
+// sections when queried with dateFrom=dateTo="today" — not a classification
+// bug (buildPickList's Section 1/2 rule correctly puts it in Section 2
+// whenever it's in the input set at all, confirmed with a wider range), but
+// an upstream exclusion: webparex's PICKUP_PENDING date param filters rows
+// by ORDER date, so a straggler placed before dateFrom never even reaches
+// the classification step. Callers may still WIDEN the window (an explicit
+// dateFrom earlier than the 31-day floor is honored as-is), but can never
+// accidentally narrow past it — dateTo is untouched, so scoping the far end
+// of the range (e.g. "up to yesterday") still works normally.
+export function floorDateFrom(dateFrom: string | undefined): string {
+  const defaults = defaultDateRange();
+  if (!dateFrom) return defaults.dateFrom;
+  return dateFrom < defaults.dateFrom ? dateFrom : defaults.dateFrom;
+}
