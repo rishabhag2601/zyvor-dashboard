@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkSarvamSecret, unauthorized, checkRateLimit, rateLimited } from "@/lib/voiceAgent/security";
 import { findOrder, parseItemNames } from "@/lib/voiceAgent/orders";
-import { speakRupees, speakDate, speakStatus } from "@/lib/voiceAgent/format";
+import { speakAmountDue, speakDate, speakStatus } from "@/lib/voiceAgent/format";
 import { logVoiceAgentEvent } from "@/lib/voiceAgent/log";
 
 // Tier 1, read-only. See docs/voice-agent-api.md for the full contract.
@@ -46,7 +46,7 @@ export async function POST(req: NextRequest) {
     items: items.map((i) => ({ name: i.title, quantity: i.quantity })),
     items_summary: items.map((i) => (i.quantity > 1 ? `${i.title} times ${i.quantity}` : i.title)).join(", ") || "not available",
     payment_type: isCod ? "Cash on Delivery" : paymentType === "PREPAID" ? "Prepaid, already paid online" : "not available",
-    amount_due: isCod ? speakRupees(shipment?.codAmount ?? null) : "0 rupees, already paid online",
+    amount_due: speakAmountDue(paymentType, shipment?.codAmount ?? null),
     order_date: speakDate(order.createdAt),
     status: shipment ? speakStatus(shipment.status) : "order received, not yet handed to courier",
     estimated_delivery: shipment?.expectedDelivery ? speakDate(shipment.expectedDelivery) : "not available yet",

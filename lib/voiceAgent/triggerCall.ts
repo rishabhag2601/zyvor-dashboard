@@ -1,5 +1,6 @@
 import { getDb } from "@/lib/db";
-import { VOICE_AGENT_BRAND, normalizeOrderName, parseItemNames } from "./orders";
+import { VOICE_AGENT_BRAND, normalizeOrderName, parseItemNames, findOrder } from "./orders";
+import { speakAmountDue } from "./format";
 
 const SARVAM_OUTBOUND_BASE = "https://apps.sarvam.ai/api/outbounds/v1";
 
@@ -64,9 +65,15 @@ export async function triggerZyvorCall(orderIdRaw: string): Promise<TriggerCallR
   }
 
   const db = getDb(VOICE_AGENT_BRAND);
-  const name = normalizeOrderName(orderIdRaw);
-  const order = await db.order.findFirst({ where: { brand: VOICE_AGENT_BRAND, name } });
-  if (!order) return { ok: false, error: `No order found: ${name}` };
+  // findOrder (not a bare Order query) so the Shipment join comes for free —
+  // cod_amount below needs shipment.paymentType/codAmount, same fields
+  // order-lookup's response reads. No phone passed: this is a
+  // dashboard-triggered call, not a customer-supplied lookup, so there's no
+  // caller identity to verify against.
+  const result = await findOrder(orderIdRaw);
+  if (result.status !== "ok") return { ok: false, error: `No order found: ${normalizeOrderName(orderIdRaw)}` };
+  const { order, shipment } = result;
+  const name = order.name;
   if (!order.phone) return { ok: false, error: `Order ${name} has no phone number on file` };
   const userPhone = toE164India(order.phone);
   if (!userPhone) return { ok: false, error: `Order ${name}'s phone number ("${order.phone}") doesn't resolve to a valid 10-digit number` };
@@ -82,6 +89,12 @@ export async function triggerZyvorCall(orderIdRaw: string): Promise<TriggerCallR
 
   const items = parseItemNames(order.lineItems);
   const itemName = items[0]?.title ?? "your order";
+  // Passed as a call-start variable, not left for the agent to fetch via
+  // order_lookup mid-call — see CLAUDE.md's "Wrong-amount-spoken incident"
+  // entry: the agent hallucinated a wrong COD amount even when order_lookup
+  // returned the correct one, so the fix is to hand it the real figure from
+  // turn 0 instead of relying on it reading a tool result correctly.
+  const codAmount = speakAmountDue(shipment?.paymentType ?? null, shipment?.codAmount ?? null);
 
   const res = await fetch(
     `${SARVAM_OUTBOUND_BASE}/orgs/${encodeURIComponent(orgId)}/workspaces/${encodeURIComponent(workspaceId)}/outbounds`,
@@ -100,6 +113,7 @@ export async function triggerZyvorCall(orderIdRaw: string): Promise<TriggerCallR
             customer_name: order.customerName || "Customer",
             order_id: order.name,
             item_name: itemName,
+            cod_amount: codAmount,
           },
         },
         user_config: { user_phone_number: userPhone },

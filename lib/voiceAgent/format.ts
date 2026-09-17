@@ -8,6 +8,17 @@ export function speakRupees(n: number | null | undefined): string {
   return `${Math.round(n)} rupees`;
 }
 
+// Shared by order-lookup's amount_due response field and triggerZyvorCall's
+// cod_amount call-start variable (extracted 2026-09-16 so the two can't
+// drift) — a PREPAID order has nothing to collect, so it's always "already
+// paid online" regardless of codAmount; only a COD order ever speaks a real
+// figure, and even then codAmount can be null (unsynced) — speakRupees
+// already says "not available" for that case.
+export function speakAmountDue(paymentType: string | null | undefined, codAmount: number | null | undefined): string {
+  if (paymentType === "COD") return speakRupees(codAmount);
+  return "0 rupees, already paid online";
+}
+
 // "12 September" — day + full month name, no year (matches the style asked
 // for; these are always recent/current orders, year would be redundant
 // noise for a phone call).
