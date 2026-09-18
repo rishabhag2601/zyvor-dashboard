@@ -992,6 +992,7 @@ model AiCallOrder {
   lastAttemptId      String?   // Sarvam's Instant Outbound attempt_id from the most recent trigger, for correlating the next webhook
   outcome            String?   // null (still calling) | confirmed | cancelled | not_reachable | unclear | wrong_person — terminal states drop the order off the callable list
   outcomeAttempt     Int?      // which attempt number the terminal outcome resolved on
+  dailyCapOverride   Int?      // per-order override for MAX_AI_CALLS_PER_DAY (lib/voiceAgent/aiCallingShared.ts) — null means "use the global 2/day cap"; testing-only escape hatch, never set by normal app flow
   updatedAt          DateTime  @default(now()) @updatedAt
   createdAt          DateTime  @default(now())
 

@@ -104,12 +104,16 @@ function rollDailyBucket(row: { callsToday: number; dateBucket: string | null })
 export interface AiCallEligibility {
   eligible: boolean;
   reason?: "already_terminal" | "attempts_exhausted" | "daily_cap_reached";
-  row: { attempts: number; callsToday: number; dateBucket: string | null; outcome: string | null } | null;
+  row: { attempts: number; callsToday: number; dateBucket: string | null; outcome: string | null; dailyCapOverride: number | null } | null;
 }
 
 // Single source of truth for "can we dial this order right now" — used by
 // both the per-row manual Call button and the bulk Call All sequencer, so
 // they can never disagree about the daily cap or attempt ceiling.
+// dailyCapOverride (AiCallOrder column) lets a single order's daily cap be
+// raised above MAX_AI_CALLS_PER_DAY for testing — null means "use the
+// global 2/day cap" (every order, in normal operation). Never set by normal
+// app flow; a manual DB write only.
 export async function checkAiCallEligibility(orderName: string): Promise<AiCallEligibility> {
   const db = getDb(VOICE_AGENT_BRAND);
   const row = await db.aiCallOrder.findUnique({ where: { brand_orderName: { brand: VOICE_AGENT_BRAND, orderName } } });
@@ -117,7 +121,8 @@ export async function checkAiCallEligibility(orderName: string): Promise<AiCallE
   if (row.outcome) return { eligible: false, reason: "already_terminal", row };
   if (row.attempts >= MAX_AI_CALL_ATTEMPTS) return { eligible: false, reason: "attempts_exhausted", row };
   const { callsToday } = rollDailyBucket(row);
-  if (callsToday >= MAX_AI_CALLS_PER_DAY) return { eligible: false, reason: "daily_cap_reached", row };
+  const dailyCap = row.dailyCapOverride ?? MAX_AI_CALLS_PER_DAY;
+  if (callsToday >= dailyCap) return { eligible: false, reason: "daily_cap_reached", row };
   return { eligible: true, row };
 }
 
