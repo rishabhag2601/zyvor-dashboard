@@ -1,6 +1,6 @@
 # Zyvor Voice Agent — Policy Knowledge Base
 
-Reconciled policy facts for the Sarvam voice agent to retrieve and state to customers. Zyvor-only. Built 2026-09-18.
+Reconciled policy facts for the Sarvam voice agent to retrieve and state to customers. Zyvor-only. Built 2026-09-18, corrected 2026-09-18.
 
 ## Source reconciliation
 
@@ -12,9 +12,9 @@ Two sources checked: (1) fixed facts supplied by the user, (2) Zyvor's actual Sh
 - No refund/return policy published on Shopify Legal settings. The facts below (genuine-issue return, WhatsApp replacement) exist only in this file and nowhere on the storefront/checkout. Recommend publishing a matching Refund Policy in Shopify admin so checkout/storefront and the voice agent agree.
 - No shipping policy published on Shopify. Nothing in the user's fixed facts covers shipping either — flagged as an open gap, not filled here since no source (user or Shopify) supplied shipping terms.
 - No Terms of Service published on Shopify.
-- Privacy Policy exists (contact: +91 95 1922 2889, smith.gauravkumar@gmail.com) but is not agent-relevant — customer support contact below uses the user's stated `support@zyvor.fashion` instead, which does not match the phone/email on file in the Shopify privacy policy. Flagged: two different support contacts exist across sources (Shopify privacy policy vs. this file) — confirm which is current before the agent goes live with either.
+- Privacy Policy exists (contact: +91 95 1922 2889, smith.gauravkumar@gmail.com) but is NOT the agent's support contact — user explicitly overrode this 2026-09-18: agent must give only `support@zyvor.fashion`, never a phone/mobile number, ignore the Shopify privacy-policy phone/gmail entirely.
 
-No conflicts found between the user's fixed facts and Shopify data on warranty, water resistance, quality, returns, or replacement — Shopify simply has no policy text for these topics to conflict with.
+No conflicts found between the user's fixed facts and Shopify data on warranty, water resistance, or quality — Shopify has no policy text for these to conflict with. Returns/replacement/support were corrected 2026-09-18 (see below) to explicitly defer to the website and drop all phone-number/gmail contact info found in Shopify's privacy policy.
 
 ## Reconciled policy facts (agent-ready)
 
@@ -28,18 +28,17 @@ Every Zyvor product is water resistant.
 Every Zyvor product is high quality.
 
 **Returns**
-If a product has a genuine issue, it can be returned. Returns for genuine issues are always available — do not refuse or hedge on this.
+Agent must NOT state a specific return policy. Tell customer to visit website and read return policy there. Example (Hindi): "return ke liye aap website par jaakar hamari return policy check kar sakte hain."
 
 **Replacement**
-Replacement is available. Customer must send a WhatsApp message to request it.
+Same as returns — agent must NOT state specifics. Tell customer to visit website and check return/replacement policy there.
 
 **Customer support**
-Email support@zyvor.fashion, or visit the website.
+Email support@zyvor.fashion ONLY (two p's: s-u-p-p-o-r-t). NEVER give a phone/mobile number — no exceptions, regardless of what any other source (e.g. Shopify's privacy policy) lists.
 
 ## Gaps — not answerable from either source
 
 - Shipping cost, delivery timelines, and shipping areas — no policy text from either the user's facts or Shopify.
-- Exact return/replacement window (days) — "genuine issue" is the stated condition, but no time limit was supplied by either source.
-- Refund method/timeline (store credit vs. original payment, processing time) — not supplied.
+- Return/replacement specifics (window, condition detail, refund method/timeline) — deliberately NOT stated by the agent per the 2026-09-18 correction above; always redirected to the website's return policy page, never answered inline.
 
-Agent should not invent answers to these — defer to "please check with support@zyvor.fashion" per the stated customer-support fact.
+Agent should not invent answers to these — for shipping, defer to "please check with support@zyvor.fashion"; for returns/replacement, defer to the website's return policy page (never state specifics, never give a phone number).
