@@ -47,13 +47,14 @@ interface WalletBalance {
   totalDebit: number;
 }
 
-function PnLRow({ label, value, indent = 0, bold = false, accent = false, muted = false, separator = false }: {
-  label: string; value: string | number; indent?: number; bold?: boolean; accent?: boolean; muted?: boolean; separator?: boolean;
+function PnLRow({ label, value, indent = 0, bold = false, accent = false, muted = false, separator = false, pctOfGross }: {
+  label: string; value: string | number; indent?: number; bold?: boolean; accent?: boolean; muted?: boolean; separator?: boolean; pctOfGross?: number | null;
 }) {
   const color = accent
     ? typeof value === "number" && value >= 0 ? "#059669" : "#dc2626"
     : muted ? "#52607a" : "#1e293b";
   const formatted = typeof value === "number" ? inr(value) : value;
+  const pctLabel = pctOfGross === undefined ? null : pctOfGross === null ? "—" : `${pctOfGross.toFixed(1)}% of gross`;
   return (
     <div style={{
       display: "flex", justifyContent: "space-between", padding: separator ? "14px 24px" : "8px 24px",
@@ -62,7 +63,10 @@ function PnLRow({ label, value, indent = 0, bold = false, accent = false, muted 
       background: separator ? "rgba(79, 70, 229,0.02)" : undefined,
     }}>
       <span style={{ fontSize: "13px", color: muted ? "#52607a" : "#1e293b", fontWeight: bold ? 700 : 400 }}>{label}</span>
-      <span style={{ fontSize: "13px", color, fontWeight: bold ? 700 : 500 }}>{formatted}</span>
+      <span style={{ fontSize: "13px", color, fontWeight: bold ? 700 : 500 }}>
+        {formatted}
+        {pctLabel !== null && <span style={{ fontSize: "11px", color: "#94a0b8", fontWeight: 400, marginLeft: "6px" }}>({pctLabel})</span>}
+      </span>
     </div>
   );
 }
@@ -694,6 +698,7 @@ export default function PnLPage() {
               value={reversalsInRange}
               indent={1}
               muted
+              pctOfGross={grossRevenue > 0 ? (Math.abs(reversalsInRange) / grossRevenue) * 100 : null}
             />
           )}
           <PnLRow label="Net Revenue (ex-GST)" value={netRevenue} bold separator />
@@ -720,7 +725,13 @@ export default function PnLPage() {
             100% passbook-event-dated ("Order RTO amount Deducted" txnDate) — delivered vs in-transit is not a factor. {rtoRefundedOrderCount} order{rtoRefundedOrderCount === 1 ? "" : "s"} had an RTO refund ({rtoDroppedByNettingCount} dropped, fully netted to zero); {rtoDuplicateOrderCount} order{rtoDuplicateOrderCount === 1 ? "" : "s"} had duplicate deduction rows (deduped, earliest date used).
           </div>
           <PnLRow label={`RTO Packaging (+₹${RTO_PACKAGING_COST}/order × ${rtoOrderCount} orders, passbook-dated)`} value={rtoPackagingInRange} indent={1} muted />
-          <PnLRow label={`RTO Revenue Reversal (Order.totalPrice, ${rtoOrderCount} orders, passbook-dated)`} value={-rtoRevenueReversalInRange} indent={1} muted />
+          <PnLRow
+            label={`RTO Revenue Reversal (Order.totalPrice, ${rtoOrderCount} orders, passbook-dated)`}
+            value={-rtoRevenueReversalInRange}
+            indent={1}
+            muted
+            pctOfGross={grossRevenue > 0 ? (Math.abs(rtoRevenueReversalInRange) / grossRevenue) * 100 : null}
+          />
           <PnLRow label={`RTO Product Cost Received (saved cost, ${rtoProductCostMatchedInRange}/${rtoProductCostMatchedInRange + rtoProductCostUnmatchedInRange} orders matched)`} value={rtoProductCostReceivedInRange} indent={1} muted />
           <PnLRow label="Profit after RTO Deductions" value={profitAfterRtoDeductions} bold separator />
 
