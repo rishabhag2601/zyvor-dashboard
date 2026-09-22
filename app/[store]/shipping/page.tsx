@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { inr, toISTDate, todayIST, fmtDate } from "@/lib/format";
 import DateRangePicker, { computeRange } from "@/app/components/DateRangePicker";
 import { PieChart, Pie, Cell, Tooltip as RTooltip, Legend, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, ComposedChart, Line } from "recharts";
-import { isAiConfirmed, isAiCancelled, isAiPendingReview, formatAiCallLabel } from "@/lib/voiceAgent/aiCallingShared";
+import { isAiConfirmed, isAiCancelled, isAiPendingReview, formatAiCallLabel, AI_CONFIRMED_PARTIAL } from "@/lib/voiceAgent/aiCallingShared";
 
 /* ─────────────────────────── shared bits ─────────────────────────── */
 
@@ -675,6 +675,25 @@ const COD_STATUS_OPTIONS = ["confirmed", "cancelled", NONE_VALUE];
 const CALL_OPTIONS = [...CALL_OUTCOMES.map((o) => o.value), NONE_VALUE];
 const STATUS_OPTIONS = Object.keys(STATUS_MAP);
 const TRACKING_BROKEN_OPTIONS = ["yes", "no"];
+// AI Call column outcome filter (added 2026-09-22) — every state
+// formatAiCallLabel (lib/voiceAgent/aiCallingShared.ts) can render, as its
+// own raw category rather than the fully-formatted "(call N)" string:
+// "not_reachable" is a pseudo-value this filter/the server SQL derive (a row
+// exists, still in-progress, at least one attempt so far — displays as "Not
+// reached (N)"); "exhausted" is historical-only (no longer produced, see
+// CLAUDE.md's 2026-09-22 cap-removal entry) but real old rows still carry
+// it; NONE_VALUE is "no AiCallOrder row at all" (column shows "—").
+const AI_CALL_OUTCOME_OPTIONS = ["confirmed", AI_CONFIRMED_PARTIAL, "cancelled", "not_reachable", "wrong_person", "exhausted", NONE_VALUE];
+function aiCallOutcomeLabel(v: string): string {
+  if (v === NONE_VALUE) return "Not set (—)";
+  if (v === "confirmed") return "Confirmed";
+  if (v === AI_CONFIRMED_PARTIAL) return "Confirmed — review";
+  if (v === "cancelled") return "Cancelled";
+  if (v === "not_reachable") return "Not reachable";
+  if (v === "wrong_person") return "Wrong person";
+  if (v === "exhausted") return "Cancelled (attempts exhausted, historical)";
+  return v;
+}
 
 function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
   const [rows, setRows] = useState<Shipment[]>([]);
@@ -710,6 +729,8 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
   const [fCall1, setFCall1] = useState<Set<string>>(new Set());
   const [fCall2, setFCall2] = useState<Set<string>>(new Set());
   const [fTrackingBroken, setFTrackingBroken] = useState<Set<string>>(new Set());
+  const [fOrderCount, setFOrderCount] = useState<Set<string>>(new Set()); // Mobile column's "N orders" count filter
+  const [fAiCall, setFAiCall] = useState<Set<string>>(new Set()); // AI Call column's outcome filter
   const [fOrderText, setFOrderText] = useState("");
   const [fCustomerText, setFCustomerText] = useState("");
   const [fMobileText, setFMobileText] = useState("");
@@ -717,6 +738,7 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
   const [fAwbText, setFAwbText] = useState("");
   const [fItem, setFItem] = useState("");
   const [itemOptions, setItemOptions] = useState<string[]>([]);
+  const [orderCountOptions, setOrderCountOptions] = useState<string[]>([]); // distinct order-counts present, derived server-side
 
   // Optional order-date filter — OFF by default (shows all ~1089 orders,
   // current behavior unchanged) even though the shared Shipping-level range
@@ -733,11 +755,13 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
     setGlobalSearch("");
     setFStatus(new Set()); setFPaymentType(new Set()); setFOrderTags(new Set()); setFCourier(new Set());
     setFCodStatus(new Set()); setFCall1(new Set()); setFCall2(new Set()); setFTrackingBroken(new Set());
+    setFOrderCount(new Set()); setFAiCall(new Set());
     setFOrderText(""); setFCustomerText(""); setFMobileText(""); setFShipmozoIdText(""); setFAwbText(""); setFItem("");
     setOrderDateFilterOn(false);
   };
   const anyFilterActive = Boolean(
     globalSearch || fStatus.size || fPaymentType.size || fOrderTags.size || fCourier.size || fCodStatus.size || fCall1.size || fCall2.size || fTrackingBroken.size
+    || fOrderCount.size || fAiCall.size
     || fOrderText || fCustomerText || fMobileText || fShipmozoIdText || fAwbText || fItem || orderDateFilterOn
   );
 
@@ -770,6 +794,7 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
       setCourierOptions(d.courier ?? []);
       setOrderTagOptions(d.orderTags ?? []);
       setItemOptions(d.items ?? []);
+      setOrderCountOptions((d.orderCounts ?? []).map((n: number) => String(n)));
     }).catch(() => {});
   }, []);
 
@@ -816,13 +841,15 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
     if (fCall1.size) p.set("call1", [...fCall1].join(","));
     if (fCall2.size) p.set("call2", [...fCall2].join(","));
     if (fTrackingBroken.size) p.set("trackingBroken", [...fTrackingBroken].join(","));
+    if (fOrderCount.size) p.set("orderCount", [...fOrderCount].join(","));
+    if (fAiCall.size) p.set("aiCall", [...fAiCall].join(","));
     if (orderDateFilterOn && dateFrom && dateTo) {
       p.set("orderDateFilterOn", "1");
       p.set("dateFrom", dateFrom);
       p.set("dateTo", dateTo);
     }
     return p.toString();
-  }, [page, pageSize, globalSearch, fOrderText, fCustomerText, fMobileText, fShipmozoIdText, fAwbText, fItem, fStatus, fPaymentType, fOrderTags, fCourier, fCodStatus, fCall1, fCall2, fTrackingBroken, orderDateFilterOn, dateFrom, dateTo]);
+  }, [page, pageSize, globalSearch, fOrderText, fCustomerText, fMobileText, fShipmozoIdText, fAwbText, fItem, fStatus, fPaymentType, fOrderTags, fCourier, fCodStatus, fCall1, fCall2, fTrackingBroken, fOrderCount, fAiCall, orderDateFilterOn, dateFrom, dateTo]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -841,7 +868,7 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
     if (filtersSignatureFirstRun.current) { filtersSignatureFirstRun.current = false; return; }
     setPage(1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [globalSearch, fOrderText, fCustomerText, fMobileText, fShipmozoIdText, fAwbText, fItem, fStatus, fPaymentType, fOrderTags, fCourier, fCodStatus, fCall1, fCall2, fTrackingBroken, orderDateFilterOn, dateFrom, dateTo, pageSize]);
+  }, [globalSearch, fOrderText, fCustomerText, fMobileText, fShipmozoIdText, fAwbText, fItem, fStatus, fPaymentType, fOrderTags, fCourier, fCodStatus, fCall1, fCall2, fTrackingBroken, fOrderCount, fAiCall, orderDateFilterOn, dateFrom, dateTo, pageSize]);
 
   // Debounced server fetch — fires 300ms after the last change to any filter
   // or page/pageSize, so fast typing in a text filter doesn't fire a request
@@ -1150,12 +1177,17 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
                 <tr style={{ borderBottom: `1px solid ${C.border}`, background: "rgba(79, 70, 229,0.04)" }}>
                   <td style={{ padding: "6px 12px" }}><TextColumnFilter value={fOrderText} onChange={setFOrderText} placeholder="Filter…" /></td>
                   <td style={{ padding: "6px 12px" }}><TextColumnFilter value={fCustomerText} onChange={setFCustomerText} placeholder="Filter…" /></td>
-                  <td style={{ padding: "6px 12px" }}><TextColumnFilter value={fMobileText} onChange={setFMobileText} placeholder="Filter…" /></td>
+                  <td style={{ padding: "6px 12px", minWidth: "110px" }}>
+                    <TextColumnFilter value={fMobileText} onChange={setFMobileText} placeholder="Filter…" />
+                    <div style={{ marginTop: "4px" }}>
+                      <MultiSelectFilter options={orderCountOptions} selected={fOrderCount} onChange={setFOrderCount} labelFor={(v) => `${v} order${v === "1" ? "" : "s"}`} />
+                    </div>
+                  </td>
                   <td style={{ padding: "6px 12px", minWidth: "120px" }}><MultiSelectFilter options={orderTagOptions} selected={fOrderTags} onChange={setFOrderTags} /></td>
                   <td style={{ padding: "6px 12px", minWidth: "110px" }}><MultiSelectFilter options={COD_STATUS_OPTIONS} selected={fCodStatus} onChange={setFCodStatus} labelFor={codStatusLabel} /></td>
                   <td style={{ padding: "6px 12px", minWidth: "110px" }}><MultiSelectFilter options={CALL_OPTIONS} selected={fCall1} onChange={setFCall1} labelFor={callOutcomeLabel} /></td>
                   <td style={{ padding: "6px 12px", minWidth: "110px" }}><MultiSelectFilter options={CALL_OPTIONS} selected={fCall2} onChange={setFCall2} labelFor={callOutcomeLabel} /></td>
-                  <td style={{ padding: "6px 12px" }} />
+                  <td style={{ padding: "6px 12px", minWidth: "120px" }}><MultiSelectFilter options={AI_CALL_OUTCOME_OPTIONS} selected={fAiCall} onChange={setFAiCall} labelFor={aiCallOutcomeLabel} /></td>
                   <td style={{ padding: "6px 12px" }} />
                   <td style={{ padding: "6px 12px", minWidth: "100px" }}><MultiSelectFilter options={PAYMENT_TYPE_OPTIONS} selected={fPaymentType} onChange={setFPaymentType} /></td>
                   <td style={{ padding: "6px 12px", minWidth: "110px" }}><MultiSelectFilter options={STATUS_OPTIONS} selected={fStatus} onChange={setFStatus} labelFor={statusLabel} /></td>

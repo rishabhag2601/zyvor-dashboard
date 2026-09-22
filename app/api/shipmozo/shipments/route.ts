@@ -91,7 +91,7 @@ const CLUSTER_CACHE_TTL_MS = 2 * 60_000;
 // in the SAME query (still one query, no per-hover fetch) and groups each
 // cluster's full order list once, reused for every member's hover.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function computeCustomerOrderCounts(brand: StoreId, db: any): Promise<ClusterData> {
+export async function computeCustomerOrderCounts(brand: StoreId, db: any): Promise<ClusterData> {
   const cached = clusterCache.get(brand);
   if (cached && Date.now() - cached.at < CLUSTER_CACHE_TTL_MS) return cached;
 
@@ -204,6 +204,8 @@ export async function GET(req: NextRequest) {
   const call1 = csvParam(req.nextUrl.searchParams.get("call1"));
   const call2 = csvParam(req.nextUrl.searchParams.get("call2"));
   const trackingBroken = csvParam(req.nextUrl.searchParams.get("trackingBroken"));
+  const orderCount = csvParam(req.nextUrl.searchParams.get("orderCount"));
+  const aiCall = csvParam(req.nextUrl.searchParams.get("aiCall"));
 
   const orderDateFilterOn = req.nextUrl.searchParams.get("orderDateFilterOn") === "1";
   const dateFrom = req.nextUrl.searchParams.get("dateFrom");
@@ -260,6 +262,34 @@ export async function GET(req: NextRequest) {
     const parts: Prisma.Sql[] = [];
     if (trackingBroken.includes("yes")) parts.push(Prisma.sql`s."trackingBroken" = 1`);
     if (trackingBroken.includes("no")) parts.push(Prisma.sql`s."trackingBroken" = 0`);
+    if (parts.length) conditions.push(Prisma.sql`(${Prisma.join(parts, " OR ")})`);
+  }
+  // Mobile column's "N orders" count filter — the count itself is computed
+  // in JS (union-find over the whole brand's Order table, see
+  // computeCustomerOrderCounts above), not a SQL column, so "count == N" is
+  // applied as an IN-list of the order names whose cluster size matches one
+  // of the requested counts (cached 2 min, same call the row-hydration
+  // Promise.all below reuses — no duplicate cost on a cache hit).
+  if (orderCount.length) {
+    const { countByName } = await computeCustomerOrderCounts(brand, db);
+    const wanted = new Set(orderCount.map((v) => Number(v)).filter((n) => Number.isFinite(n) && n > 0));
+    const matchingNames = [...countByName.entries()].filter(([, c]) => wanted.has(c)).map(([name]) => name);
+    conditions.push(matchingNames.length ? Prisma.sql`s."shopifyOrderName" IN (${Prisma.join(matchingNames)})` : Prisma.sql`1 = 0`);
+  }
+  // AI Call column's outcome filter — matches formatAiCallLabel's own
+  // categories (aiCallingShared.ts): real terminal outcomes stored on
+  // AiCallOrder.outcome, plus two pseudo-values this SQL derives itself:
+  // "not_reachable" (a row exists, still in-progress, at least one
+  // not_reachable/unclear attempt so far) and NONE_VALUE (no AiCallOrder row
+  // at all — displays as "—", order was never in the AI-calling queue).
+  if (aiCall.length) {
+    const real = aiCall.filter((v) => v !== NONE_VALUE && v !== "not_reachable");
+    const wantsNotReachable = aiCall.includes("not_reachable");
+    const wantsNone = aiCall.includes(NONE_VALUE);
+    const parts: Prisma.Sql[] = [];
+    if (real.length) parts.push(Prisma.sql`ai."outcome" IN (${Prisma.join(real)})`);
+    if (wantsNotReachable) parts.push(Prisma.sql`(ai."outcome" IS NULL AND ai."attempts" > 0)`);
+    if (wantsNone) parts.push(Prisma.sql`ai."orderName" IS NULL`);
     if (parts.length) conditions.push(Prisma.sql`(${Prisma.join(parts, " OR ")})`);
   }
   if (orderDateFilterOn && dateFrom && dateTo) {

@@ -3,6 +3,12 @@
 // free of any server-only import (getDb/@libsql) so a "use client" file can
 // import it safely. Server-side state-machine logic lives in
 // lib/voiceAgent/aiCalling.ts, which re-exports these.
+// Both caps removed 2026-09-22 — an order can now be dialed unlimited times
+// and never auto-cancels from attempt count; it only leaves the callable
+// queue on a customer-stated confirm/cancel (or a manual override). Kept as
+// named constants (no longer read for any cap check) only because "exhausted"
+// — a value already written to real historical AiCallOrder rows before this
+// change — still needs SOME denominator-free label; see formatAiCallLabel.
 export const MAX_AI_CALL_ATTEMPTS = 5;
 export const MAX_AI_CALLS_PER_DAY = 2;
 
@@ -40,8 +46,8 @@ export function formatAiCallLabel(row: { outcome: string | null; attempts: numbe
   if (row.outcome === "confirmed") return `Confirmed (call ${row.outcomeAttempt ?? row.attempts})`;
   if (row.outcome === AI_CONFIRMED_PARTIAL) return `Confirmed (call ${row.outcomeAttempt ?? row.attempts}) — review`;
   if (row.outcome === "cancelled") return `Cancelled (call ${row.outcomeAttempt ?? row.attempts})`;
-  if (row.outcome === "exhausted") return `Cancelled (${MAX_AI_CALL_ATTEMPTS}/${MAX_AI_CALL_ATTEMPTS} not reached)`;
+  if (row.outcome === "exhausted") return `Cancelled (${MAX_AI_CALL_ATTEMPTS}/${MAX_AI_CALL_ATTEMPTS} not reached)`; // historical rows only — no longer produced
   if (row.outcome === "wrong_person") return `Wrong person (call ${row.outcomeAttempt ?? row.attempts})`;
-  if (row.attempts > 0) return `Not reached (${row.attempts}/${MAX_AI_CALL_ATTEMPTS})`;
+  if (row.attempts > 0) return `Not reached (${row.attempts})`; // uncapped — no "/N" denominator since attempts no longer limited
   return null;
 }

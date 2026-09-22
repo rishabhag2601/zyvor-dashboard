@@ -1,7 +1,9 @@
-// "AI Calling" module (Zyvor-only) — shared helpers for the up-to-5-attempt
-// AI confirmation-call system, layered on top of (and independent from) the
-// existing 2-slot OrderCall (1st/2nd Call) mechanism staff use manually. See
-// CLAUDE.md's AI Calling section for the full design/rationale.
+// "AI Calling" module (Zyvor-only) — shared helpers for the AI
+// confirmation-call system, layered on top of (and independent from) the
+// existing 2-slot OrderCall (1st/2nd Call) mechanism staff use manually.
+// Unlimited dials/attempts (both caps removed 2026-09-22) — an order only
+// leaves the queue on a customer-stated confirm/cancel, wrong_person, or a
+// manual override. See CLAUDE.md's AI Calling section for the full design/rationale.
 import { getDb } from "@/lib/db";
 import { cancelShipmentForBrand } from "@/app/api/shipmozo/shipment-cancel";
 import { triggerZyvorCall } from "./triggerCall";
@@ -78,65 +80,44 @@ export async function assessCustomerRtoRisk(orderName: string, phone: string | n
 // here so a webhook payload maps into either system with the same values.
 export type AiRawOutcome = "confirmed" | "cancelled" | "unclear" | "wrong_person" | "not_reachable";
 
-// Terminal outcome values stored on AiCallOrder.outcome. "exhausted" is
-// distinct from "cancelled" so the audit trail can tell "customer said
-// cancel" apart from "5 no-answers, auto-cancelled" — both count as a
-// cancel signal for the unified confirmation logic (isAiCancelled above).
+// Terminal outcome values stored on AiCallOrder.outcome. "exhausted" was the
+// 5-attempt auto-cancel outcome — real historical rows still carry it, but
+// it's no longer produced (attempt-limit auto-cancel removed 2026-09-22, see
+// applyAiCallOutcome's not_reachable/unclear branch below). Kept in the type
+// so isAiCancelled/formatAiCallLabel keep reading those old rows correctly.
 export type AiCallOutcome = "confirmed" | "cancelled" | "exhausted" | "wrong_person" | typeof AI_CONFIRMED_PARTIAL;
-
-// India is a single timezone (no DST) — a fixed +5:30 offset is exact, not
-// an approximation. Used to bucket "today" for the 2-dials-per-day cap so a
-// UTC midnight rollover (5:30am IST) doesn't reset the counter mid-shift.
-export function getIstDateBucket(d: Date = new Date()): string {
-  const ist = new Date(d.getTime() + 5.5 * 60 * 60 * 1000);
-  return ist.toISOString().slice(0, 10);
-}
-
-// Resets callsToday to 0 if dateBucket has rolled over to a new IST day —
-// call before checking/incrementing the daily cap, never trust a stale
-// callsToday from a previous day.
-function rollDailyBucket(row: { callsToday: number; dateBucket: string | null }): { callsToday: number; dateBucket: string } {
-  const today = getIstDateBucket();
-  if (row.dateBucket === today) return { callsToday: row.callsToday, dateBucket: today };
-  return { callsToday: 0, dateBucket: today };
-}
 
 export interface AiCallEligibility {
   eligible: boolean;
-  reason?: "already_terminal" | "attempts_exhausted" | "daily_cap_reached";
-  row: { attempts: number; callsToday: number; dateBucket: string | null; outcome: string | null; dailyCapOverride: number | null } | null;
+  reason?: "already_terminal";
+  row: { attempts: number; outcome: string | null } | null;
 }
 
 // Single source of truth for "can we dial this order right now" — used by
 // both the per-row manual Call button and the bulk Call All sequencer, so
-// they can never disagree about the daily cap or attempt ceiling.
-// dailyCapOverride (AiCallOrder column) lets a single order's daily cap be
-// raised above MAX_AI_CALLS_PER_DAY for testing — null means "use the
-// global 2/day cap" (every order, in normal operation). Never set by normal
-// app flow; a manual DB write only.
+// they can never disagree. Both caps removed 2026-09-22 (see
+// aiCallingShared.ts's comment): the only thing that stops a dial now is an
+// existing terminal outcome (confirmed/confirmed_partial/cancelled/
+// wrong_person/exhausted-historical) — no daily cap, no attempt ceiling.
 export async function checkAiCallEligibility(orderName: string): Promise<AiCallEligibility> {
   const db = getDb(VOICE_AGENT_BRAND);
   const row = await db.aiCallOrder.findUnique({ where: { brand_orderName: { brand: VOICE_AGENT_BRAND, orderName } } });
   if (!row) return { eligible: true, row: null };
   if (row.outcome) return { eligible: false, reason: "already_terminal", row };
-  if (row.attempts >= MAX_AI_CALL_ATTEMPTS) return { eligible: false, reason: "attempts_exhausted", row };
-  const { callsToday } = rollDailyBucket(row);
-  const dailyCap = row.dailyCapOverride ?? MAX_AI_CALLS_PER_DAY;
-  if (callsToday >= dailyCap) return { eligible: false, reason: "daily_cap_reached", row };
   return { eligible: true, row };
 }
 
-// Records a dial attempt (increments callsToday, stamps lastCalledAt/attemptId)
-// — called right after triggerZyvorCall succeeds, BEFORE the outcome is known.
-// Creates the AiCallOrder row on first dial.
+// Records a dial attempt (stamps lastCalledAt/attemptId) — called right
+// after triggerZyvorCall succeeds, BEFORE the outcome is known. Creates the
+// AiCallOrder row on first dial. callsToday/dateBucket are no longer
+// touched (daily cap removed 2026-09-22) — they stay at their schema
+// defaults (0/null) forever now.
 export async function recordAiCallDialed(orderName: string, attemptId: string): Promise<void> {
   const db = getDb(VOICE_AGENT_BRAND);
-  const existing = await db.aiCallOrder.findUnique({ where: { brand_orderName: { brand: VOICE_AGENT_BRAND, orderName } } });
-  const { callsToday, dateBucket } = rollDailyBucket(existing ?? { callsToday: 0, dateBucket: null });
   await db.aiCallOrder.upsert({
     where: { brand_orderName: { brand: VOICE_AGENT_BRAND, orderName } },
-    create: { brand: VOICE_AGENT_BRAND, orderName, callsToday: 1, dateBucket, lastCalledAt: new Date(), lastAttemptId: attemptId },
-    update: { callsToday: callsToday + 1, dateBucket, lastCalledAt: new Date(), lastAttemptId: attemptId },
+    create: { brand: VOICE_AGENT_BRAND, orderName, lastCalledAt: new Date(), lastAttemptId: attemptId },
+    update: { lastCalledAt: new Date(), lastAttemptId: attemptId },
   });
 }
 
@@ -201,10 +182,11 @@ async function flagOrderComment(orderName: string, line: string): Promise<void> 
 //   unclear        -> treated as not_reachable: increments attempts, stays
 //                     in queue (the agent didn't get a usable answer this
 //                     time, not evidence of a real negative signal)
-//   not_reachable  -> increments attempts; at MAX_AI_CALL_ATTEMPTS, this IS a
-//                     real auto-cancel (same guarded path as customer-said-
-//                     cancel above) since the user explicitly asked for
-//                     exhaustion to auto-cancel too
+//   not_reachable  -> increments attempts, stays in queue. UNLIMITED —
+//                     attempt-ceiling auto-cancel removed 2026-09-22, per
+//                     explicit instruction; an order now only leaves the
+//                     queue on a customer-stated confirm/cancel or a manual
+//                     override, never from running out of attempts
 export async function applyAiCallOutcome(orderName: string, shipment: ShipmentLike, raw: AiRawOutcome, phone?: string | null): Promise<ApplyAiCallOutcomeResult> {
   const db = getDb(VOICE_AGENT_BRAND);
   const row = await db.aiCallOrder.findUnique({ where: { brand_orderName: { brand: VOICE_AGENT_BRAND, orderName } } });
@@ -254,33 +236,16 @@ export async function applyAiCallOutcome(orderName: string, shipment: ShipmentLi
     return { outcome: "cancelled", attempts: attempts + 1, autoCancelled, autoCancelError, needsManualReview: !autoCancelled };
   }
 
-  // unclear | not_reachable: increment attempts, stay in queue unless this
-  // exhausts the budget.
+  // unclear | not_reachable: increment attempts, stay in queue. No exhaustion
+  // ceiling anymore (removed 2026-09-22) — outcome stays null indefinitely
+  // until a real confirm/cancel/wrong_person or a manual override resolves it.
   const nextAttempts = attempts + 1;
-  const exhausted = nextAttempts >= MAX_AI_CALL_ATTEMPTS;
   await db.aiCallOrder.upsert({
     where: { brand_orderName: { brand: VOICE_AGENT_BRAND, orderName } },
-    create: { brand: VOICE_AGENT_BRAND, orderName, attempts: nextAttempts, outcome: exhausted ? "exhausted" : null, outcomeAttempt: exhausted ? nextAttempts : null },
-    update: { attempts: nextAttempts, outcome: exhausted ? "exhausted" : null, outcomeAttempt: exhausted ? nextAttempts : null },
+    create: { brand: VOICE_AGENT_BRAND, orderName, attempts: nextAttempts },
+    update: { attempts: nextAttempts },
   });
-
-  if (!exhausted) {
-    return { outcome: null, attempts: nextAttempts, autoCancelled: false, autoCancelError: null, needsManualReview: false };
-  }
-
-  // Exhausted the 5-attempt budget — real auto-cancel, same guarded path
-  // call-outcome's escalation uses.
-  let autoCancelled = false;
-  let autoCancelError: string | null = null;
-  if (shipment && CANCELLABLE_STATUSES.has(shipment.status)) {
-    const cancelResult = await cancelShipmentForBrand(VOICE_AGENT_BRAND, shipment.id, true);
-    autoCancelled = cancelResult.body.ok === true;
-    if (!autoCancelled) autoCancelError = cancelResult.body.error ?? "Cancel failed";
-  } else {
-    autoCancelError = shipment ? `Shipment status "${shipment.status}" not cancellable` : "No shipment record found to cancel";
-  }
-  await flagOrderComment(orderName, `🤖 AI Call: exhausted ${MAX_AI_CALL_ATTEMPTS}/${MAX_AI_CALL_ATTEMPTS} attempts, all not reachable — ${new Date().toISOString()}. ${autoCancelled ? "Order auto-cancelled." : `Auto-cancel failed (${autoCancelError}) — needs staff review.`}`);
-  return { outcome: "exhausted", attempts: nextAttempts, autoCancelled, autoCancelError, needsManualReview: !autoCancelled };
+  return { outcome: null, attempts: nextAttempts, autoCancelled: false, autoCancelError: null, needsManualReview: false };
 }
 
 // Store-wide kill switch (Setting "zyvor:ai_calling_enabled", mainDb) —
@@ -315,11 +280,13 @@ function parseLineItemsForAiCalling(raw: string): { title: string; quantity: num
 
 // The AI Calling module's main table: orders NOT confirmed by any signal,
 // NOT cancelled by any signal (incl. WhatsApp/GoKwik tags and a manually-set
-// OrderCall "Order Cancel"), with fewer than MAX_AI_CALL_ATTEMPTS lifetime
-// attempts, AND no existing terminal AiCallOrder outcome at all (this last
-// check is what actually drops a wrong_person-flagged order off the list —
-// wrong_person isn't "confirmed" or "cancelled" but is still terminal, see
-// applyAiCallOutcome's design-decision comment above). Scoped to
+// OrderCall "Order Cancel"), AND no existing terminal AiCallOrder outcome at
+// all (this is what actually drops a wrong_person-flagged order off the
+// list — wrong_person isn't "confirmed" or "cancelled" but is still
+// terminal, see applyAiCallOutcome's design-decision comment above). No
+// attempts-based cutoff any more (removed 2026-09-22) — an order with any
+// number of not_reachable/unclear attempts stays callable until a real
+// confirm/cancel/wrong_person or a manual override. Scoped to
 // status="new_order" shipments, same universe the existing "New Orders"
 // Shipping-tab filter and Confirmed Shipment queue both draw from.
 export async function getAiCallableOrders(): Promise<AiCallableOrderRow[]> {
@@ -359,10 +326,9 @@ export async function getAiCallableOrders(): Promise<AiCallableOrderRow[]> {
 
     const confirmed = tags.includes("COD_CONFIRMED") || call?.call1 === "ORDER_CONFIRMED" || call?.call2 === "ORDER_CONFIRMED" || s.paymentType === "PREPAID" || tags.includes("PPCOD") || isAiConfirmed(aiOutcome);
     const cancelledByOtherSignal = tags.includes("COD_CANCELLED") || call?.call1 === "ORDER_CANCEL" || call?.call2 === "ORDER_CANCEL";
-    const aiTerminal = aiOutcome !== null; // confirmed/cancelled/exhausted/wrong_person all drop off the list
-    const attemptsExhausted = aiAttempts >= MAX_AI_CALL_ATTEMPTS;
+    const aiTerminal = aiOutcome !== null; // confirmed/cancelled/exhausted(historical)/wrong_person all drop off the list
 
-    if (confirmed || cancelledByOtherSignal || aiTerminal || attemptsExhausted) continue;
+    if (confirmed || cancelledByOtherSignal || aiTerminal) continue;
 
     result.push({
       orderName: s.shopifyOrderName,
@@ -382,16 +348,16 @@ export interface TriggerAiCallResult {
   ok: boolean;
   attemptId?: string;
   error?: string;
-  reason?: "already_terminal" | "attempts_exhausted" | "daily_cap_reached" | "module_disabled";
+  reason?: "already_terminal" | "module_disabled";
 }
 
 // Single entry point for both the per-row manual "Call" button and the bulk
 // "Call All" sequencer — checks the module's own kill switch + eligibility,
 // reuses the existing Sarvam Instant Outbound trigger
 // (lib/voiceAgent/triggerCall.ts's triggerZyvorCall(), same function ad-hoc
-// test calls have used all along), then records the dial
-// (callsToday/lastAttemptId) so eligibility and the webhook-routing match
-// (see sarvam-webhook's routing) both see it. Never throws — mirrors
+// test calls have used all along), then records the dial (lastAttemptId) so
+// eligibility and the webhook-routing match (see sarvam-webhook's routing)
+// both see it. Never throws — mirrors
 // triggerZyvorCall's own contract.
 export async function triggerAiConfirmationCall(orderName: string): Promise<TriggerAiCallResult> {
   if (!(await isAiCallingEnabled())) return { ok: false, error: "AI Calling module is disabled", reason: "module_disabled" };

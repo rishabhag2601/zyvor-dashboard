@@ -102,7 +102,7 @@ export default function AiCallingPage() {
       setBulk({ running: true, done: i + 1, total: targets.length, skipped });
     }
     setBulk({ running: false, done: targets.length, total: targets.length, skipped });
-    setMsg({ kind: "ok", text: `Call All finished — ${targets.length - skipped} placed, ${skipped} skipped (already at daily cap or terminal)` });
+    setMsg({ kind: "ok", text: `Call All finished — ${targets.length - skipped} placed, ${skipped} skipped (already resolved, or a call error)` });
     load();
   };
 
@@ -114,7 +114,7 @@ export default function AiCallingPage() {
         <div>
           <h1 style={{ fontSize: "20px", fontWeight: 700, color: C.ink, margin: 0 }}>AI Calling</h1>
           <p style={{ fontSize: "12px", color: C.faint, marginTop: "4px" }}>
-            AI voice-confirmation calls for unconfirmed COD orders — up to 5 attempts, max 2 dials/day per order.
+            AI voice-confirmation calls for unconfirmed COD orders — unlimited dials, leaves the queue only on a customer confirm/cancel or a manual override.
           </p>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
@@ -184,7 +184,7 @@ export default function AiCallingPage() {
                   <td style={{ padding: "10px 12px", color: C.dim, fontFamily: "monospace", fontSize: "11px" }}>{o.phone ?? "—"}</td>
                   <td style={{ padding: "10px 12px", color: C.dim, maxWidth: "220px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={itemsLabel(o.lineItems)}>{itemsLabel(o.lineItems)}</td>
                   <td style={{ padding: "10px 12px", color: C.dim }}>{inr(o.codAmount)}</td>
-                  <td style={{ padding: "10px 12px", color: C.dim }}>{o.attempts}/5</td>
+                  <td style={{ padding: "10px 12px", color: C.dim }}>{o.attempts}</td>
                   <td style={{ padding: "10px 12px" }}>
                     {label ? (
                       <span style={{ fontSize: "10px", fontWeight: 600, padding: "2px 8px", borderRadius: "10px", background: cancelled ? "rgba(239,68,68,0.15)" : "rgba(148,160,184,0.15)", color: cancelled ? "#dc2626" : C.dim }}>{label}</span>
@@ -229,7 +229,7 @@ interface HistoryEntry {
 
 function OrderDetailDrawer({ orderName, onClose, onChanged }: { orderName: string; onClose: () => void; onChanged: () => void }) {
   const [history, setHistory] = useState<HistoryEntry[]>([]);
-  const [aiCallOrder, setAiCallOrder] = useState<{ attempts: number; outcome: string | null; callsToday: number } | null>(null);
+  const [aiCallOrder, setAiCallOrder] = useState<{ attempts: number; outcome: string | null } | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [expandedId, setExpandedId] = useState<number | null>(null);
@@ -283,7 +283,7 @@ function OrderDetailDrawer({ orderName, onClose, onChanged }: { orderName: strin
 
         {aiCallOrder && (
           <div style={{ fontSize: "11px", color: C.dim, marginBottom: "16px", padding: "8px 10px", background: C.field, borderRadius: "8px" }}>
-            Attempts: {aiCallOrder.attempts}/5 · Dials today: {aiCallOrder.callsToday} · Current outcome: {aiCallOrder.outcome ?? "in progress"}
+            Attempts: {aiCallOrder.attempts} · Current outcome: {aiCallOrder.outcome ?? "in progress"}
           </div>
         )}
 

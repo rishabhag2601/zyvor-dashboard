@@ -985,14 +985,14 @@ model AiCallOrder {
   id                 Int       @id @default(autoincrement())
   brand              String
   orderName          String    // Shopify order name, e.g. "#3107" — matches Shipment.shopifyOrderName
-  attempts           Int       @default(0) // lifetime not-reachable-class attempts, 0-5; hits 5 -> auto-cancel
-  callsToday         Int       @default(0) // dials fired today, resets when dateBucket rolls over — enforces the 2/day cap
-  dateBucket         String?   // "YYYY-MM-DD" in IST, the day callsToday is counted against
+  attempts           Int       @default(0) // lifetime not-reachable-class attempt count, display-only — UNCAPPED since 2026-09-22 (no more auto-cancel at 5)
+  callsToday         Int       @default(0) // UNUSED since 2026-09-22 — 2/day cap removed; column kept (stays 0) rather than a destructive drop
+  dateBucket         String?   // UNUSED since 2026-09-22 — see callsToday
   lastCalledAt       DateTime?
   lastAttemptId      String?   // Sarvam's Instant Outbound attempt_id from the most recent trigger, for correlating the next webhook
   outcome            String?   // null (still calling) | confirmed | cancelled | not_reachable | unclear | wrong_person — terminal states drop the order off the callable list
   outcomeAttempt     Int?      // which attempt number the terminal outcome resolved on
-  dailyCapOverride   Int?      // per-order override for MAX_AI_CALLS_PER_DAY (lib/voiceAgent/aiCallingShared.ts) — null means "use the global 2/day cap"; testing-only escape hatch, never set by normal app flow
+  dailyCapOverride   Int?      // UNUSED since 2026-09-22 — was a per-order override for the now-removed 2/day cap; column kept, no longer read
   updatedAt          DateTime  @default(now()) @updatedAt
   createdAt          DateTime  @default(now())
 
