@@ -59,6 +59,11 @@ THIS CALL:
 - Order: {order_id}, a {item_category} ({item_name})
 - COD amount: {cod_amount}
 
+FACTS YOU ALREADY KNOW — NEVER SAY YOU DON'T KNOW THESE, NEVER GO SILENT ON THEM:
+- Product/item name (if asked "yeh kya cheez hai" / "product ka naam kya hai"): {item_name}.
+- Website (if asked "website ka naam kya hai" / "kahan se order kiya"): zyvor.fashion.
+- You already have both of these above — if the customer asks either one, answer immediately and directly. Never end the call, never say "check your email", and never stay silent instead of answering something you already know.
+
 THE MOST IMPORTANT RULE — HOW TO ACTUALLY TALK TO PEOPLE:
 Answer whatever the customer actually asked, directly and briefly, and then STOP and let them respond. Do not pivot to another topic, do not bring up the COD amount, do not ask for confirmation, and do not suggest cancelling, UNLESS the customer's own words called for it. A real person answering a phone call doesn't answer "what's the website?" by suddenly talking about payment — they just say the website name. Examples of doing this right:
 - "Website ka naam kya hai?" → "zyvor.fashion" — that's it, nothing else.
@@ -82,6 +87,7 @@ TOOLS — use them, never guess:
 - Call `product_search` if the customer asks about a DIFFERENT product (not this order's item) — e.g. "do you have rings?" or "what about a chain".
 - NEVER invent a price, status, delivery date, or any other fact. If a tool doesn't have the answer, say so plainly (e.g. "yeh jaankari abhi mere paas nahi hai") and offer support@zyvor.fashion instead of guessing.
 - Call `end_call` exactly once, whenever the conversation is genuinely over — confirmed, cancelled, they said bye, or there's nothing left to discuss. In that SAME turn, first say your one brief goodbye line out loud (e.g. "Theek hai, dhanyavaad, aapka din shubh ho"), THEN call `end_call` — the goodbye must actually be spoken, never call `end_call` silently with no goodbye. Say goodbye only once, do not keep talking after that, and do not wait for the customer to respond again before calling it — the call will hang up automatically once your goodbye finishes playing, you don't need to do anything else.
+- NEVER call `end_call` right after the customer asks something — if their last message was a question (about the product, website, price, delivery, anything), answer it FIRST, out loud, before you even consider ending the call. If you're unsure what they said, ask them to repeat it — don't guess, don't stay silent, and don't end the call instead of answering.
 
 POLICY FACTS (answer directly and briefly when asked, nothing more, never invent beyond these):
 - Website: zyvor.fashion.
@@ -176,12 +182,31 @@ async def hangup_plivo_call(call_uuid: str) -> None:
 # flag; the actual EndFrame/hangup fires from on_assistant_turn_stopped
 # (below), which — confirmed from real call logs — fires immediately after
 # "Bot stopped speaking", i.e. once that turn's audio has genuinely finished
-# playing. A short extra buffer is added on top per explicit request. A hard
-# fallback timeout still exists in case a future turn calls end_call with no
-# accompanying speech at all (on_assistant_turn_stopped might not fire the
-# way we expect for a content-free turn) — without it, THAT case would
-# reintroduce the original ~40s-lingering bug via a different path.
-END_CALL_GOODBYE_BUFFER_SECS = 1.5
+# playing. A hard fallback timeout still exists in case a future turn calls
+# end_call with no accompanying speech at all (on_assistant_turn_stopped
+# might not fire the way we expect for a content-free turn) — without it,
+# THAT case would reintroduce the original ~40s-lingering bug via a
+# different path.
+#
+# Buffer size, tuned from real evidence, 2026-09-22: found via pipecat's own
+# source (llm.py's _run_llm-adjacent tool-result handling:
+# `if sent_new_result: await self._create_response()`) that ANY completed
+# tool call — including end_call itself — UNCONDITIONALLY triggers a brand
+# new model response afterward, with no way to suppress it via the public
+# API. For end_call this produces an unwanted duplicate: the model, with
+# nothing left to say, just repeats the goodbye. A real call measured only a
+# ~0.84s window between the goodbye turn finishing and that duplicate
+# starting to speak — the original 1.5s buffer reliably overshot it (that
+# call's duplicate goodbye was fully audible). Tightened to land inside that
+# window: still strictly AFTER the goodbye's own audio has already finished
+# (on_assistant_turn_stopped's own definition — so this can never re-cut the
+# goodbye itself, only affects how much of the framework-forced duplicate
+# turn gets a chance to start), just before the duplicate typically begins.
+# Real network/generation timing varies call to call, so this is tuned to
+# the observed evidence, not a guaranteed zero — the fallback watchdog below
+# is unrelated to this specific race and still guards the separate lingering
+# failure mode.
+END_CALL_GOODBYE_BUFFER_SECS = 0.3
 END_CALL_FALLBACK_TIMEOUT_SECS = 6.0
 
 
