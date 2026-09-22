@@ -17,6 +17,7 @@ import os
 from dotenv import load_dotenv
 from loguru import logger
 
+from pipecat.frames.frames import LLMRunFrame
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
@@ -92,6 +93,13 @@ async def run_bot(transport: BaseTransport, handle_sigint: bool):
     @transport.event_handler("on_client_connected")
     async def on_client_connected(transport, client):
         logger.info(f"Plivo call connected — model={REALTIME_MODEL} voice={REALTIME_VOICE}")
+        # Outbound call: WE called THEM, so Simran must speak first — the
+        # customer shouldn't have to say anything before hearing a greeting.
+        # LLMRunFrame with no prior user message triggers a response purely
+        # from SYSTEM_PROMPT's "Greet the person in Hindi" instruction (same
+        # pattern pipecat's own llm-openai-realtime.py example uses to make
+        # a realtime bot speak first).
+        await worker.queue_frames([LLMRunFrame()])
 
     @transport.event_handler("on_client_disconnected")
     async def on_client_disconnected(transport, client):
