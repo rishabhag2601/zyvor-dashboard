@@ -21,7 +21,8 @@ import { VOICE_AGENT_BRAND } from "@/lib/voiceAgent/orders";
 // Full payload schema: https://docs.sarvam.ai/api-reference/instant-outbound/webhook-payload
 interface SarvamWebhookTranscriptTurn {
   role?: string;
-  en_text?: string;
+  en_text?: string; // Sarvam's own English gloss/translation of this turn
+  indic_text?: string; // the turn AS ACTUALLY SPOKEN (Hindi/other Indic language, or English if the call was in English) — this is what a human reviewing the call actually wants, not the English gloss
 }
 
 interface SarvamWebhookBody {
@@ -94,8 +95,13 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  // indic_text is the ORIGINAL-language line (Hindi/other, as actually
+  // spoken — or English, if the call happened to be in English) — this is
+  // what a human reviewing the call wants, not en_text (Sarvam's own English
+  // gloss/translation of it, which was being stored here until 2026-09-22).
+  // Falls back to en_text only on the rare turn missing indic_text.
   const transcript = Array.isArray(body.interaction_transcript) && body.interaction_transcript.length > 0
-    ? body.interaction_transcript.map((t) => `${t.role ?? "?"}: ${t.en_text ?? ""}`).join("\n")
+    ? body.interaction_transcript.map((t) => `${t.role ?? "?"}: ${t.indic_text || t.en_text || ""}`).join("\n")
     : null;
 
   // On a connected call, the agent's own call_summary (an agent-prompt-

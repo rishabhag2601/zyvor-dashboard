@@ -468,7 +468,12 @@ function AiCancellationCallModal({ orderId, callNumber, timestamp, onClose }: { 
             <div style={{ marginBottom: "14px" }}>
               <div style={{ fontSize: "11px", fontWeight: 700, color: C.dim, textTransform: "uppercase", letterSpacing: "0.03em", marginBottom: "6px" }}>Recording</div>
               {data.audioUrl ? (
-                <audio controls src={data.audioUrl} style={{ width: "100%" }} />
+                <>
+                  <audio controls src={data.audioUrl} style={{ width: "100%" }} />
+                  <div style={{ fontSize: "10px", color: C.faint, marginTop: "4px" }}>
+                    Doesn&apos;t play? <a href={data.audioUrl} target="_blank" rel="noreferrer" style={{ color: C.accent }}>Open the recording directly ↗</a> — Sarvam's audio URL is Cloudflare-protected and may only load if this browser is also logged into Sarvam's own console (confirmed: our server can't fetch it at all, even with our API key — a Sarvam platform limitation, not fixable from this app).
+                  </div>
+                </>
               ) : (
                 <div style={{ fontSize: "11px", color: C.faint, background: C.field, borderRadius: "8px", padding: "8px 10px" }}>
                   {data.audioError ?? "No recording available for this call."}

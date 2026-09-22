@@ -2,12 +2,30 @@
 // The Instant Outbound result webhook (sarvam-webhook) DOES carry a
 // `recording_url` key in its raw payload (confirmed live 2026-09-22 by
 // inspecting real VoiceAgentLog.requestJson rows), but it has been null on
-// every real call checked so far and isn't even documented at
+// every one of 200+ real calls checked and isn't even documented at
 // https://docs.sarvam.ai/api-reference/instant-outbound/webhook-payload — not
-// a field this app can rely on. The documented, working path is this
-// Analytics endpoint, keyed by interaction_id (already stored on
-// VoiceAgentLog.interactionId for every sarvam-webhook call).
+// a field this app can rely on. This Analytics endpoint, keyed by
+// interaction_id (already stored on VoiceAgentLog.interactionId for every
+// sarvam-webhook call), DOES return a real, populated audio_url — verified
+// live 2026-09-22 against a real call.
 // https://docs.sarvam.ai/api-reference/analytics/attempts
+//
+// KNOWN LIMITATION, Sarvam platform side, not fixable here: the returned
+// audio_url (host indus.sarvam.ai) is blocked by Cloudflare's bot-management
+// challenge for THIS server — reproduced identically via curl AND this
+// module's own fetch(), both with and without the X-API-Key header, both
+// from this box's real production IP. The JSON "attempts" API above (host
+// apps.sarvam.ai) has no such block — only the actual media host does. This
+// means: (1) a server-side proxy/download of the audio from this box is not
+// currently possible, and (2) a plain browser <audio src> pointed straight
+// at it may also fail for any staff browser that isn't itself logged into
+// Sarvam's own console (the URL carries no signature/token, just identifying
+// query params, suggesting it's meant for use from within Sarvam's own
+// authenticated app, not third-party embedding). The UI still surfaces the
+// URL (both as an <audio> tag and a direct link) since it may work for a
+// browser that happens to pass Cloudflare's check and/or already carry a
+// Sarvam session cookie — see app/[store]/shipping/page.tsx's
+// AiCancellationCallModal.
 const SARVAM_ANALYTICS_BASE = "https://apps.sarvam.ai/api/analytics/v1";
 
 export interface CallRecordingResult {
