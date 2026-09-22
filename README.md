@@ -12,7 +12,24 @@ Built from pipecat-ai's own maintained examples:
 - `tools.py` — thin `aiohttp` client for the dashboard's `/api/voice-agent/{order-lookup,product-search}` endpoints (same auth header as the Sarvam agent, `X-Sarvam-Secret`, reused secret value — see Env vars below).
 - `server.py` — FastAPI server: `POST /start` (trigger a real outbound call, now accepting this call's order data), `GET /answer` (XML Plivo fetches on pickup, re-embeds the order data into the WebSocket URL), `GET /health`, and the `/ws` WebSocket that decodes the order data and bridges Plivo's media stream into `bot.py`.
 - `venv/` — Python 3.12 virtualenv (gitignored). Installed: `pipecat-ai[websocket,openai,runner]`, `fastapi`, `uvicorn[standard]`, `aiohttp`, `python-dotenv`, `loguru`. Deliberately **no** `silero` extra — that pulls in `torch` (large, and this box is memory-constrained, see `zyvor-dashboard/CLAUDE.md`'s own notes on that) and isn't needed: OpenAI Realtime does its own server-side VAD/turn-detection, so no local VAD analyzer is required.
+- `recording.py` — Plivo Record API client (`start_recording()`), triggered from `/answer`.
+- `storage.py` — `calls.db`, a small local sqlite log (stdlib, no new dependency) of every call + its recording, keyed by `call_uuid`.
 - `.env` — real secrets (gitignored). `.env.example` — the template, committed.
+- `calls.db` — sqlite file (gitignored, local call/recording log — see "Call recording" below).
+
+## Call recording (2026-09-22)
+
+Every outbound call is now recorded via Plivo's **Record API** (not Record-XML-inside-`<Dial>` — doesn't fit our audio-streaming setup): `POST /v1/Account/{auth_id}/Call/{call_uuid}/Record/`, `file_format=mp3`, fired from `/answer` the moment a real `CallUUID` exists (the call is already answered by the time Plivo fetches `/answer` — exactly the Record API's precondition). Fired as a background task so it never delays the greeting. Recording auto-stops when the call ends.
+
+**Where recordings live**: Plivo's own system is the source of truth for the actual audio — `https://api.plivo.com/v1/Account/{auth_id}/Recording/` (same data Plivo Console → Voice → Recordings shows). This service's `calls.db` mirrors the URL locally, keyed by `call_uuid` (not `order_id` alone — an order can be called more than once, each real call gets its own recording):
+- `GET /calls` — every call this service has placed, with recording info once known.
+- `GET /calls/{call_uuid}` — one call's full row, including the raw callback payload.
+
+**How the URL gets captured**: `POST /answer` → real `call_uuid` known → `start_recording()` fires → Plivo's own response already gives a `recording_id`/`url` (`storage.save_recording_started`) → once the file is actually ready, Plivo POSTs the real URL + duration to our `/recording-callback` → `storage.save_recording_result` finalizes the row.
+
+**Real Plivo callback shape, confirmed live 2026-09-22 (not what the docs page suggested)**: the callback body is `{"response": "<JSON-encoded string>"}` — one level nested — and the fields *inside* that string are lowercase snake_case (`call_uuid`, `record_url`, `recording_id`, `recording_duration_ms`, `message`), **not** the PascalCase (`CallUUID`, `RecordUrl`, ...) the separate XML Record-*verb*'s callback docs describe (a different, unrelated callback). `/recording-callback` unwraps `response` first, with a flat-body fallback in case the shape ever varies, and always stores the full raw payload regardless of what could be extracted.
+
+**Verified live, real call** (order `#3107`, call_uuid `08375038-1622-4a4f-ab4a-35acd018d1e5`, 2026-09-22): real recording, mp3, 59.26s — confirmed independently via Plivo's own `Recording/` API (proves Plivo Console visibility without needing a browser) AND via `GET /calls/08375038-...` showing the same `recording_url`/`recording_duration_ms` captured locally. One real bug caught and fixed by this exact live callback: the first version of `/recording-callback` looked for flat PascalCase fields, so this real payload fell into the "no CallUUID found" fallback path (a stray `unknown-...` row) instead of attaching to the real call — fixed once the real shape was seen, re-verified by replaying the exact captured payload against the fixed handler and confirming it now merges into the correct `call_uuid` row. Two earlier test-call attempts (`59bf63c2`, `5e8a889c`) hit a real Busy Line (Plivo's own CDR confirms `hangup_cause_name: "Busy Line"`) and never got answered at all — `/answer` never fired for those, so nothing was actually tested by them; unrelated to this code.
 
 ## Phase 2 — the Simran agent
 

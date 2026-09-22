@@ -11,6 +11,7 @@
 # (including its base64-in-query-param body-passing technique), trimmed to
 # this box's actual deployment (self-hosted behind nginx, no Pipecat Cloud).
 
+import asyncio
 import base64
 import json
 import os
@@ -23,6 +24,9 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
+
+import storage
+from recording import start_recording
 
 load_dotenv(override=True)
 
@@ -56,6 +60,7 @@ async def make_plivo_call(session: aiohttp.ClientSession, to_number: str, from_n
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    storage.init_db()
     app.state.session = aiohttp.ClientSession()
     yield
     await app.state.session.close()
@@ -126,17 +131,43 @@ async def initiate_outbound_call(request: Request) -> JSONResponse:
 
 
 @app.get("/answer")
-async def get_answer_xml(request: Request, order: str = Query(None)) -> HTMLResponse:
-    """XML Plivo fetches once the call is answered — opens the media-stream WebSocket, carrying the order data through as a query param."""
+async def get_answer_xml(request: Request, order: str = Query(None), CallUUID: str = Query(None)) -> HTMLResponse:
+    """XML Plivo fetches once the call is ANSWERED — opens the media-stream
+    WebSocket, carrying the order data through as a query param. This is
+    also the earliest point we have a real call_uuid (Plivo appends
+    CallUUID to every request for this call, starting here — the /start
+    response's request_uuid identifies the dial REQUEST, not the answered
+    call), so it's where call recording gets triggered — the call is
+    already answered by the time Plivo fetches this, which is exactly the
+    Record API's precondition (it records an in-progress call by call_uuid,
+    as opposed to the Record-XML-inside-<Dial> approach, which doesn't fit
+    our audio-streaming setup)."""
     host = request.headers.get("host")
     if not host:
         raise HTTPException(status_code=400, detail="Unable to determine server host")
+    protocol = "http" if host.startswith("localhost") or host.startswith("127.0.0.1") else "https"
     ws_url = f"wss://{host}/ws"
     if order:
         # `order` arrived here already percent-decoded once by FastAPI's
         # query-param parsing — re-encode before embedding it in the NEXT
         # URL (the WebSocket URL) so it survives Plivo's second hop intact.
         ws_url = f"{ws_url}?order={urllib.parse.quote(order)}"
+
+    if CallUUID:
+        order_data = {}
+        if order:
+            try:
+                order_data = json.loads(base64.urlsafe_b64decode(order).decode("utf-8"))
+            except Exception as e:
+                print(f"Error decoding order data for recording log: {e}")
+        storage.save_call_started(CallUUID, order_data)
+
+        callback_url = f"{protocol}://{host}/recording-callback"
+        # Fire-and-forget — don't make Plivo (and the customer's greeting)
+        # wait on this HTTP round-trip before we return the stream XML.
+        # start_recording() never raises; a recording failure never breaks
+        # the actual call.
+        asyncio.create_task(_trigger_recording_and_log(CallUUID, callback_url))
 
     xml_content = f"""<?xml version="1.0" encoding="UTF-8"?>
 <Response>
@@ -145,6 +176,15 @@ async def get_answer_xml(request: Request, order: str = Query(None)) -> HTMLResp
     </Stream>
 </Response>"""
     return HTMLResponse(content=xml_content, media_type="application/xml")
+
+
+async def _trigger_recording_and_log(call_uuid: str, callback_url: str) -> None:
+    result = await start_recording(call_uuid, callback_url)
+    if result.get("ok"):
+        print(f"[recording] started for {call_uuid}: recording_id={result.get('recording_id')} url={result.get('url')}")
+        storage.save_recording_started(call_uuid, result.get("recording_id"), result.get("url"))
+    else:
+        print(f"[recording] FAILED to start for {call_uuid}: {result.get('error')}")
 
 
 @app.websocket("/ws")
@@ -170,6 +210,83 @@ async def websocket_endpoint(websocket: WebSocket, order: str = Query(None)):
     except Exception as e:
         print(f"Error in WebSocket endpoint: {e}")
         await websocket.close()
+
+
+def _get_ci(d: dict, *names: str):
+    """Case-insensitive lookup — Plivo's docs for this exact callback's field
+    casing were incomplete/inconsistent to confirm (CallUUID vs call_uuid,
+    RecordUrl vs url, etc.) at build time, so this tolerates whichever
+    casing/naming Plivo actually sends rather than guessing wrong and
+    silently dropping the value."""
+    lower = {k.lower(): v for k, v in d.items()}
+    for n in names:
+        if n.lower() in lower:
+            return lower[n.lower()]
+    return None
+
+
+@app.post("/recording-callback")
+async def recording_callback(request: Request) -> JSONResponse:
+    """Plivo POSTs here once a recording file is ready (callback_url passed
+    to the Record API in /answer above). Confirmed live 2026-09-22 (real
+    call, real callback): the actual body shape is NOT flat fields — it's
+    `{"response": "<JSON-encoded string>"}`, one level nested, with the real
+    fields inside that string in lowercase snake_case (`call_uuid`,
+    `record_url`, `recording_id`, `recording_duration_ms`, `message`), NOT
+    the PascalCase (`CallUUID`, `RecordUrl`, ...) the XML Record-verb's own
+    callback docs use — those are a different, unrelated callback shape.
+    Unwrap `response` first if present; still handles a flat/PascalCase body
+    as a fallback in case Plivo's shape ever varies. The FULL raw payload is
+    always stored regardless of what's extracted, so nothing is lost even if
+    the shape drifts again."""
+    raw: dict = {}
+    try:
+        raw = await request.json()
+    except Exception:
+        try:
+            form = await request.form()
+            raw = dict(form)
+        except Exception as e:
+            print(f"[recording-callback] could not parse body as JSON or form: {e}")
+
+    print(f"[recording-callback] received: {raw}")
+
+    # Unwrap the real Plivo shape: {"response": "<json string>"}.
+    payload = raw
+    inner = raw.get("response") if isinstance(raw, dict) else None
+    if isinstance(inner, str):
+        try:
+            payload = json.loads(inner)
+        except Exception as e:
+            print(f"[recording-callback] could not parse nested 'response' string: {e}")
+
+    call_uuid = _get_ci(payload, "call_uuid", "CallUUID") or _get_ci(raw, "call_uuid", "CallUUID")
+    recording_id = _get_ci(payload, "recording_id", "RecordingID") or _get_ci(raw, "recording_id", "RecordingID")
+    url = _get_ci(payload, "record_url", "RecordUrl", "recording_url", "url") or _get_ci(raw, "record_url", "RecordUrl", "recording_url", "url")
+    duration_raw = _get_ci(payload, "recording_duration_ms", "RecordingDurationMs", "recording_duration", "RecordingDuration") or _get_ci(raw, "recording_duration_ms", "RecordingDurationMs")
+    duration_ms = None
+    if duration_raw is not None:
+        try:
+            duration_ms = int(duration_raw)
+        except (TypeError, ValueError):
+            duration_ms = None
+
+    storage.save_recording_result(call_uuid, recording_id, url, duration_ms, payload)
+    return JSONResponse({"ok": True})
+
+
+@app.get("/calls")
+async def list_calls_endpoint() -> JSONResponse:
+    """Small review surface for recordings until this is wired into the real dashboard — every call this service has placed, with its recording_url/duration once the callback has arrived."""
+    return JSONResponse({"ok": True, "calls": storage.list_calls()})
+
+
+@app.get("/calls/{call_uuid}")
+async def get_call_endpoint(call_uuid: str) -> JSONResponse:
+    call = storage.get_call(call_uuid)
+    if not call:
+        raise HTTPException(status_code=404, detail="No call logged with that call_uuid")
+    return JSONResponse({"ok": True, "call": call})
 
 
 if __name__ == "__main__":
