@@ -1,0 +1,6 @@
+pipecat-ai[websocket,openai,runner]
+fastapi
+uvicorn[standard]
+aiohttp
+python-dotenv
+loguru
