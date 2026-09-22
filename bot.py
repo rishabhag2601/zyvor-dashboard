@@ -81,7 +81,7 @@ TOOLS — use them, never guess:
 - Call `order_lookup` whenever asked about price, the item, delivery status, or delivery date for THIS order. It's already scoped to this exact order — you never need to ask for an order number or phone number.
 - Call `product_search` if the customer asks about a DIFFERENT product (not this order's item) — e.g. "do you have rings?" or "what about a chain".
 - NEVER invent a price, status, delivery date, or any other fact. If a tool doesn't have the answer, say so plainly (e.g. "yeh jaankari abhi mere paas nahi hai") and offer support@zyvor.fashion instead of guessing.
-- Call `end_call` exactly once, right after you've said your one final goodbye line, whenever the conversation is genuinely over — confirmed, cancelled, they said bye, or there's nothing left to discuss. Say ONE brief goodbye (e.g. "Dhanyavaad, aapka din shubh ho") and then call `end_call` immediately — do not say goodbye more than once, do not keep talking after deciding the call is over, and do not wait for the customer to respond again before calling it.
+- Call `end_call` exactly once, whenever the conversation is genuinely over — confirmed, cancelled, they said bye, or there's nothing left to discuss. In that SAME turn, first say your one brief goodbye line out loud (e.g. "Theek hai, dhanyavaad, aapka din shubh ho"), THEN call `end_call` — the goodbye must actually be spoken, never call `end_call` silently with no goodbye. Say goodbye only once, do not keep talking after that, and do not wait for the customer to respond again before calling it — the call will hang up automatically once your goodbye finishes playing, you don't need to do anything else.
 
 POLICY FACTS (answer directly and briefly when asked, nothing more, never invent beyond these):
 - Website: zyvor.fashion.
@@ -166,32 +166,78 @@ async def hangup_plivo_call(call_uuid: str) -> None:
         logger.info(f"[end_call] backup Plivo hangup request failed for {call_uuid}: {e}")
 
 
-def make_end_call_tool(worker_holder: dict, call_uuid: str | None):
+# Fixed 2026-09-22: end_call used to push EndFrame synchronously the instant
+# the tool was invoked. Real live call showed this cutting the goodbye off —
+# OpenAI Realtime can emit a function-call-complete event for the SAME turn
+# that's still streaming/playing its accompanying speech audio (function-call
+# completion and audio delta streaming aren't strictly ordered relative to
+# each other within one response), so hanging up right at the tool call can
+# race ahead of that turn's own TTS. Fix: end_call only ARMS a pending-hangup
+# flag; the actual EndFrame/hangup fires from on_assistant_turn_stopped
+# (below), which — confirmed from real call logs — fires immediately after
+# "Bot stopped speaking", i.e. once that turn's audio has genuinely finished
+# playing. A short extra buffer is added on top per explicit request. A hard
+# fallback timeout still exists in case a future turn calls end_call with no
+# accompanying speech at all (on_assistant_turn_stopped might not fire the
+# way we expect for a content-free turn) — without it, THAT case would
+# reintroduce the original ~40s-lingering bug via a different path.
+END_CALL_GOODBYE_BUFFER_SECS = 1.5
+END_CALL_FALLBACK_TIMEOUT_SECS = 6.0
+
+
+class EndCallState:
+    def __init__(self):
+        self.ending = False
+        self.ended = False
+
+
+def make_end_call_tool(state: EndCallState):
     async def end_call(params: FunctionCallParams):
-        """Call this exactly once, immediately after saying your one final goodbye line, when the conversation is genuinely over (confirmed, cancelled, they said bye, or nothing left to discuss). Never call this more than once, and never say anything else after calling it."""
-        logger.info("[tool] end_call() — ending the call now")
+        """Call this exactly once, right after saying your one final goodbye line, when the conversation is genuinely over (confirmed, cancelled, they said bye, or nothing left to discuss). Never call this more than once, and never say anything else after calling it — the call will hang up automatically once your goodbye finishes playing."""
+        logger.info("[tool] end_call() requested — will hang up once the goodbye finishes speaking")
         await params.result_callback({"ok": True})
-        worker = worker_holder.get("worker")
-        if worker:
-            # Graceful: EndFrame lets any still-queued goodbye audio flush
-            # through transport.output() before PlivoFrameSerializer's own
-            # auto_hang_up fires the real Plivo hangup — this is the
-            # supported Pipecat way to end a call, not a raw REST call from
-            # here that could cut speech off mid-word.
-            await worker.queue_frames([EndFrame()])
-        # Backup path — see hangup_plivo_call's own comment. Delayed a few
-        # seconds so it never races ahead of the graceful EndFrame path and
-        # cuts the goodbye off itself; only matters if that path somehow
-        # didn't already end the call by then.
-        if call_uuid:
-            asyncio.create_task(_delayed_backup_hangup(call_uuid))
+        state.ending = True
 
     return end_call
+
+
+async def _finish_call(worker, call_uuid: str | None, state: EndCallState) -> None:
+    if state.ended:
+        return
+    state.ended = True
+    logger.info("[end_call] hanging up now")
+    if worker:
+        # Graceful: EndFrame lets any still-queued audio flush through
+        # transport.output() before PlivoFrameSerializer's own auto_hang_up
+        # fires the real Plivo hangup — the supported Pipecat way to end a
+        # call, not a raw REST call that could cut speech off mid-word.
+        await worker.queue_frames([EndFrame()])
+    if call_uuid:
+        # Backup path — see hangup_plivo_call's own comment. Delayed so it
+        # never races ahead of the graceful EndFrame path above; only
+        # matters if that path somehow didn't already end the call by then.
+        asyncio.create_task(_delayed_backup_hangup(call_uuid))
 
 
 async def _delayed_backup_hangup(call_uuid: str, delay_secs: float = 6.0) -> None:
     await asyncio.sleep(delay_secs)
     await hangup_plivo_call(call_uuid)
+
+
+async def _end_call_fallback_watchdog(worker_holder: dict, call_uuid: str | None, state: EndCallState) -> None:
+    """Safety net: if end_call is requested but on_assistant_turn_stopped
+    never fires afterward (e.g. a future prompt/model change produces a
+    content-free final turn), this guarantees the call still ends instead of
+    silently reintroducing the original lingering bug."""
+    while not state.ended:
+        await asyncio.sleep(0.5)
+        if state.ending and not state.ended:
+            # Give the natural turn-stopped path a real chance first.
+            await asyncio.sleep(END_CALL_FALLBACK_TIMEOUT_SECS)
+            if state.ending and not state.ended:
+                logger.info("[end_call] fallback watchdog firing — on_assistant_turn_stopped never followed the request")
+                await _finish_call(worker_holder.get("worker"), call_uuid, state)
+            return
 
 
 async def run_bot(transport: BaseTransport, handle_sigint: bool, order: dict, call_uuid: str | None):
@@ -212,8 +258,9 @@ async def run_bot(transport: BaseTransport, handle_sigint: bool, order: dict, ca
     )
 
     order_lookup = make_order_lookup_tool(order.get("order_id") or "", order.get("customer_phone"))
-    worker_holder: dict = {}  # filled in once `worker` exists below — end_call is registered before that, but only ever INVOKED live, well after
-    end_call = make_end_call_tool(worker_holder, call_uuid)
+    worker_holder: dict = {}  # filled in once `worker` exists below — end_call/the watchdog are registered before that, but only ever run live, well after
+    end_call_state = EndCallState()
+    end_call = make_end_call_tool(end_call_state)
     context = LLMContext(tools=[order_lookup, product_search, end_call])
     # ExternalUserTurnStrategies (turn-taking driven by OpenAI Realtime's own
     # server-side VAD, not local audio analysis) is what "realtime_service_mode"
@@ -271,6 +318,15 @@ async def run_bot(transport: BaseTransport, handle_sigint: bool, order: dict, ca
     @assistant_aggregator.event_handler("on_assistant_turn_stopped")
     async def on_assistant_turn_stopped(aggregator, message):
         logger.info(f"assistant: {message.content}")
+        if end_call_state.ending and not end_call_state.ended:
+            # This turn just finished speaking (confirmed live: this event
+            # fires right after "Bot stopped speaking", i.e. once the turn's
+            # audio has genuinely finished) — if it's the goodbye turn that
+            # called end_call, hang up now, with a short extra buffer.
+            await asyncio.sleep(END_CALL_GOODBYE_BUFFER_SECS)
+            await _finish_call(worker_holder.get("worker"), call_uuid, end_call_state)
+
+    asyncio.create_task(_end_call_fallback_watchdog(worker_holder, call_uuid, end_call_state))
 
     await runner.run()
 
