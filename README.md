@@ -1,6 +1,6 @@
 # Zyvor Voice Agent — Plivo + OpenAI Realtime (Pipecat)
 
-A separate Python service from the Next.js dashboard (`~/zyvor-dashboard`). Phase 1 goal: prove Plivo can dial a number and hand the live audio to OpenAI's Realtime API (model `gpt-realtime-2`, voice `marin`) for a natural Hindi conversation — no tools, no order data, no dashboard wiring yet. That comes in later phases, same staged approach the existing Sarvam-based voice agent (`zyvor-dashboard/lib/voiceAgent/`) used — this is a completely separate, independent system, not a replacement (yet).
+A separate Python service from the Next.js dashboard (`~/zyvor-dashboard`). Phase 1 (2026-09-22) proved Plivo↔OpenAI Realtime works end-to-end. **Phase 2 (2026-09-22)**: ported the real Simran COD-confirmation persona/policy and wired the dashboard's existing `order-lookup`/`product-search` tool endpoints as OpenAI Realtime function calls, plus per-call order variables (`customer_name`, `order_id`, `item_name`, `item_category`, `cod_amount`) passed through from `/start`. Still **not** wired: the dashboard's `OrderCall`/outcome-webhook side (Phase 3) — the agent speaks a confirm/cancel acknowledgement but doesn't write anything back to `zyvor-dashboard` yet. This is a completely separate, independent system from the existing Sarvam-based voice agent (`zyvor-dashboard/lib/voiceAgent/`) — not a replacement (yet).
 
 Built from pipecat-ai's own maintained examples:
 - Transport/server wiring: [`pipecat-examples/plivo-chatbot/outbound`](https://github.com/pipecat-ai/pipecat-examples/tree/main/plivo-chatbot/outbound)
@@ -8,10 +8,48 @@ Built from pipecat-ai's own maintained examples:
 
 ## What's here
 
-- `bot.py` — the Pipecat pipeline: Plivo transport in/out, `OpenAIRealtimeLLMService` in the middle (handles STT+LLM+TTS+VAD in one). Phase-1 system prompt only.
-- `server.py` — FastAPI server: `POST /start` (trigger a real outbound call), `GET /answer` (XML Plivo fetches on pickup), `GET /health`, and the `/ws` WebSocket that bridges Plivo's media stream into `bot.py`.
+- `bot.py` — the Pipecat pipeline: Plivo transport in/out, `OpenAIRealtimeLLMService` in the middle (handles STT+LLM+TTS+VAD in one). Real Simran system prompt, filled in per-call from order data; two tools wired (`order_lookup`, `product_search`).
+- `tools.py` — thin `aiohttp` client for the dashboard's `/api/voice-agent/{order-lookup,product-search}` endpoints (same auth header as the Sarvam agent, `X-Sarvam-Secret`, reused secret value — see Env vars below).
+- `server.py` — FastAPI server: `POST /start` (trigger a real outbound call, now accepting this call's order data), `GET /answer` (XML Plivo fetches on pickup, re-embeds the order data into the WebSocket URL), `GET /health`, and the `/ws` WebSocket that decodes the order data and bridges Plivo's media stream into `bot.py`.
 - `venv/` — Python 3.12 virtualenv (gitignored). Installed: `pipecat-ai[websocket,openai,runner]`, `fastapi`, `uvicorn[standard]`, `aiohttp`, `python-dotenv`, `loguru`. Deliberately **no** `silero` extra — that pulls in `torch` (large, and this box is memory-constrained, see `zyvor-dashboard/CLAUDE.md`'s own notes on that) and isn't needed: OpenAI Realtime does its own server-side VAD/turn-detection, so no local VAD analyzer is required.
 - `.env` — real secrets (gitignored). `.env.example` — the template, committed.
+
+## Phase 2 — the Simran agent
+
+**Prompt** (`bot.py`'s `SYSTEM_PROMPT_TEMPLATE`), ported from the working Sarvam agent's persona/policy (`zyvor-dashboard/CLAUDE.md`'s Voice Agent section + `docs/zyvor-agent-policy.md`), filled in per-call with real order data via `.format()` — never left generic, since a blank/wrong greeting is exactly the "empty variables" failure mode that broke the original Sarvam CSV-campaign flow:
+- Greets by `customer_name`, mentions the `{item_category}` order, asks to confirm.
+- States `cod_amount` at the confirmation moment (once the customer engages), not upfront in the opening line — matches the real transcripts' actual flow.
+- Two tools: `order_lookup` (price/item/status/delivery questions — scoped to THIS call's order, the model never needs to supply an order number or phone, so it can't get either wrong) and `product_search` (a different product than the one on this order).
+- Policy facts baked in verbatim from `docs/zyvor-agent-policy.md`: Delhi-shipped, Bluedart, 2-3 working days, 1 year warranty, water resistant, returns/replacement → the website, support → `support@zyvor.fashion` only, **never** a phone number.
+- Full-name-on-request → states `customer_name`.
+- Confirm/cancel/unclear handling is **spoken only** — no dashboard write yet (Phase 3): confirms end warmly; cancels get "maine aapka cancellation request note kar liya hai, hamari team ise process kar degi" (never "maine cancel kar diya" — same fix the Sarvam agent needed); unclear gets asked once, not looped; a stalled/silent call ends politely instead of repeating "are you still there?" — these are the same failure modes documented in the Sarvam agent's own prompt-fix history, ported preemptively rather than waiting to hit them again live.
+- Never invents data — told explicitly to use tool/variable values only and admit "not available" + point to support otherwise.
+
+**Tools** — plain Python `DirectFunction`s (Pipecat auto-derives the OpenAI function schema from the type hints + docstring, no manual JSON schema needed):
+- `order_lookup` — **zero parameters exposed to the model.** `order_id`/`phone` are baked in via a closure (`make_order_lookup_tool()`, called once per call with this call's own data) — since a call is always about exactly one order, letting the model "supply" an order number would only add a way for it to get it wrong.
+- `product_search(query: str)` — the one real parameter, matching the dashboard endpoint's own single input field.
+- Both just POST to `tools.py`'s `call_zyvor_tool()` and hand the raw JSON response back to the model via `params.result_callback(result)` — same not-found/ok:false shapes `docs/voice-agent-api.md` documents, so the model reacts to `"reason": "not_found"` etc. the same way the Sarvam agent does.
+
+**Verified directly** (read-only, no call needed): `LLMContext(tools=[order_lookup, product_search])` builds a clean `ToolsSchema` (`order_lookup`: 0 params; `product_search`: 1 required `query` string) — confirmed by inspecting the built schema. `tools.py`'s `call_zyvor_tool()` hit the REAL live dashboard endpoints directly (order `#3107`, live `product-search` for "bracelet") and got real data back with the reused auth secret — both endpoints confirmed reachable and correctly authenticated before ever wiring them into a live call.
+
+## Per-call order variables
+
+`POST /start` now accepts the order's data, not just a phone number:
+
+```json
+{
+  "phone_number": "+917080377454",
+  "customer_name": "Rishabh",
+  "order_id": "#3107",
+  "item_name": "Classic Link Stainless Steel Bracelet for Men",
+  "item_category": "bracelet",
+  "cod_amount": "699 rupees"
+}
+```
+
+Only `phone_number` is required — the rest fill in the greeting/context; a bare `{"phone_number": ...}` still works for smoke-testing with a generic greeting. `customer_phone` (used for `order_lookup`'s own phone-verification) is taken from `phone_number` itself — the number being dialed IS the order's phone in every real case, so there's no separate field for it.
+
+**How it's carried through** (same base64-in-query-param technique the original pipecat-examples outbound reference uses, hardened with urlsafe-base64 + percent-encoding since the value now survives two URL hops — into `/answer`'s XML, then into the WebSocket URL Plivo opens from that XML): `/start` → `answer_url?order=<encoded>` → Plivo fetches `/answer` → XML's `wss://.../ws?order=<encoded>` → Plivo opens the WebSocket → `/ws` decodes it into `runner_args.body` → `bot.py` reads `runner_args.body` and both formats the system prompt and builds the `order_lookup` closure from it.
 
 ## Env vars
 
@@ -20,11 +58,9 @@ Already set in `.env` on this box:
 - `OPENAI_REALTIME_MODEL=gpt-realtime-2`
 - `OPENAI_REALTIME_VOICE=marin`
 - `PORT=7860`
-
-**You need to fill in** (currently blank in `.env`):
-- `PLIVO_AUTH_ID`
-- `PLIVO_AUTH_TOKEN`
-- `PLIVO_PHONE_NUMBER` — your Indian outbound number, e.g. `+91XXXXXXXXXX`
+- `PLIVO_AUTH_ID` / `PLIVO_AUTH_TOKEN` / `PLIVO_PHONE_NUMBER` — filled in 2026-09-22 (see Gotchas below for the incident where these first went into the wrong file).
+- `ZYVOR_API_BASE=https://tech.zyvor.fashion` — the dashboard's own domain, where the tool endpoints live.
+- `ZYVOR_TOOL_SECRET` — **same VALUE** as `zyvor-dashboard/.env.local`'s `SARVAM_TOOL_SECRET`, renamed here since this service isn't Sarvam (the dashboard's `checkSarvamSecret()` only checks the header value, not who's calling). If that secret is ever rotated on the dashboard side, update it here too or `order_lookup`/`product_search` will start failing with `401`.
 
 Edit `/root/voice-agent/.env`, then restart: `pm2 restart voice-agent --update-env`.
 
@@ -72,7 +108,7 @@ Once that's done, `https://voice.zyvor.fashion/health` should return `{"ok":true
 
 ## Triggering a test call
 
-Once `.env` has real Plivo credentials and the public URL is live:
+**Bare smoke test** (no order data — generic greeting, no real order to reference for tool calls):
 
 ```bash
 curl -X POST https://voice.zyvor.fashion/start \
@@ -80,25 +116,51 @@ curl -X POST https://voice.zyvor.fashion/start \
   -d '{"phone_number": "+917080377454"}'
 ```
 
-This calls Plivo's REST API to dial that number *from* `PLIVO_PHONE_NUMBER`. When you answer, Plivo fetches `/answer`, gets the stream XML, opens the `/ws` WebSocket, and `bot.py` starts talking — Simran (OpenAI Realtime, `gpt-realtime-2`, `marin` voice) should greet you in Hindi and have a short natural conversation.
+**Real order test** (Phase 2 — pass a real order's data so Simran greets correctly, states the right COD amount, and `order_lookup` returns real data for that order):
+
+```bash
+curl -X POST https://voice.zyvor.fashion/start \
+  -H "Content-Type: application/json" \
+  -d '{
+    "phone_number": "+917080377454",
+    "customer_name": "Rishabh",
+    "order_id": "#3107",
+    "item_name": "Classic Link Stainless Steel Bracelet for Men",
+    "item_category": "bracelet",
+    "cod_amount": "699 rupees"
+  }'
+```
+
+(`#3107` is the project's standing real test order — swap in any real order's actual data. `order_id` should match what you'd pass to the dashboard's own `order-lookup` endpoint.)
+
+This calls Plivo's REST API to dial that number *from* `PLIVO_PHONE_NUMBER`. When you answer, Plivo fetches `/answer`, gets the stream XML (now carrying the order data along), opens the `/ws` WebSocket, and `bot.py` starts talking — Simran should greet you by name, mention the item category, and (once you engage) state the real COD amount. Ask about price/status/delivery to trigger `order_lookup`; ask about a different product (e.g. "kya aapke paas rings hain?") to trigger `product_search`.
 
 **No outbound call needs the domain to resolve for you locally** — Plivo's own servers are what fetch `/answer` and connect to `/ws`, so this only needs to work from the public internet, which the nginx+SSL setup above provides.
 
-## Verifying Phase 1 succeeded
+**To verify**: `pm2 logs voice-agent` (or read `/root/.pm2/logs/voice-agent-error.log`) shows every `on_assistant_turn_stopped` line with what Simran actually said, plus (once a tool fires) the raw request/response your `order_lookup`/`product_search` calls made — check these against what you actually said/heard on the call.
 
-1. Your phone (`+917080377454`) rings.
-2. You answer.
-3. Marin greets you in Hindi and holds a short natural conversation.
+## Verifying Phase 1 succeeded (done)
 
-That proves Plivo↔OpenAI Realtime works end-to-end. **Nothing else is wired yet** — no order lookup, no tools, no dashboard integration, no cancel/confirm logic. That's explicitly deferred to a later phase, same as this task's own scope.
+1. Phone rings, you answer, Marin greets you in Hindi and holds a short natural conversation, unprompted (agent speaks first — see the greet-first fix, 2026-09-22).
+
+## Verifying Phase 2 succeeds
+
+1. Simran greets you by `customer_name`, mentions the `item_category`, asks to confirm.
+2. Once you engage, she states the real `cod_amount`.
+3. Ask a price/status/delivery question → `order_lookup` fires, answers with real data for that order (check `pm2 logs voice-agent` for the `[tool] order_lookup(...) -> {...}` line).
+4. Ask about a different product → `product_search` fires with real catalog results.
+5. Say a clear confirm or cancel → she responds per the OUTCOME HANDLING rules in the prompt (never claims to have "cancelled" anything herself).
+
+**Still not wired** (Phase 3): nothing from this call gets written back to `zyvor-dashboard` — no `OrderCall`, no `VoiceAgentLog`, no outcome webhook. The confirm/cancel handling above is purely conversational for now.
 
 ## What's NOT done yet (by design — later phases)
 
-- No tools (order lookup, confirm/cancel, etc.)
-- No dashboard UI/API integration
-- No call logging/transcript storage (the existing Sarvam agent has `VoiceAgentLog` for this — a Plivo/OpenAI equivalent would come with the tools phase)
-- No inbound-call handling (Phase 1 is outbound-only, matching the pipecat-examples outbound pattern)
-- PM2 reboot-survival is done (`pm2 save`), but SSL auto-renewal for the new subdomain depends on certbot's existing renewal timer picking it up automatically once issued — not separately verified in this phase
+- No dashboard UI/API integration — nothing here calls back into `zyvor-dashboard` to write `OrderCall`, tag the order, or trigger a real cancel. Confirm/cancel is spoken acknowledgement only.
+- No call logging/transcript storage on this side (the existing Sarvam agent has `VoiceAgentLog` for this — a Plivo/OpenAI equivalent would come with the dashboard-wiring phase). For now, `pm2 logs voice-agent` / `on_assistant_turn_stopped` + the `[tool] ...` lines are the only record of a call.
+- No cancel-order tool wired (the dashboard has `/api/voice-agent/cancel-order`, a guarded flag-only write — not connected here yet, since nothing writes to the dashboard at all in this phase).
+- No `send-product-link` tool wired.
+- No inbound-call handling (outbound-only, matching the pipecat-examples outbound pattern).
+- PM2 reboot-survival is done (`pm2 save`), but SSL auto-renewal for the new subdomain depends on certbot's existing renewal timer picking it up automatically once issued — not separately verified.
 
 ## Gotchas
 
