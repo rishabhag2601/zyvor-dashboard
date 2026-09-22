@@ -300,10 +300,38 @@ function truncateComment(text: string, max = 15): string {
   return text.length > max ? `${text.slice(0, max)}…` : text;
 }
 
-function CommentCell({ comment, saving, onSave }: { comment: string | null; saving: boolean; onSave: (text: string) => void }) {
+// Matches ONLY the AI Calling module's customer-cancellation flag line
+// (lib/voiceAgent/aiCalling.ts's applyAiCallOutcome, cancelled branch) — the
+// "🤖 AI Call:" prefix is unique to that one module (confirmed via a
+// repo-wide grep), and its OTHER two flag messages (confirmed-but-risky,
+// wrong_person) are deliberately NOT matched here since the popup is
+// cancellation-only, per spec. The captured timestamp is the exact
+// new Date().toISOString() written by the same request that created the
+// matching VoiceAgentLog row, used server-side (comment-call-detail/route.ts)
+// to disambiguate if more than one call log matches the same order+call#.
+const AI_CANCELLATION_RE = /^🤖 AI Call: customer requested cancellation \(call (\d+)\) — (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)\./;
+
+interface AiCancellationRef { callNumber: number; timestamp: string }
+
+// A comment is one or more flag lines prepended over time, separated by a
+// blank line (see aiCalling.ts's flagOrderComment) — each block is checked
+// independently so an older cancellation flag buried under newer notes is
+// still clickable, not just the most recent one.
+function parseCommentBlocks(comment: string): { text: string; cancellation: AiCancellationRef | null }[] {
+  return comment.split("\n\n").map((block) => {
+    const m = block.match(AI_CANCELLATION_RE);
+    return { text: block, cancellation: m ? { callNumber: Number(m[1]), timestamp: m[2] } : null };
+  });
+}
+
+function CommentCell({ comment, orderId, saving, onSave }: { comment: string | null; orderId: string | null; saving: boolean; onSave: (text: string) => void }) {
   const [hover, setHover] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(comment ?? "");
+  const [modalRef, setModalRef] = useState<AiCancellationRef | null>(null);
+
+  const blocks = comment ? parseCommentBlocks(comment) : [];
+  const primaryCancellation = blocks.find((b) => b.cancellation)?.cancellation ?? null;
 
   const openEditor = () => { setDraft(comment ?? ""); setEditing(true); setHover(false); };
   const save = () => {
@@ -313,24 +341,46 @@ function CommentCell({ comment, saving, onSave }: { comment: string | null; savi
 
   return (
     <div style={{ position: "relative", minWidth: "90px" }} onMouseEnter={() => !editing && setHover(true)} onMouseLeave={() => setHover(false)}>
-      <button
-        onClick={openEditor}
-        style={{
-          background: comment ? "rgba(79, 70, 229,0.12)" : "transparent",
-          border: `1px solid ${comment ? "#4f46e533" : C.border}`,
-          borderRadius: "6px", padding: "4px 8px", fontSize: "11px", cursor: "pointer",
-          color: comment ? "#4f46e5" : C.faint, maxWidth: "110px", textAlign: "left",
-          whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
-        }}
-      >
-        {saving ? "Saving…" : comment ? `📝 ${truncateComment(comment)}` : "+ add note"}
-      </button>
+      <div style={{ display: "flex", alignItems: "center", gap: "3px" }}>
+        <button
+          onClick={() => (primaryCancellation ? setModalRef(primaryCancellation) : openEditor())}
+          title={primaryCancellation ? "View AI cancellation call — transcript & recording" : undefined}
+          style={{
+            background: primaryCancellation ? "rgba(220,38,38,0.10)" : comment ? "rgba(79, 70, 229,0.12)" : "transparent",
+            border: `1px solid ${primaryCancellation ? "#dc262644" : comment ? "#4f46e533" : C.border}`,
+            borderRadius: "6px", padding: "4px 8px", fontSize: "11px", cursor: "pointer",
+            color: primaryCancellation ? "#dc2626" : comment ? "#4f46e5" : C.faint, maxWidth: "110px", textAlign: "left",
+            whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
+          }}
+        >
+          {saving ? "Saving…" : comment ? `${primaryCancellation ? "🤖" : "📝"} ${truncateComment(comment)}` : "+ add note"}
+        </button>
+        {primaryCancellation && (
+          <button onClick={openEditor} title="Edit note" style={{ background: "none", border: "none", cursor: "pointer", color: C.faint, fontSize: "11px", padding: "2px" }}>
+            ✎
+          </button>
+        )}
+      </div>
 
       {hover && !editing && (
-        <div style={{ position: "absolute", left: 0, top: "100%", marginTop: "4px", zIndex: 30, background: "#ffffff", border: `1px solid ${C.border}`, borderRadius: "8px", padding: "10px 12px", minWidth: "180px", maxWidth: "260px", boxShadow: "0 8px 24px rgba(16, 24, 40, 0.12)", pointerEvents: "none" }}>
-          <div style={{ fontSize: "11px", color: comment ? C.ink : C.faint, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
-            {comment || "No comment yet."}
-          </div>
+        <div style={{ position: "absolute", left: 0, top: "100%", marginTop: "4px", zIndex: 30, background: "#ffffff", border: `1px solid ${C.border}`, borderRadius: "8px", padding: "10px 12px", minWidth: "180px", maxWidth: "260px", boxShadow: "0 8px 24px rgba(16, 24, 40, 0.12)" }}>
+          {blocks.length === 0 ? (
+            <div style={{ fontSize: "11px", color: C.faint }}>No comment yet.</div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+              {blocks.map((b, i) => b.cancellation ? (
+                <div
+                  key={i}
+                  onClick={() => setModalRef(b.cancellation)}
+                  style={{ fontSize: "11px", color: "#dc2626", whiteSpace: "pre-wrap", wordBreak: "break-word", cursor: "pointer", textDecoration: "underline", textDecorationStyle: "dotted" }}
+                >
+                  🤖 {b.text.replace(/^🤖\s*/, "")}
+                </div>
+              ) : (
+                <div key={i} style={{ fontSize: "11px", color: C.ink, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{b.text}</div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -352,6 +402,93 @@ function CommentCell({ comment, saving, onSave }: { comment: string | null; savi
           <div style={{ fontSize: "10px", color: C.faint, marginTop: "4px" }}>Enter to save, Esc to cancel</div>
         </div>
       )}
+
+      {modalRef && orderId && (
+        <AiCancellationCallModal orderId={orderId} callNumber={modalRef.callNumber} timestamp={modalRef.timestamp} onClose={() => setModalRef(null)} />
+      )}
+    </div>
+  );
+}
+
+interface CancellationCallDetail {
+  ok: boolean;
+  transcript: string | null;
+  summary: string | null;
+  interactionId: string | null;
+  audioUrl: string | null;
+  audioError: string | null;
+  error?: string;
+}
+
+// Popup for an AI-cancellation comment click — full transcript (always
+// available, we already log it) plus a recording player when Sarvam's
+// Analytics API has an audio_url for this interaction_id (not always — see
+// lib/voiceAgent/recording.ts's own comment on why the webhook's own
+// recording_url field can't be used instead).
+function AiCancellationCallModal({ orderId, callNumber, timestamp, onClose }: { orderId: string; callNumber: number; timestamp: string; onClose: () => void }) {
+  const [data, setData] = useState<CancellationCallDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    setLoading(true);
+    const p = new URLSearchParams({ orderId, callNumber: String(callNumber), timestamp });
+    fetch(`/api/shipmozo/comment-call-detail?${p.toString()}`)
+      .then((r) => r.json())
+      .then((d) => setData(d))
+      .catch(() => setData({ ok: false, transcript: null, summary: null, interactionId: null, audioUrl: null, audioError: null, error: "Request failed" }))
+      .finally(() => setLoading(false));
+  }, [orderId, callNumber, timestamp]);
+
+  return (
+    <div style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,0.45)", zIndex: 200, display: "flex", alignItems: "center", justifyContent: "center" }} onClick={onClose}>
+      <div
+        style={{ width: "min(560px, 92vw)", maxHeight: "80vh", overflowY: "auto", background: "#fff", borderRadius: "12px", boxShadow: "0 16px 48px rgba(16,24,40,0.25)", padding: "20px" }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
+          <div>
+            <h2 style={{ fontSize: "15px", fontWeight: 700, color: C.ink, margin: 0 }}>🤖 AI Cancellation Call</h2>
+            <div style={{ fontSize: "11px", color: C.faint, marginTop: "2px" }}>{orderId} · call {callNumber}</div>
+          </div>
+          <button onClick={onClose} style={{ border: "none", background: "none", fontSize: "18px", color: C.faint, cursor: "pointer" }}>×</button>
+        </div>
+
+        {loading ? (
+          <div style={{ padding: "24px", textAlign: "center", color: C.faint, fontSize: "12px" }}>Loading…</div>
+        ) : !data?.ok ? (
+          <div style={{ padding: "12px", fontSize: "12px", color: "#dc2626" }}>{data?.error ?? "Could not load this call."}</div>
+        ) : (
+          <>
+            {data.summary && (
+              <div style={{ fontSize: "12px", color: C.ink, background: C.field, borderRadius: "8px", padding: "8px 10px", marginBottom: "12px" }}>
+                <strong>Summary:</strong> {data.summary}
+              </div>
+            )}
+
+            <div style={{ marginBottom: "14px" }}>
+              <div style={{ fontSize: "11px", fontWeight: 700, color: C.dim, textTransform: "uppercase", letterSpacing: "0.03em", marginBottom: "6px" }}>Recording</div>
+              {data.audioUrl ? (
+                <audio controls src={data.audioUrl} style={{ width: "100%" }} />
+              ) : (
+                <div style={{ fontSize: "11px", color: C.faint, background: C.field, borderRadius: "8px", padding: "8px 10px" }}>
+                  {data.audioError ?? "No recording available for this call."}
+                </div>
+              )}
+            </div>
+
+            <div>
+              <div style={{ fontSize: "11px", fontWeight: 700, color: C.dim, textTransform: "uppercase", letterSpacing: "0.03em", marginBottom: "6px" }}>Transcript</div>
+              {data.transcript ? (
+                <pre style={{ fontSize: "11px", color: C.ink, whiteSpace: "pre-wrap", wordBreak: "break-word", background: C.field, borderRadius: "8px", padding: "10px", margin: 0, fontFamily: "inherit" }}>
+                  {data.transcript}
+                </pre>
+              ) : (
+                <div style={{ fontSize: "11px", color: C.faint }}>No transcript logged for this call.</div>
+              )}
+            </div>
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -1229,7 +1366,7 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
                     </td>
                     <td style={{ padding: "11px 12px" }}><AiCallCell aiCall={s.aiCall} /></td>
                     <td style={{ padding: "11px 12px" }}>
-                      <CommentCell comment={s.comment} saving={commentSaving === s.id} onSave={(text) => setComment(s, text)} />
+                      <CommentCell comment={s.comment} orderId={s.shopifyOrderName} saving={commentSaving === s.id} onSave={(text) => setComment(s, text)} />
                     </td>
                     <td style={{ padding: "11px 12px" }}>
                       {s.paymentType && (
