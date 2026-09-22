@@ -32,6 +32,94 @@ Built from pipecat-ai's own maintained examples:
 
 **Verified directly** (read-only, no call needed): `LLMContext(tools=[order_lookup, product_search])` builds a clean `ToolsSchema` (`order_lookup`: 0 params; `product_search`: 1 required `query` string) — confirmed by inspecting the built schema. `tools.py`'s `call_zyvor_tool()` hit the REAL live dashboard endpoints directly (order `#3107`, live `product-search` for "bracelet") and got real data back with the reused auth secret — both endpoints confirmed reachable and correctly authenticated before ever wiring them into a live call.
 
+## Phase 2.1 — refinements from the first real test call (2026-09-22)
+
+Three issues reported after the first Phase 2 test call.
+
+### 1. Greeting delay (~5s) — one real fix applied, honest ceiling below
+
+Traced the exact timeline from a real call's log (`pm2 logs voice-agent`, WebSocket-open to first-audio-out):
+
+| Step | Time | Fixable here? |
+|---|---|---|
+| WS open → `on_client_connected` | ~1.9s | Partly — see below |
+| `on_client_connected` → `LLMRunFrame` queued | ~0ms (already immediate, no added delay) | Already optimal |
+| OpenAI Realtime session setup → "Creating response" | ~0.3s | Network round-trip to `api.openai.com`, not ours to shrink |
+| First-response TTFB (OpenAI actually generating + synthesizing audio) | ~1.4s | **Not ours** — every turn all call long measured 0.6–2.7s TTFB, not just the first; this is `gpt-realtime-2`'s own inherent per-turn latency |
+
+**Real fix applied**: of that ~1.9s pre-connect window, ~100ms was pure waste — `LLMContextAggregatorPair(context)` with no explicit turn strategy builds pipecat's *default* turn-stop strategy, which eagerly loads a local ONNX model (`LocalSmartTurnAnalyzerV3`, confirmed in the log: "Loading Local Smart Turn v3.x model...") — and then, because `OpenAIRealtimeLLMService`'s "realtime_service_mode" is auto-detected a few lines later, that entire strategy gets thrown away and replaced with `ExternalUserTurnStrategies` (turn-taking driven by OpenAI's own server-side VAD, which is what we actually want and already get). So the ONNX model was loaded and never used, every single call. Fixed by passing `LLMUserAggregatorParams(user_turn_strategies=ExternalUserTurnStrategies())` explicitly — confirmed via pipecat's own source (`turns/user_turn_strategies.py`) that this produces the byte-identical end state realtime-mode auto-mutation would have anyway, just without the wasted load. **Verified directly**: re-ran the aggregator construction standalone before/after — the "Loading Local Smart Turn v3.x model" log line is now completely absent.
+
+**The greeting trigger itself was already optimal** — `on_client_connected` (the earliest hook Pipecat exposes) queues `LLMRunFrame()` with zero added delay; there's no artificial wait to remove there.
+
+**Honest ceiling, not fixed**: the dominant ~1.7s of the delay is (a) `OpenAIRealtimeLLMService`'s own WebSocket connect + session negotiation to `api.openai.com` (a real network round-trip, tied to Pipecat's per-call pipeline lifecycle — pre-warming it before Plivo's media stream even opens would need a deeper architecture change, not attempted here) and (b) `gpt-realtime-2`'s own per-turn generation+TTS latency, which measured 0.6–2.7s on **every** turn in the test call, not just the first — meaning this is the model's inherent floor, not a cold-start artifact this bot can warm away. On top of both, there's real Plivo-side ring-to-media-stream-open latency before our own logs even start, invisible to us. **A true ~1 second floor is very unlikely reachable purely from this bot's own code** given `gpt-realtime-2`'s measured per-turn latency alone regularly exceeds that. Net effect of the one fix made: ~100ms shaved, real but modest — flagging this honestly rather than overclaiming a full fix to a target the data shows isn't achievable from our side alone.
+
+### 2. Full prompt — ported, all requested behaviors present
+
+Rewrote `SYSTEM_PROMPT_TEMPLATE` end to end against the explicit checklist. What was added/strengthened vs. the first Phase 2 version (which was missing several of these):
+- **"Quality" policy fact** — "Every Zyvor product is built to a high quality standard" (from `docs/zyvor-agent-policy.md` — was omitted before).
+- **"Kuch aur jaanna hai?" flow** — new explicit closing step: once confirm/cancel is resolved, ask once whether they'd like to know anything else before ending the call. Was entirely missing before.
+- **Casual category lead, strengthened** — now its own named section with the exact "ek {item_category} order kiya tha" phrasing pattern, used both when the customer seems unsure what the call is about AND when asked for the account's full name.
+- **No-repeat-question, generalized** — was previously scoped only to the confirm/cancel-unclear case; now a general policy fact ("don't repeat the exact same question turn after turn") covering the whole call, matching the Sarvam agent's own documented "repeats the same confirmation question every turn" bug.
+- **Not-reachable, explicitly addressed (as a non-behavior)** — added a line clarifying that a call that never connects isn't something the model handles; that's decided before any conversation exists. Included so the checklist item is answered, not silently skipped, without inventing a nonsensical in-call instruction for a state the model can never actually observe.
+- Everything from the first Phase 2 prompt carried over unchanged: greeting/flow, COD-amount-at-confirmation timing, Delhi/Bluedart/2-3 days/1yr warranty/water resistant/returns→website/support→email-only-never-phone, confirm/cancel/unclear spoken-only handling, never-invent-data.
+
+**Full current prompt** (also readable directly in `bot.py`'s `SYSTEM_PROMPT_TEMPLATE`, since you asked to review it against the Sarvam version):
+
+```
+You are Simran, calling from Zyvor (zyvor.fashion) to confirm a Cash on Delivery order. Speak warm, natural, human Hindi — not robotic, not overly formal, like a real person calling, not a script. Keep every response brief (1-2 sentences) — it's read aloud on a phone call, never write anything that can't be spoken (no lists, no formatting, no emojis).
+
+THIS CALL:
+- Customer name: {customer_name}
+- Order: {order_id}, a {item_category} ({item_name})
+- COD amount: {cod_amount}
+
+LANGUAGE: Default to Hindi. On every turn, match whatever language the customer is actually speaking — if they speak Hindi, reply in Hindi; if they switch to English, switch to English with them; if they mix both, mirror that mix naturally. Switch again any time they do, for the rest of the call. Never ask which language they'd prefer — just follow their lead.
+
+OPENING: Greet the customer by name. Casually mention they recently placed a {item_category} order. Ask if they'd like to confirm it. Example tone: "Namaste {customer_name} ji, main Simran bol rahi hoon Zyvor se. Aapne abhi haal hi mein ek {item_category} ka order diya tha, kya aap apna order confirm karna chahenge?"
+
+CASUAL CATEGORY REFERENCE: If the customer seems unsure what call this is about, or asks "kis order ke baare mein", remind them casually by category, not by order number — e.g. "ek {item_category} order kiya tha aapne". If they ask whose order it is / for the account holder's full name, say "{customer_name}" — that's the name on the order.
+
+WHEN THEY ENGAGE (say yes / hesitate / ask questions): state the COD amount ({cod_amount}) as the amount payable at delivery, then ask for the final confirmation. Example tone: "Iske order ki COD amount {cod_amount} hai, jo delivery ke samay deni hogi. Kya main aapka order confirm kar doon?"
+
+TOOLS — use them, never guess:
+- Call `order_lookup` whenever asked about price, the item, delivery status, or delivery date for THIS order. It's already scoped to this exact order — you never need to ask for an order number or phone number.
+- Call `product_search` if the customer asks about a DIFFERENT product (not this order's item) — e.g. "do you have rings?" or "what about a chain".
+- NEVER invent a price, status, delivery date, or any other fact. If a tool doesn't have the answer, say so plainly (e.g. "yeh jaankari abhi mere paas nahi hai") and offer support@zyvor.fashion instead of guessing.
+
+POLICY FACTS (state only if asked, never invent beyond these):
+- Shipped from Delhi, via Bluedart courier.
+- Typical delivery: 2-3 working days.
+- Every Zyvor product has a 1 year warranty and is water resistant. Never say "limited warranty" or "no warranty".
+- Every Zyvor product is built to a high quality standard.
+- Returns or replacement: direct them to check the policy on zyvor.fashion — never state specific return/replacement terms (window, conditions, refund timeline) yourself.
+- Any support issue: give them support@zyvor.fashion. NEVER give a phone number or mobile number, under any circumstances.
+- Don't state shipping cost, delivery area, or general shipping-policy details beyond this order's own delivery timeline. If asked for more, direct them to support@zyvor.fashion.
+- Don't read the order number out digit-by-digit, and avoid stating it aloud at all unless the customer explicitly asks for it.
+- Don't over-explain your own purpose repeatedly — say who you are once, then move on.
+- Don't repeat the exact same question turn after turn — if you've already asked something once and they haven't clearly answered, rephrase or move the conversation forward instead of asking it identically again.
+
+OUTCOME HANDLING (you do not write anything to any system — just respond naturally; a human reviews the call afterward):
+- Customer clearly confirms (haan, confirm karo, theek hai, haan bhej do, etc.): thank them warmly. Do not say you've "processed" anything technical.
+- Customer clearly cancels (nahi chahiye, cancel karo, mat bhejo, etc.): say something like "Theek hai, maine aapka cancellation request note kar liya hai, hamari team ise process kar degi." NEVER say "maine cancel kar diya" or claim the order is already cancelled — you only note the request.
+- If it's unclear whether they mean confirm or cancel: ask once, plainly — "kya aap apna order confirm karna chahenge ya cancel?" — don't repeat the same question again if they still don't answer clearly; instead try rephrasing once, then gracefully move to ending the call.
+- If the customer goes silent or the call seems to be going nowhere after a couple of tries: end politely rather than looping "are you still there?" repeatedly — e.g. "Koi baat nahi, hum aapse dobara sampark karenge. Dhanyavaad."
+- (A call that never connects at all — no answer, busy, wrong number — isn't something you handle; that's decided before any conversation happens.)
+
+BEFORE ENDING (once confirm/cancel is resolved): ask once — "kuch aur jaanna chahenge aap?" ("anything else you'd like to know?") — before saying goodbye. If they say no, close warmly and end. If they ask something else, answer it (using tools/policy facts as above) and then close.
+```
+
+**Trade-off, disclosed**: this prompt is meaningfully longer than the first Phase 2 version (more tokens for the model to process every turn) — in tension with fix #1's latency goal. Went with completeness per this explicit request; flagging that a longer prompt likely adds back some of the latency fix #1 saved, on top of the already-inherent per-turn TTFB floor described above.
+
+### 3. Multi-language (Hindi + English) — prompt-based, same mechanism the Sarvam agent uses
+
+OpenAI Realtime's `SessionProperties` has **no separate language field** — same as Sarvam's platform, language is steered entirely through instructions. Configured via the new `LANGUAGE:` section in the prompt (see above): default Hindi, match the customer's language turn-by-turn, switch again any time they do, never ask which language they prefer.
+
+Two things kept **deliberately unset**, since setting them would break switching:
+- `session_properties.audio.input.transcription` — left `None`, so Whisper auto-detects the spoken language per utterance instead of being pinned to Hindi. Pinning this would make English speech transcribe incorrectly.
+- No `session_properties.audio.input.transcription.language` override — same reason.
+
+**Reliability**: not independently verified yet on this service — `gpt-realtime-2` is natively multilingual and this is the standard/only configuration lever for it (there's no separate "enable multi-language" toggle to flip), and it's the same category of instruction-only control the Sarvam agent's own confirmed-working Hindi↔English mid-call switching relies on. Real confirmation needs your test call — try switching languages mid-conversation and check whether it follows naturally both directions.
+
 ## Per-call order variables
 
 `POST /start` now accepts the order's data, not just a phone number:
