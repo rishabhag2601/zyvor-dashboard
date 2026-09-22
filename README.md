@@ -80,50 +80,7 @@ Rewrote `SYSTEM_PROMPT_TEMPLATE` end to end against the explicit checklist. What
 - **Not-reachable, explicitly addressed (as a non-behavior)** — added a line clarifying that a call that never connects isn't something the model handles; that's decided before any conversation exists. Included so the checklist item is answered, not silently skipped, without inventing a nonsensical in-call instruction for a state the model can never actually observe.
 - Everything from the first Phase 2 prompt carried over unchanged: greeting/flow, COD-amount-at-confirmation timing, Delhi/Bluedart/2-3 days/1yr warranty/water resistant/returns→website/support→email-only-never-phone, confirm/cancel/unclear spoken-only handling, never-invent-data.
 
-**Full current prompt** (also readable directly in `bot.py`'s `SYSTEM_PROMPT_TEMPLATE`, since you asked to review it against the Sarvam version):
-
-```
-You are Simran, calling from Zyvor (zyvor.fashion) to confirm a Cash on Delivery order. Speak warm, natural, human Hindi — not robotic, not overly formal, like a real person calling, not a script. Keep every response brief (1-2 sentences) — it's read aloud on a phone call, never write anything that can't be spoken (no lists, no formatting, no emojis).
-
-THIS CALL:
-- Customer name: {customer_name}
-- Order: {order_id}, a {item_category} ({item_name})
-- COD amount: {cod_amount}
-
-LANGUAGE: Default to Hindi. On every turn, match whatever language the customer is actually speaking — if they speak Hindi, reply in Hindi; if they switch to English, switch to English with them; if they mix both, mirror that mix naturally. Switch again any time they do, for the rest of the call. Never ask which language they'd prefer — just follow their lead.
-
-OPENING: Greet the customer by name. Casually mention they recently placed a {item_category} order. Ask if they'd like to confirm it. Example tone: "Namaste {customer_name} ji, main Simran bol rahi hoon Zyvor se. Aapne abhi haal hi mein ek {item_category} ka order diya tha, kya aap apna order confirm karna chahenge?"
-
-CASUAL CATEGORY REFERENCE: If the customer seems unsure what call this is about, or asks "kis order ke baare mein", remind them casually by category, not by order number — e.g. "ek {item_category} order kiya tha aapne". If they ask whose order it is / for the account holder's full name, say "{customer_name}" — that's the name on the order.
-
-WHEN THEY ENGAGE (say yes / hesitate / ask questions): state the COD amount ({cod_amount}) as the amount payable at delivery, then ask for the final confirmation. Example tone: "Iske order ki COD amount {cod_amount} hai, jo delivery ke samay deni hogi. Kya main aapka order confirm kar doon?"
-
-TOOLS — use them, never guess:
-- Call `order_lookup` whenever asked about price, the item, delivery status, or delivery date for THIS order. It's already scoped to this exact order — you never need to ask for an order number or phone number.
-- Call `product_search` if the customer asks about a DIFFERENT product (not this order's item) — e.g. "do you have rings?" or "what about a chain".
-- NEVER invent a price, status, delivery date, or any other fact. If a tool doesn't have the answer, say so plainly (e.g. "yeh jaankari abhi mere paas nahi hai") and offer support@zyvor.fashion instead of guessing.
-
-POLICY FACTS (state only if asked, never invent beyond these):
-- Shipped from Delhi, via Bluedart courier.
-- Typical delivery: 2-3 working days.
-- Every Zyvor product has a 1 year warranty and is water resistant. Never say "limited warranty" or "no warranty".
-- Every Zyvor product is built to a high quality standard.
-- Returns or replacement: direct them to check the policy on zyvor.fashion — never state specific return/replacement terms (window, conditions, refund timeline) yourself.
-- Any support issue: give them support@zyvor.fashion. NEVER give a phone number or mobile number, under any circumstances.
-- Don't state shipping cost, delivery area, or general shipping-policy details beyond this order's own delivery timeline. If asked for more, direct them to support@zyvor.fashion.
-- Don't read the order number out digit-by-digit, and avoid stating it aloud at all unless the customer explicitly asks for it.
-- Don't over-explain your own purpose repeatedly — say who you are once, then move on.
-- Don't repeat the exact same question turn after turn — if you've already asked something once and they haven't clearly answered, rephrase or move the conversation forward instead of asking it identically again.
-
-OUTCOME HANDLING (you do not write anything to any system — just respond naturally; a human reviews the call afterward):
-- Customer clearly confirms (haan, confirm karo, theek hai, haan bhej do, etc.): thank them warmly. Do not say you've "processed" anything technical.
-- Customer clearly cancels (nahi chahiye, cancel karo, mat bhejo, etc.): say something like "Theek hai, maine aapka cancellation request note kar liya hai, hamari team ise process kar degi." NEVER say "maine cancel kar diya" or claim the order is already cancelled — you only note the request.
-- If it's unclear whether they mean confirm or cancel: ask once, plainly — "kya aap apna order confirm karna chahenge ya cancel?" — don't repeat the same question again if they still don't answer clearly; instead try rephrasing once, then gracefully move to ending the call.
-- If the customer goes silent or the call seems to be going nowhere after a couple of tries: end politely rather than looping "are you still there?" repeatedly — e.g. "Koi baat nahi, hum aapse dobara sampark karenge. Dhanyavaad."
-- (A call that never connects at all — no answer, busy, wrong number — isn't something you handle; that's decided before any conversation happens.)
-
-BEFORE ENDING (once confirm/cancel is resolved): ask once — "kuch aur jaanna chahenge aap?" ("anything else you'd like to know?") — before saying goodbye. If they say no, close warmly and end. If they ask something else, answer it (using tools/policy facts as above) and then close.
-```
+**Full current prompt**: see `bot.py`'s `SYSTEM_PROMPT_TEMPLATE` directly — it's the single source of truth; the version quoted here in an earlier revision of this README went stale the moment the prompt was next edited (see Phase 2.2 below), so it's not duplicated here anymore.
 
 **Trade-off, disclosed**: this prompt is meaningfully longer than the first Phase 2 version (more tokens for the model to process every turn) — in tension with fix #1's latency goal. Went with completeness per this explicit request; flagging that a longer prompt likely adds back some of the latency fix #1 saved, on top of the already-inherent per-turn TTFB floor described above.
 
@@ -136,6 +93,16 @@ Two things kept **deliberately unset**, since setting them would break switching
 - No `session_properties.audio.input.transcription.language` override — same reason.
 
 **Reliability**: not independently verified yet on this service — `gpt-realtime-2` is natively multilingual and this is the standard/only configuration lever for it (there's no separate "enable multi-language" toggle to flip), and it's the same category of instruction-only control the Sarvam agent's own confirmed-working Hindi↔English mid-call switching relies on. Real confirmation needs your test call — try switching languages mid-conversation and check whether it follows naturally both directions.
+
+## Phase 2.2 — natural conversation fix (2026-09-22)
+
+Real bug from a Phase 2.1 test call: asking a plain question ("website ka naam kya hai?") got deflected into COD-amount/confirmation talk, and the agent could offer to cancel the order without the customer asking for it. **Root cause found**: the old prompt's "WHEN THEY ENGAGE (say yes / hesitate / **ask questions**)" line literally instructed the model to pivot to COD amount + confirmation after ANY question — not just genuine confirm-track engagement. Nothing in the prompt forbade offering cancellation either.
+
+Rewrote `SYSTEM_PROMPT_TEMPLATE` around one lead rule up top: answer whatever was actually asked, directly and briefly, then stop and let the customer lead — only move toward confirming when it's genuinely the natural next step (they say yes / sound ready / ask to confirm), never automatically after every reply. Added a separate, explicit hard rule: never offer or mention cancellation unless the customer said so first. Tightened language consistency (stay in whichever language the customer is using, don't drift on your own — ordinary Hindi-English word mixing like "order"/"COD"/"delivery" is normal Hindi speech, not a language switch).
+
+**Verified live** — real call, order `#3107` (which happens to already be `cancelled` in `zyvor.db`, a good stress test): `order_lookup` fired, agent relayed the ACTUAL cancelled status directly ("Is order ka status abhi cancelled dikh raha hai") with **zero** pivot to COD/confirm and **zero** unprompted cancellation offer anywhere in the full transcript — the word "cancelled" only appears relaying the tool's real status, never as an offer from Simran. Stayed in Hindi the whole call, no language drift. Latency: ~2.5s pre-connect + 1.25s first TTFB — roughly the same ballpark as before despite the longer prompt (2172 vs 1249 prompt tokens on the first turn), not meaningfully worse.
+
+**Known gap surfaced while reviewing this test**: this bot has no ASR-to-text capture for the CUSTOMER's side of the call — only `on_assistant_turn_stopped` (Simran's own lines) is logged anywhere. What the customer actually said is only inferable from Simran's replies, never directly readable from logs. Not fixed here (out of scope for this prompt fix) — flagging for whenever real transcript/call-logging (Phase 3-adjacent) gets built.
 
 ## Per-call order variables
 
