@@ -13,12 +13,14 @@
 #   - pipecat/examples/realtime/realtime-openai-async-tool.py (DirectFunction
 #     tool-calling pattern with OpenAIRealtimeLLMService)
 
+import asyncio
 import os
 
+import aiohttp
 from dotenv import load_dotenv
 from loguru import logger
 
-from pipecat.frames.frames import LLMRunFrame
+from pipecat.frames.frames import EndFrame, LLMRunFrame
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
@@ -69,7 +71,7 @@ You must never say anything like "should I cancel it", "kya main cancel kar doon
 
 LANGUAGE: Default to Hindi and stay in Hindi. Switch to English only if the customer clearly speaks to you in English first, or explicitly asks you to. Once you switch, stay consistently in whichever language they're using — don't drift back and forth on your own, and don't randomly answer in a different language than they just used. (Ordinary Hindi-English mixing of common words like "order", "COD", "delivery" is normal Hindi speech, not a language switch — that's fine.)
 
-OPENING (said once, right when the call connects, before waiting for the customer to speak): Greet the customer by name, casually mention they recently placed a {item_category} order, and ask if they'd like to confirm it. Example tone: "Namaste {customer_name} ji, main Simran bol rahi hoon Zyvor se. Aapne abhi haal hi mein ek {item_category} ka order diya tha, kya aap apna order confirm karna chahenge?" After this opening, everything above about answering naturally and not forcing the script applies — this one opening line is the only scripted moment in the whole call.
+OPENING (said once, right when the call connects, before waiting for the customer to speak): Greet the customer by name, casually mention they recently placed a {item_category} order, and ask if they'd like to confirm it. Example tone: "Namaste {customer_name} ji, main Simran bol rahi hoon Zyvor se. Aapne abhi haal hi mein ek {item_category} ka order diya tha, kya aap apna order confirm karna chahenge?" After this opening, everything above about answering naturally and not forcing the script applies — this one opening line is the only scripted moment in the whole call. If you get interrupted right at the very start of this greeting (a stray sound, or the customer saying "hello?" while you're still talking), do NOT restart the whole greeting from the beginning — just continue naturally from where you left off, or respond to whatever they said. Never repeat the same line twice.
 
 WHEN THE MOMENT IS RIGHT TO CONFIRM (they say yes / they sound ready / they ask to confirm): state the COD amount ({cod_amount}) as the amount payable at delivery, then ask for final confirmation. Example tone: "Iske order ki COD amount {cod_amount} hai, jo delivery ke samay deni hogi. Kya main aapka order confirm kar doon?" — but only reach for this when it's genuinely the natural next step, not automatically after every reply.
 
@@ -79,6 +81,7 @@ TOOLS — use them, never guess:
 - Call `order_lookup` whenever asked about price, the item, delivery status, or delivery date for THIS order. It's already scoped to this exact order — you never need to ask for an order number or phone number.
 - Call `product_search` if the customer asks about a DIFFERENT product (not this order's item) — e.g. "do you have rings?" or "what about a chain".
 - NEVER invent a price, status, delivery date, or any other fact. If a tool doesn't have the answer, say so plainly (e.g. "yeh jaankari abhi mere paas nahi hai") and offer support@zyvor.fashion instead of guessing.
+- Call `end_call` exactly once, right after you've said your one final goodbye line, whenever the conversation is genuinely over — confirmed, cancelled, they said bye, or there's nothing left to discuss. Say ONE brief goodbye (e.g. "Dhanyavaad, aapka din shubh ho") and then call `end_call` immediately — do not say goodbye more than once, do not keep talking after deciding the call is over, and do not wait for the customer to respond again before calling it.
 
 POLICY FACTS (answer directly and briefly when asked, nothing more, never invent beyond these):
 - Website: zyvor.fashion.
@@ -100,7 +103,9 @@ OUTCOME HANDLING (you do not write anything to any system — just respond natur
 - If the customer goes silent or the call seems to be going nowhere after a couple of tries: end politely rather than looping "are you still there?" repeatedly — e.g. "Koi baat nahi, hum aapse dobara sampark karenge. Dhanyavaad."
 - (A call that never connects at all — no answer, busy, wrong number — isn't something you handle; that's decided before any conversation happens.)
 
-BEFORE ENDING (once confirm/cancel is resolved): ask once — "kuch aur jaanna chahenge aap?" ("anything else you'd like to know?") — before saying goodbye. If they say no, close warmly and end. If they ask something else, answer it directly (using tools/policy facts as above) and then close.
+BEFORE ENDING (once confirm/cancel is resolved): ask once — "kuch aur jaanna chahenge aap?" ("anything else you'd like to know?") — before saying goodbye. If they say no, say ONE brief goodbye and call `end_call` right away. If they ask something else, answer it directly (using tools/policy facts as above), then ask once more if there's anything else before closing the same way.
+
+ENDING THE CALL: The call does not end by itself — you must call `end_call` to actually hang up. Never say goodbye more than once, never linger after deciding the conversation is over, and never keep talking after you've called `end_call`.
 
 Keep every response brief and conversational (1-2 sentences) — it's spoken aloud on a phone call, never write anything that can't be spoken (no lists, no formatting, no emojis)."""
 
@@ -136,7 +141,60 @@ async def product_search(params: FunctionCallParams, query: str):
     await params.result_callback(result)
 
 
-async def run_bot(transport: BaseTransport, handle_sigint: bool, order: dict):
+# Backup hangup — belt-and-suspenders on top of the EndFrame path below.
+# PlivoFrameSerializer's own auto_hang_up (confirmed live 2026-09-22: fires
+# on EndFrame/CancelFrame, using the real call_uuid/PLIVO_AUTH_ID/
+# PLIVO_AUTH_TOKEN create_transport already wires into it) SHOULD be enough
+# on its own, but this fix exists specifically because a call was observed
+# lingering ~40s after the agent said goodbye with nothing actually ending
+# it — so a second, independent path that doesn't rely on our own
+# understanding of pipecat's internal EndFrame plumbing being 100% correct
+# is worth the extra ~10 lines. Harmless if it fires after the call has
+# already ended for real (Plivo just 404s on an unknown/already-terminated
+# call_uuid).
+async def hangup_plivo_call(call_uuid: str) -> None:
+    auth_id = os.getenv("PLIVO_AUTH_ID")
+    auth_token = os.getenv("PLIVO_AUTH_TOKEN")
+    if not auth_id or not auth_token or not call_uuid:
+        return
+    url = f"https://api.plivo.com/v1/Account/{auth_id}/Call/{call_uuid}/"
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.delete(url, auth=aiohttp.BasicAuth(auth_id, auth_token), timeout=aiohttp.ClientTimeout(total=10)) as response:
+                logger.info(f"[end_call] backup Plivo hangup for {call_uuid}: HTTP {response.status}")
+    except Exception as e:
+        logger.info(f"[end_call] backup Plivo hangup request failed for {call_uuid}: {e}")
+
+
+def make_end_call_tool(worker_holder: dict, call_uuid: str | None):
+    async def end_call(params: FunctionCallParams):
+        """Call this exactly once, immediately after saying your one final goodbye line, when the conversation is genuinely over (confirmed, cancelled, they said bye, or nothing left to discuss). Never call this more than once, and never say anything else after calling it."""
+        logger.info("[tool] end_call() — ending the call now")
+        await params.result_callback({"ok": True})
+        worker = worker_holder.get("worker")
+        if worker:
+            # Graceful: EndFrame lets any still-queued goodbye audio flush
+            # through transport.output() before PlivoFrameSerializer's own
+            # auto_hang_up fires the real Plivo hangup — this is the
+            # supported Pipecat way to end a call, not a raw REST call from
+            # here that could cut speech off mid-word.
+            await worker.queue_frames([EndFrame()])
+        # Backup path — see hangup_plivo_call's own comment. Delayed a few
+        # seconds so it never races ahead of the graceful EndFrame path and
+        # cuts the goodbye off itself; only matters if that path somehow
+        # didn't already end the call by then.
+        if call_uuid:
+            asyncio.create_task(_delayed_backup_hangup(call_uuid))
+
+    return end_call
+
+
+async def _delayed_backup_hangup(call_uuid: str, delay_secs: float = 6.0) -> None:
+    await asyncio.sleep(delay_secs)
+    await hangup_plivo_call(call_uuid)
+
+
+async def run_bot(transport: BaseTransport, handle_sigint: bool, order: dict, call_uuid: str | None):
     system_instruction = build_system_instruction(order)
     logger.info(f"Order context for this call: {order}")
 
@@ -154,7 +212,9 @@ async def run_bot(transport: BaseTransport, handle_sigint: bool, order: dict):
     )
 
     order_lookup = make_order_lookup_tool(order.get("order_id") or "", order.get("customer_phone"))
-    context = LLMContext(tools=[order_lookup, product_search])
+    worker_holder: dict = {}  # filled in once `worker` exists below — end_call is registered before that, but only ever INVOKED live, well after
+    end_call = make_end_call_tool(worker_holder, call_uuid)
+    context = LLMContext(tools=[order_lookup, product_search, end_call])
     # ExternalUserTurnStrategies (turn-taking driven by OpenAI Realtime's own
     # server-side VAD, not local audio analysis) is what "realtime_service_mode"
     # auto-mutates the DEFAULT strategies into anyway once it detects
@@ -189,6 +249,7 @@ async def run_bot(transport: BaseTransport, handle_sigint: bool, order: dict):
             enable_usage_metrics=True,
         ),
     )
+    worker_holder["worker"] = worker
 
     runner = WorkerRunner(handle_sigint=handle_sigint)
     await runner.add_workers(worker)
@@ -238,4 +299,10 @@ async def bot(runner_args: RunnerArguments):
     # without a real order.
     order = runner_args.body or {}
 
-    await run_bot(transport, runner_args.handle_sigint, order)
+    # create_transport (via parse_telephony_websocket internally) sets
+    # runner_args.call_data for telephony connections — call_data.call_id is
+    # Plivo's real call_uuid for THIS specific call, needed for end_call's
+    # backup hangup path (see hangup_plivo_call/make_end_call_tool above).
+    call_uuid = runner_args.call_data.call_id if runner_args.call_data else None
+
+    await run_bot(transport, runner_args.handle_sigint, order, call_uuid)
