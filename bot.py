@@ -35,6 +35,7 @@ from pipecat.services.openai.realtime.events import (
     AudioConfiguration,
     AudioInput,
     AudioOutput,
+    InputAudioTranscription,
     SessionProperties,
     TurnDetection,
 )
@@ -358,7 +359,16 @@ async def run_bot(transport: BaseTransport, handle_sigint: bool, order: dict, ca
                     # as real user speech — still well within a normal
                     # barge-in's actual VAD confidence, so real interruptions
                     # are unaffected.
-                    input=AudioInput(turn_detection=TurnDetection(threshold=0.6)),
+                    input=AudioInput(
+                        turn_detection=TurnDetection(threshold=0.6),
+                        # Customer-side STT, off by default on OpenAI Realtime
+                        # (only assistant speech is transcribed for free, via
+                        # the model's own output text). Needed for two-sided
+                        # transcripts — logged in on_user_turn_message_added
+                        # below. gpt-4o-transcribe over whisper-1: better
+                        # Hindi/Hinglish accuracy for this call's language mix.
+                        transcription=InputAudioTranscription(model="gpt-4o-transcribe"),
+                    ),
                 ),
             ),
         ),
@@ -421,6 +431,15 @@ async def run_bot(transport: BaseTransport, handle_sigint: bool, order: dict, ca
     async def on_client_disconnected(transport, client):
         logger.info("Plivo call ended")
         await runner.cancel()
+
+    @user_aggregator.event_handler("on_user_turn_message_added")
+    async def on_user_turn_message_added(aggregator, message):
+        # In realtime mode `content` here is always populated (unlike
+        # on_user_turn_stopped's, which is None in this mode) — see
+        # UserTurnMessageAddedMessage's own docstring. Requires
+        # AudioInput.transcription to be set above; without it this fires
+        # with empty content since there's no STT running on the input side.
+        logger.info(f"user: {message.content}")
 
     @assistant_aggregator.event_handler("on_assistant_turn_stopped")
     async def on_assistant_turn_stopped(aggregator, message):
