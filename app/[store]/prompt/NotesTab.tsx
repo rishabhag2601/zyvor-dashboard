@@ -47,8 +47,30 @@ function formatTime(iso: string): string {
 
 const draftKey = (date: string, cat: Category) => `worknote-draft:${date}:${cat}`;
 
+// Surface API failures instead of pushing an error body into state as if it
+// were a note (which either crashes the grouping or silently shows nothing).
+async function jsonOrThrow<T>(res: Response): Promise<T> {
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(data?.error ?? `Request failed (${res.status})`);
+  return data as T;
+}
+
 export default function NotesTab() {
-  const today = useMemo(() => localDateStr(new Date()), []);
+  // Re-derived on a timer + on tab focus, not memoized once at mount: a tab
+  // left open past midnight otherwise keeps labelling yesterday as "Today"
+  // and files new entries under yesterday's date.
+  const [today, setToday] = useState(() => localDateStr(new Date()));
+  useEffect(() => {
+    const refresh = () => setToday(localDateStr(new Date()));
+    const t = setInterval(refresh, 60_000);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, []);
   const [notes, setNotes] = useState<WorkNote[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -132,7 +154,7 @@ export default function NotesTab() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ date, category, body }),
     });
-    const created: WorkNote = await res.json();
+    const created = await jsonOrThrow<WorkNote>(res);
     setNotes((prev) => [...prev, created]);
     localStorage.removeItem(draftKey(date, category));
   }, []);
@@ -143,7 +165,7 @@ export default function NotesTab() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ body }),
     });
-    const updated: WorkNote = await res.json();
+    const updated = await jsonOrThrow<WorkNote>(res);
     setNotes((prev) => prev.map((n) => (n.id === id ? updated : n)));
   }, []);
 
@@ -160,8 +182,13 @@ export default function NotesTab() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ done }),
     });
-    const updated: WorkNote = await res.json();
-    setNotes((prev) => prev.map((n) => (n.id === id ? updated : n)));
+    try {
+      const updated = await jsonOrThrow<WorkNote>(res);
+      setNotes((prev) => prev.map((n) => (n.id === id ? updated : n)));
+    } catch (e) {
+      setNotes((prev) => prev.map((n) => (n.id === id ? { ...n, done: !done } : n))); // roll back optimistic flip
+      alert(`Couldn't update entry: ${(e as Error).message}`);
+    }
   }, []);
 
   return (
@@ -302,8 +329,13 @@ function CategoryColumn({
   onToggleDone: (id: number, done: boolean) => Promise<void>;
 }) {
   const [composerOpen, setComposerOpen] = useState(defaultOpen);
+  // A day that becomes "Today" while mounted (midnight rollover) opens its composer too.
+  useEffect(() => {
+    if (defaultOpen) setComposerOpen(true);
+  }, [defaultOpen]);
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const draftLoaded = useRef(false);
 
   useEffect(() => {
@@ -328,9 +360,15 @@ function CategoryColumn({
   const submit = useCallback(async () => {
     if (!draft.trim()) return;
     setSaving(true);
-    await onAdd(date, cat.key, draft.trim());
-    setDraft("");
-    setSaving(false);
+    setError(null);
+    try {
+      await onAdd(date, cat.key, draft.trim());
+      setDraft("");
+    } catch (e) {
+      setError(`Couldn't add entry: ${(e as Error).message}`); // draft kept so nothing typed is lost
+    } finally {
+      setSaving(false);
+    }
   }, [draft, date, cat.key, onAdd]);
 
   return (
@@ -365,6 +403,9 @@ function CategoryColumn({
               fontFamily: "inherit", outline: "none", boxSizing: "border-box",
             }}
           />
+          {error && (
+            <div style={{ fontSize: "12px", color: "#dc2626", marginTop: "6px" }}>{error}</div>
+          )}
           <div style={{ display: "flex", gap: "8px", marginTop: "8px" }}>
             <button
               onClick={submit}
@@ -416,32 +457,35 @@ function EntryItem({
 }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(entry.body);
-  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("idle");
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "failed">("idle");
   const [togglingDone, setTogglingDone] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => setText(entry.body), [entry.body]);
 
-  const scheduleSave = useCallback((value: string) => {
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(async () => {
-      if (!value.trim() || value === entry.body) return;
-      setSaveState("saving");
+  const save = useCallback(async (value: string) => {
+    setSaveState("saving");
+    try {
       await onEdit(entry.id, value.trim());
       setSaveState("saved");
       setTimeout(() => setSaveState("idle"), 1200);
+    } catch {
+      setSaveState("failed"); // stays visible until the next successful save
+    }
+  }, [entry.id, onEdit]);
+
+  const scheduleSave = useCallback((value: string) => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => {
+      if (!value.trim() || value === entry.body) return;
+      void save(value);
     }, AUTOSAVE_DELAY_MS);
-  }, [entry.id, entry.body, onEdit]);
+  }, [entry.body, save]);
 
   const flushSave = useCallback(async () => {
     if (timerRef.current) clearTimeout(timerRef.current);
-    if (text.trim() && text !== entry.body) {
-      setSaveState("saving");
-      await onEdit(entry.id, text.trim());
-      setSaveState("saved");
-      setTimeout(() => setSaveState("idle"), 1200);
-    }
-  }, [text, entry.id, entry.body, onEdit]);
+    if (text.trim() && text !== entry.body) await save(text);
+  }, [text, entry.body, save]);
 
   const handleToggleDone = useCallback(async () => {
     setTogglingDone(true);
@@ -491,8 +535,8 @@ function EntryItem({
             }}
           />
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: "4px" }}>
-            <span style={{ fontSize: "11px", color: "#94a0b8" }}>
-              {saveState === "saving" ? "Saving…" : saveState === "saved" ? "Saved" : "Auto-saves as you type"}
+            <span style={{ fontSize: "11px", color: saveState === "failed" ? "#dc2626" : "#94a0b8" }}>
+              {saveState === "saving" ? "Saving…" : saveState === "saved" ? "Saved" : saveState === "failed" ? "Save failed — not saved" : "Auto-saves as you type"}
             </span>
             <button
               onClick={async () => { await flushSave(); setEditing(false); }}
