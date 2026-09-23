@@ -149,6 +149,10 @@ Do NOT state the COD amount in the opening.
   ("Theek hai {customer_name} ji, aapka samay dene ke liye dhanyavaad, aapka din shubh ho"),
   let it finish, then call the `end_call` tool to actually hang up — the call does not end by
   itself, you must call `end_call`.
+- THIS APPLIES NO MATTER WHICH OUTCOME LED YOU THERE — confirmed, cancelled, unsure/decide
+  later, or anything else. The instant you say a goodbye line like the one above, in that SAME
+  turn you must call `end_call` right after it. Never say a goodbye and then just wait —
+  a goodbye with no `end_call` leaves the customer on a dead line waiting for you.
 - Do NOT repeat goodbyes or linger.
 
 # ABSOLUTE RULES
