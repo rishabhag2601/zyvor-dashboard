@@ -20,7 +20,7 @@ import aiohttp
 from dotenv import load_dotenv
 from loguru import logger
 
-from pipecat.frames.frames import EndFrame, LLMRunFrame
+from pipecat.frames.frames import EndFrame, TTSSpeakFrame
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
@@ -35,11 +35,15 @@ from pipecat.services.openai.realtime.events import (
     AudioConfiguration,
     AudioInput,
     AudioOutput,
+    ConversationItem,
+    ConversationItemCreateEvent,
     InputAudioTranscription,
+    ItemContent,
     SessionProperties,
     TurnDetection,
 )
 from pipecat.services.openai.realtime.llm import OpenAIRealtimeLLMService
+from pipecat.services.openai.tts import OpenAITTSService
 from pipecat.transports.base_transport import BaseTransport
 from pipecat.transports.websocket.fastapi import FastAPIWebsocketParams
 from pipecat.turns.user_turn_strategies import ExternalUserTurnStrategies
@@ -88,12 +92,13 @@ scripted. You speak naturally, listen carefully, and answer exactly what the cus
 - If the customer clearly speaks or asks for English, switch to English and STAY in English.
 - Match the customer and stay consistent. NEVER flip-flop languages randomly within a call.
 
-# OPENING (immediately, once — one clean uninterrupted greeting)
-Greet by name, say you're Simran from Zyvor, mention their recent {item_category} order
-casually (use the CATEGORY word, not the full name), and ask if they'd like to confirm.
-Example: "Namaste {customer_name} ji, main Simran bol rahi hoon Zyvor se. Aapne recently ek
+# OPENING (already spoken by the system — do not repeat it)
+The system has ALREADY greeted the customer, verbatim, before you join the conversation:
+"Namaste {customer_name} ji, main Simran bol rahi hoon Zyvor se. Aapne recently ek
 {item_category} ka order place kiya tha — kya aap apna order confirm karna chahenge?"
-Do NOT state the COD amount in the opening.
+This is the first message in the conversation history — treat it as your own words already
+spoken. Do NOT greet again, do NOT repeat this line or anything like it, and do NOT restate
+the COD amount here. Just respond naturally to whatever the customer says in reply to it.
 
 # CORE BEHAVIOR — BE HUMAN
 - Answer the EXACT question asked, directly and warmly. Nothing more. Then let them lead.
@@ -204,6 +209,28 @@ def build_system_instruction(order: dict) -> str:
         item_name=order.get("item_name") or "item",
         item_category=order.get("item_category") or "order",
         cod_amount=order.get("cod_amount") or "the amount shown on your order",
+    )
+
+
+# The opening line is entirely static except for customer_name/item_category
+# — no real decision for the model to make, so generating it via the
+# Realtime model was pure wasted latency (a full LLM round-trip, ~1-1.5s,
+# for a fixed sentence) and, as a side effect, the ONLY reason the
+# double-greeting bug (interrupted-response-left-uncancelled, see
+# CALL_START_AUDIO_MUTE_SECS's comment above) could happen at all — no
+# Realtime response object means nothing for a stray interruption to leave
+# dangling. Kept byte-identical to the OPENING section's example line above
+# so the two can never drift.
+GREETING_TEMPLATE = (
+    "Namaste {customer_name} ji, main Simran bol rahi hoon Zyvor se. Aapne recently ek "
+    "{item_category} ka order place kiya tha — kya aap apna order confirm karna chahenge?"
+)
+
+
+def build_greeting_text(order: dict) -> str:
+    return GREETING_TEMPLATE.format(
+        customer_name=order.get("customer_name") or "customer",
+        item_category=order.get("item_category") or "order",
     )
 
 
@@ -432,6 +459,12 @@ async def run_bot(transport: BaseTransport, handle_sigint: bool, order: dict, ca
         ),
     )
 
+    # Speaks the static opening line via a plain OpenAI TTS call — not the
+    # Realtime model — so turn 1 costs zero LLM inference (see
+    # GREETING_TEMPLATE's comment above). Same voice as the Realtime session
+    # so the customer can't tell it's a different synthesis path.
+    greeting_tts = OpenAITTSService(api_key=os.environ["OPENAI_API_KEY"], voice=REALTIME_VOICE)
+
     order_lookup = make_order_lookup_tool(order.get("order_id") or "", order.get("customer_phone"))
     worker_holder: dict = {}  # filled in once `worker` exists below — end_call/the watchdog are registered before that, but only ever run live, well after
     end_call_state = EndCallState()
@@ -459,6 +492,10 @@ async def run_bot(transport: BaseTransport, handle_sigint: bool, order: dict, ca
             transport.input(),  # Websocket input from Plivo
             user_aggregator,
             llm,  # OpenAI Realtime — STT + LLM + TTS in one, server-side VAD
+            # Only reacts to TTSSpeakFrame (the one-shot static greeting,
+            # see on_client_connected below) — passes every other frame
+            # (including llm's own audio) straight through untouched.
+            greeting_tts,
             transport.output(),  # Websocket output to Plivo
             assistant_aggregator,
         ]
@@ -479,11 +516,37 @@ async def run_bot(transport: BaseTransport, handle_sigint: bool, order: dict, ca
     @transport.event_handler("on_client_connected")
     async def on_client_connected(transport, client):
         logger.info(f"Plivo call connected — model={REALTIME_MODEL} voice={REALTIME_VOICE} order={order.get('order_id')}")
-        # Outbound call: WE called THEM, so Simran must speak first — the
-        # customer shouldn't have to say anything before hearing a greeting.
-        # LLMRunFrame with no prior user message triggers a response purely
-        # from the system instruction's "OPENING" section above.
-        await worker.queue_frames([LLMRunFrame()])
+        # Outbound call: WE called THEM, so Simran must speak first. Static
+        # per-call-templated greeting — spoken via greeting_tts (see above),
+        # NOT the Realtime model: no LLM inference for turn 1 at all, since
+        # nothing here needs a real decision (only customer_name/
+        # item_category vary). This deliberately does NOT queue an
+        # LLMRunFrame — the Realtime session generates nothing until the
+        # customer's own first speech triggers its own server-side VAD
+        # auto-response (no client-side trigger needed for that, by design).
+        greeting_text = build_greeting_text(order)
+        await worker.queue_frames([TTSSpeakFrame(greeting_text)])
+        # The Realtime session has no way to know this happened — the audio
+        # never went through it. Seed it directly via conversation.item.create
+        # (unlike pipecat's own LLMContext mechanism, this inserts silently,
+        # without triggering a response — see llm.py's _handle_context, which
+        # unconditionally calls _create_response() on its OWN first context,
+        # so that path can't be used for a silent seed). Needed so the
+        # model's first real response (triggered by the customer's own
+        # speech) has correct grounding instead of no memory of a greeting.
+        try:
+            await llm.send_client_event(
+                ConversationItemCreateEvent(
+                    item=ConversationItem(
+                        type="message",
+                        role="assistant",
+                        status="completed",
+                        content=[ItemContent(type="text", text=greeting_text)],
+                    )
+                )
+            )
+        except Exception as e:
+            logger.warning(f"[bot] failed to seed greeting into Realtime session context: {e}")
         asyncio.create_task(_unpause_audio_input_after_delay(llm))
 
     @transport.event_handler("on_client_disconnected")
