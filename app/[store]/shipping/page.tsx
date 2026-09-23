@@ -3813,6 +3813,7 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
   const [aiRulesOpen, setAiRulesOpen] = useState(false);
   const [autoReplyOpen, setAutoReplyOpen] = useState(false);
   const [flagged, setFlagged] = useState<Record<string, string>>({}); // ticketId -> reasonText
+  const [showCancelled, setShowCancelled] = useState(false);
 
   const loadFlags = useCallback(() => {
     fetch("/api/shipmozo/ndr/auto-reply/flags")
@@ -3861,6 +3862,14 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
     setLoading(false);
   }, [dateFrom, dateTo]);
   useEffect(() => { load(); }, [load]);
+
+  // Courier tracking confirms the customer refused/cancelled (the NDR Comments
+  // "Cancelled" badge) — nothing left to act on, so these drop out of the list
+  // and out of bulk auto-raise. Known only once tracking loads, hence client-side.
+  const isCancelled = useCallback((o: NdrOrder) => Boolean(o.awb && tracking[o.awb]?.ok && tracking[o.awb].refused), [tracking]);
+  const cancelledCount = useMemo(() => orders.filter(isCancelled).length, [orders, isCancelled]);
+  const visibleOrders = useMemo(() => (showCancelled ? orders : orders.filter((o) => !isCancelled(o))), [orders, showCancelled, isCancelled]);
+  const actionableOrders = useMemo(() => orders.filter((o) => !isCancelled(o)), [orders, isCancelled]);
 
   const setRow = (id: string, patch: Partial<{ busy: boolean; msg?: { kind: "ok" | "err"; text: string } }>) => {
     setRowState((p) => ({ ...p, [id]: { ...p[id], ...patch } }));
@@ -3920,19 +3929,20 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
   };
 
   const autoRaiseAll = async () => {
-    if (orders.length === 0) return;
-    if (!window.confirm(`Raise "Reattempt shipment" tickets for all ${orders.length} NDR orders? Already-open tickets are skipped automatically — safe to re-run.`)) return;
-    setBulk({ running: true, done: 0, total: orders.length, ok: 0, fail: 0, alreadyOpen: 0 });
+    const targets = actionableOrders;
+    if (targets.length === 0) return;
+    if (!window.confirm(`Raise "Reattempt shipment" tickets for all ${targets.length} NDR orders? Already-open tickets are skipped automatically — safe to re-run.${cancelledCount > 0 ? ` ${cancelledCount} customer-cancelled order(s) excluded.` : ""}`)) return;
+    setBulk({ running: true, done: 0, total: targets.length, ok: 0, fail: 0, alreadyOpen: 0 });
     let ok = 0, fail = 0, alreadyOpen = 0;
-    for (let i = 0; i < orders.length; i++) {
-      const outcome = await reattempt(orders[i]);
+    for (let i = 0; i < targets.length; i++) {
+      const outcome = await reattempt(targets[i]);
       if (outcome === "raised") ok++;
       else if (outcome === "alreadyOpen") alreadyOpen++;
       else fail++;
-      setBulk({ running: true, done: i + 1, total: orders.length, ok, fail, alreadyOpen });
-      if (i < orders.length - 1) await new Promise((res) => setTimeout(res, 900 + Math.random() * 400));
+      setBulk({ running: true, done: i + 1, total: targets.length, ok, fail, alreadyOpen });
+      if (i < targets.length - 1) await new Promise((res) => setTimeout(res, 900 + Math.random() * 400));
     }
-    setBulk({ running: false, done: orders.length, total: orders.length, ok, fail, alreadyOpen });
+    setBulk({ running: false, done: targets.length, total: targets.length, ok, fail, alreadyOpen });
   };
 
   return (
@@ -3946,7 +3956,7 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
       </div>
 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px", flexWrap: "wrap", gap: "10px" }}>
-        <button onClick={autoRaiseAll} disabled={bulk?.running || loading || orders.length === 0} style={btn(!bulk?.running && !loading && orders.length > 0)}>
+        <button onClick={autoRaiseAll} disabled={bulk?.running || loading || trackingLoading || actionableOrders.length === 0} style={btn(!bulk?.running && !loading && !trackingLoading && actionableOrders.length > 0)}>
           {bulk?.running ? `Raising… (${bulk.done}/${bulk.total})` : "Auto-raise reattempt for all"}
         </button>
         <div style={{ display: "flex", gap: "8px" }}>
@@ -3969,11 +3979,18 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
       <div style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: "12px", overflow: "hidden", marginTop: "14px" }}>
         <div style={{ padding: "14px 18px", borderBottom: `1px solid ${C.border}`, display: "flex", justifyContent: "space-between" }}>
           <span style={{ fontSize: "13px", fontWeight: 600, color: C.ink }}>NDR Orders</span>
-          <span style={{ fontSize: "12px", color: C.faint }}>{orders.length} flagged</span>
+          <span style={{ fontSize: "12px", color: C.faint, display: "flex", gap: "10px", alignItems: "center" }}>
+            {actionableOrders.length} flagged
+            {cancelledCount > 0 && (
+              <button onClick={() => setShowCancelled((v) => !v)} style={{ background: "none", border: "none", padding: 0, fontSize: "12px", color: "#4f46e5", cursor: "pointer" }}>
+                {showCancelled ? `Hide ${cancelledCount} customer-cancelled` : `${cancelledCount} customer-cancelled hidden · show`}
+              </button>
+            )}
+          </span>
         </div>
         {loading ? (
           <div style={{ padding: "32px", textAlign: "center", color: C.faint }}>Loading from panel…</div>
-        ) : orders.length === 0 ? (
+        ) : visibleOrders.length === 0 ? (
           <div style={{ padding: "32px", textAlign: "center", color: C.faint }}>No NDR orders right now.</div>
         ) : (
           <div style={{ overflowX: "auto" }}>
@@ -3986,10 +4003,10 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
                 </tr>
               </thead>
               <tbody>
-                {orders.map((o) => {
+                {visibleOrders.map((o) => {
                   const rs = rowState[o.id];
                   return (
-                    <tr key={o.id} style={{ borderBottom: `1px solid ${C.border}` }}>
+                    <tr key={o.id} style={{ borderBottom: `1px solid ${C.border}`, opacity: isCancelled(o) ? 0.55 : 1 }}>
                       <td style={{ padding: "11px 12px", color: C.ink, fontWeight: 600 }}>{o.order ?? "—"}</td>
                       <td style={{ padding: "11px 12px", color: C.dim }}>
                         <CustomerNameCell name={o.customer} orderCreatedAt={o.orderCreatedAt} lineItems={o.lineItems} />
