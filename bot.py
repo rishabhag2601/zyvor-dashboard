@@ -31,7 +31,13 @@ from pipecat.processors.aggregators.llm_response_universal import (
 from pipecat.runner.types import RunnerArguments
 from pipecat.runner.utils import create_transport
 from pipecat.services.llm_service import FunctionCallParams
-from pipecat.services.openai.realtime.events import AudioConfiguration, AudioOutput, SessionProperties
+from pipecat.services.openai.realtime.events import (
+    AudioConfiguration,
+    AudioInput,
+    AudioOutput,
+    SessionProperties,
+    TurnDetection,
+)
 from pipecat.services.openai.realtime.llm import OpenAIRealtimeLLMService
 from pipecat.transports.base_transport import BaseTransport
 from pipecat.transports.websocket.fastapi import FastAPIWebsocketParams
@@ -145,15 +151,29 @@ Do NOT state the COD amount in the opening.
   unclear and wrap up politely.
 
 # ENDING THE CALL
-- When the conversation is genuinely done, say ONE brief, warm goodbye
-  ("Theek hai {customer_name} ji, aapka samay dene ke liye dhanyavaad, aapka din shubh ho"),
-  let it finish, then call the `end_call` tool to actually hang up — the call does not end by
-  itself, you must call `end_call`.
+- When the conversation is genuinely done, your FINAL turn must ALWAYS contain a complete warm
+  goodbye — never just a bare acknowledgment like "theek hai, main note kar deti hoon" alone.
+  A short acknowledgment of what the customer just said is fine, but it must never be the whole
+  closing — always append the full warm sign-off in the SAME turn:
+  "Theek hai {customer_name} ji, aapka samay dene ke liye dhanyavaad, aapka din shubh ho."
+  Example of a CORRECT full closing after an "unsure/decide later" outcome: "Theek hai, main note
+  kar deti hoon, koi jaldi nahi. Aapka samay dene ke liye dhanyavaad {customer_name} ji, aapka din
+  shubh ho." Example of a WRONG closing (never do this): "Theek hai, main note kar deti hoon, koi
+  jaldi nahi." (stopping there, with no thanks/sign-off, is incomplete).
+- Let the full goodbye finish, then call the `end_call` tool to actually hang up — the call does
+  not end by itself, you must call `end_call`.
 - THIS APPLIES NO MATTER WHICH OUTCOME LED YOU THERE — confirmed, cancelled, unsure/decide
-  later, or anything else. The instant you say a goodbye line like the one above, in that SAME
+  later, or anything else. The instant you finish saying the complete goodbye above, in that SAME
   turn you must call `end_call` right after it. Never say a goodbye and then just wait —
   a goodbye with no `end_call` leaves the customer on a dead line waiting for you.
-- Do NOT repeat goodbyes or linger.
+- Do NOT repeat goodbyes or linger. Say the complete goodbye exactly ONCE, then `end_call`.
+- SELF-CHECK before calling `end_call`: read back the words you are about to speak in THIS turn.
+  Do they contain BOTH "dhanyavaad" (or "thank you") AND a well-wish like "din shubh ho"? If
+  either is missing, you have NOT said a complete goodbye yet — do not call `end_call`. Instead
+  finish the sentence with the missing part first, in the SAME turn, before calling `end_call`.
+  A turn like "Theek hai, main aapke liye confirmation bata deti hoon" is NOT a goodbye and must
+  NEVER be followed by `end_call` — that leaves the customer with an unfinished sentence and a
+  dead line.
 
 # ABSOLUTE RULES
 - Never invent a price, product name, or any data — use only tool responses and call variables.
@@ -324,6 +344,21 @@ async def run_bot(transport: BaseTransport, handle_sigint: bool, order: dict, ca
             session_properties=SessionProperties(
                 audio=AudioConfiguration(
                     output=AudioOutput(voice=REALTIME_VOICE),
+                    # Default threshold (0.5) let a spurious near-instant
+                    # "user started speaking" fire ~86ms after the greeting's
+                    # response was created (seen twice in log history, both
+                    # right at call start — likely a Plivo media-stream-start
+                    # click/room-tone artifact, not real speech: too fast for
+                    # a human to have reacted). That killed the first response
+                    # attempt, forcing a silent retry before the real greeting
+                    # played (still landed at the normal ~1s floor, but added
+                    # a "Conversation already has an active response in
+                    # progress" warning + an empty logged turn). Raised to
+                    # 0.6 to require a stronger signal before treating audio
+                    # as real user speech — still well within a normal
+                    # barge-in's actual VAD confidence, so real interruptions
+                    # are unaffected.
+                    input=AudioInput(turn_detection=TurnDetection(threshold=0.6)),
                 ),
             ),
         ),
@@ -389,6 +424,27 @@ async def run_bot(transport: BaseTransport, handle_sigint: bool, order: dict, ca
 
     @assistant_aggregator.event_handler("on_assistant_turn_stopped")
     async def on_assistant_turn_stopped(aggregator, message):
+        if end_call_state.ended:
+            # Framework-forced auto-continuation turn (see END_CALL_GOODBYE_
+            # BUFFER_SECS comment above — any tool result unconditionally
+            # triggers a new response) landing AFTER we already hung up.
+            # Harmless (never audible — call is already gone) but noisy/
+            # confusing in logs, e.g. a stray "Bilkul," with no context.
+            # Real evidence (call f96864eb..., #3413): this fires ~1-2s after
+            # real Plivo termination.
+            logger.info(f"[end_call] post-hangup stray turn ignored: {message.content!r}")
+            return
+        if not message.content:
+            # Empty-content turn: seen twice across this app's log history
+            # (both times right at call start, ~86ms after response creation)
+            # — caused by a spurious near-instant false "user started
+            # speaking" VAD event killing the very first response attempt
+            # before it produces any text/audio, forcing an implicit retry
+            # that DOES produce the real greeting ~0.6-0.7s later. Not a
+            # delay by itself (the real greeting still starts at the normal
+            # ~1s floor) but pollutes the transcript log with a blank line.
+            logger.info("[bot] empty-content turn ignored (likely spurious VAD interruption at call start, see README)")
+            return
         logger.info(f"assistant: {message.content}")
         if end_call_state.ending and not end_call_state.ended:
             # This turn just finished speaking (confirmed live: this event
