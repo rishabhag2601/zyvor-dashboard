@@ -302,6 +302,36 @@ def make_end_call_tool(state: EndCallState):
     return end_call
 
 
+# How long to withhold customer audio from OpenAI after connect. Root-caused
+# 2026-09-23 (call f6b223a4, order #3413): a spurious near-instant false
+# "user started speaking" VAD event — seen firing 70-270ms after response
+# creation across multiple calls this session, always right at connect, way
+# too fast to be real speech — normally gets cleanly absorbed as a harmless
+# empty-content retry, but this once left the ORIGINAL greeting response
+# un-cancelled server-side, so it kept generating and played a second
+# identical audio item back-to-back (confirmed via a single continuous "Bot
+# started/stopped speaking" pair spanning ~2x a normal greeting's length,
+# with the underlying response switching output_index 0 -> 1 mid-stream —
+# not a logging artifact, the greeting was genuinely spoken twice). Since we
+# use OpenAI's own server-side VAD (not manual mode), pipecat's interruption
+# handler intentionally does NOT send a manual response.cancel — it trusts
+# the server to truncate on its own VAD, which is what didn't happen
+# cleanly this time. Rather than fight that, remove the trigger entirely:
+# withhold audio INPUT (never affects the greeting's own OUTPUT audio) for
+# this window, so whatever connect-time artifact is causing the false
+# trigger never reaches OpenAI's VAD at all. 0.6s comfortably covers every
+# observed false-trigger timing (worst seen: 270ms) while a real human could
+# not plausibly start speaking (telephony round-trip + reaction time) before
+# the greeting itself starts playing (~1-1.5s post-connect, unaffected).
+CALL_START_AUDIO_MUTE_SECS = 0.6
+
+
+async def _unpause_audio_input_after_delay(llm: OpenAIRealtimeLLMService) -> None:
+    await asyncio.sleep(CALL_START_AUDIO_MUTE_SECS)
+    llm.set_audio_input_paused(False)
+    logger.info(f"[bot] audio input unpaused after {CALL_START_AUDIO_MUTE_SECS}s call-start mute window")
+
+
 async def _finish_call(worker, call_uuid: str | None, state: EndCallState) -> None:
     if state.ended:
         return
@@ -347,6 +377,10 @@ async def run_bot(transport: BaseTransport, handle_sigint: bool, order: dict, ca
 
     llm = OpenAIRealtimeLLMService(
         api_key=os.environ["OPENAI_API_KEY"],
+        # Starts with audio INPUT paused (output/greeting audio is unaffected
+        # — this only withholds what WE send TO OpenAI) — see the unpause
+        # task below for why.
+        start_audio_paused=True,
         settings=OpenAIRealtimeLLMService.Settings(
             model=REALTIME_MODEL,
             system_instruction=system_instruction,
@@ -445,6 +479,7 @@ async def run_bot(transport: BaseTransport, handle_sigint: bool, order: dict, ca
         # LLMRunFrame with no prior user message triggers a response purely
         # from the system instruction's "OPENING" section above.
         await worker.queue_frames([LLMRunFrame()])
+        asyncio.create_task(_unpause_audio_input_after_delay(llm))
 
     @transport.event_handler("on_client_disconnected")
     async def on_client_disconnected(transport, client):
