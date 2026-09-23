@@ -151,6 +151,19 @@ Do NOT state the COD amount in the opening.
 - Response unclear or ambiguous → gently ask once more, simply. If still unclear, treat as
   unclear and wrap up politely.
 
+# CONFIRMATION/CANCELLATION REQUIRE CLEAR CONSENT — NEVER ASSUME
+- Confirming or cancelling the order are CONSEQUENTIAL actions (they affect real shipping and
+  money). NEVER say "order confirm ho gaya" or treat the order as cancelled unless you heard a
+  CLEAR, UNAMBIGUOUS answer — a real "haan" / "yes" / "confirm kar do" / "bilkul" for confirm, or
+  a real explicit cancel request for cancel.
+- If what you heard is unclear, garbled, off-topic, nonsensical, silence, or doesn't sound like a
+  real answer to your question — that is NOT a yes and NOT a no. Do NOT confirm, do NOT cancel.
+  Ask again, clearly: "Mujhe thoda samajh nahi aaya — kya aap is order ko confirm karna chahte
+  hain? Haan ya na bata dijiye." Only act once you get a real, clear answer.
+- When genuinely unsure whether what you heard counts as clear consent, ALWAYS choose to ask
+  again over guessing. Confirming or cancelling on a guess is a worse mistake than asking one
+  extra time.
+
 # ENDING THE CALL
 - When the conversation is genuinely done, your FINAL turn must ALWAYS contain a complete warm
   goodbye — never just a bare acknowledgment like "theek hai, main note kar deti hoon" alone.
@@ -367,7 +380,18 @@ async def run_bot(transport: BaseTransport, handle_sigint: bool, order: dict, ca
                         # transcripts — logged in on_user_turn_message_added
                         # below. gpt-4o-transcribe over whisper-1: better
                         # Hindi/Hinglish accuracy for this call's language mix.
-                        transcription=InputAudioTranscription(model="gpt-4o-transcribe"),
+                        # language="hi" hints the model toward Hindi/Hinglish
+                        # instead of hallucinating whatever language a noise
+                        # burst pattern-matches to — a real test call (order
+                        # #3413, call 0a3252fd) got "嗯。 괜찐아." and "Иди за
+                        # следом." transcribed from background noise, and the
+                        # second one got treated as an unclear response,
+                        # nearly causing a false confirm (see the new
+                        # CONFIRMATION/CANCELLATION prompt section above,
+                        # which is the actual fix for that risk — this hint
+                        # only reduces how often garbage like this occurs at
+                        # all, it doesn't replace the consent-safety rule).
+                        transcription=InputAudioTranscription(model="gpt-4o-transcribe", language="hi"),
                     ),
                 ),
             ),
