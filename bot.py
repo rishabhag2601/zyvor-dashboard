@@ -234,6 +234,8 @@ Do NOT state the COD amount in the opening.
   end by itself — you must call `end_call`).
 - Every ending must include this warm goodbye (never end on just an acknowledgment). Say it
   ONCE, don't repeat or linger.
+- Never talk ABOUT the goodbye or the call ("ek chhota sa goodbye bol deti hoon", "call
+  close kar rahi hoon", "main call band kar rahi hoon") — just say the goodbye itself.
 - SELF-CHECK before calling `end_call`: does the text you are about to speak in THIS turn
   contain BOTH "dhanyavaad" (or "thank you") AND a well-wish like "din shubh ho"? If either is
   missing, this is NOT the warm goodbye yet — finish it first, in the SAME turn, before calling
@@ -241,6 +243,9 @@ Do NOT state the COD amount in the opening.
   goodbye — never call `end_call` right after one of those alone.
 
 # ABSOLUTE RULES
+- Reply in the language the customer used in their LAST message — English gets English,
+  Hindi gets Hindi, a mix gets a mix — even when the rest of the call was in another language.
+  Never make them ask twice.
 - Never invent a price, product, or any data — use only tool responses and call variables.
 - Never confirm or cancel without CLEAR explicit customer intent — unclear = ask again.
 - Never offer/mention cancellation unless the customer explicitly asks.
@@ -377,7 +382,9 @@ def is_warm_goodbye(text: str) -> bool:
 # next turn, was never heard. A turn with none of these words is not the
 # goodbye, so we wait for the next one (the watchdog still bounds the wait).
 _GOODBYE_ANY = _GOODBYE_THANKS + _GOODBYE_WISH + (
-    "bye", "take care", "alvida",
+    # Not bare "bye": it matched "ek chhota sa goodbye bol deti hoon" (call
+    # 5851890c), a line ANNOUNCING the goodbye, and hung up before it.
+    "take care", "alvida", "good night", "goodnight",
     "നന്ദി",  # Malayalam
     "நன்றி",  # Tamil
     "ధన్యవాద",  # Telugu
@@ -610,18 +617,25 @@ def build_llm(order: dict) -> "PrewarmableRealtimeLLMService":
                         # transcripts — logged in on_user_turn_message_added
                         # below. gpt-4o-transcribe over whisper-1: better
                         # Hindi/Hinglish accuracy for this call's language mix.
-                        # language="hi" hints the model toward Hindi/Hinglish
-                        # instead of hallucinating whatever language a noise
-                        # burst pattern-matches to — a real test call (order
-                        # #3413, call 0a3252fd) got "嗯。 괜찐아." and "Иди за
-                        # следом." transcribed from background noise, and the
-                        # second one got treated as an unclear response,
-                        # nearly causing a false confirm (see the new
-                        # CONFIRMATION/CANCELLATION prompt section above,
-                        # which is the actual fix for that risk — this hint
-                        # only reduces how often garbage like this occurs at
-                        # all, it doesn't replace the consent-safety rule).
-                        transcription=InputAudioTranscription(model="gpt-4o-transcribe", language="hi"),
+                        # Steered by a prompt, not a language lock. The old
+                        # language="hi" (added after call 0a3252fd transcribed
+                        # background noise as Korean/Russian) forced every
+                        # language into Hindi: on 2026-09-24 the customer's
+                        # English came out transliterated ("इनोवो होल्ड ऑर्डर
+                        # फॉर नाउ") or even translated, so the logs could not
+                        # show which language was actually spoken. This
+                        # transcript is for logs only; the model replies from
+                        # the audio itself.
+                        transcription=InputAudioTranscription(
+                            model="gpt-4o-transcribe",
+                            prompt=(
+                                "Phone call with an Indian customer about a jewelry order. The customer "
+                                "may speak Hindi, English, Hinglish, or another Indian language such as "
+                                "Punjabi, Tamil, Telugu, Malayalam, Kannada, Bengali, Marathi or Gujarati, "
+                                "and may switch between them. Transcribe exactly what is said in the "
+                                "language spoken; do not translate."
+                            ),
+                        ),
                     ),
                 ),
             ),
