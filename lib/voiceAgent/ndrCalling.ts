@@ -82,11 +82,13 @@ export interface TriggerNdrCallOptions {
   dryRun?: boolean;
 }
 
-// Courier reasons that mean "the address is the problem" — these calls
-// confirm the address on file before agreeing a re-delivery slot. Seen live
-// on Zyvor's NDR list: "CONSIGNEE'S ADDRESS INCOMPLETE/INCORRECT", "NO SUCH
-// CONSIGNEE AT THE GIVEN ADDRESS".
-const ADDRESS_ISSUE_RE = /address|no such consignee|unable to locate|not locat|landmark|wrong (?:area|location|pincode)/i;
+// Courier reasons that mean "the address itself is incomplete/incorrect" —
+// only these calls read back and verify the address on file before agreeing
+// a re-delivery slot (per the store owner, 2026-09-24). Everything else —
+// incl. "NO SUCH CONSIGNEE AT THE GIVEN ADDRESS", which originally matched
+// here too — uses the standard re-delivery confirmation flow. Seen live:
+// "CONSIGNEE'S ADDRESS INCOMPLETE/INCORRECT".
+const ADDRESS_ISSUE_RE = /address\W*(?:is\W*)?(?:incomplete|incorrect|insufficient|wrong)|(?:incomplete|incorrect|insufficient|wrong)\W*address/i;
 export function isAddressIssue(reason: string | null | undefined): boolean {
   return !!reason && ADDRESS_ISSUE_RE.test(reason);
 }
