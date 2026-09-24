@@ -12,6 +12,8 @@
 # prompt and tools in bot.py stay untouched.
 
 from loguru import logger
+
+from language import DIFFICULTY_SIGNALS, language_hint_section
 from pipecat.services.llm_service import FunctionCallParams
 
 # Extra /start fields this mode uses, on top of bot.py's order fields.
@@ -116,12 +118,7 @@ jaayega ki kal subah 11 se 12 ke beech delivery try kare, woh aapko usi time cal
 - If you didn't understand, apologise once and ask again (Hindi: "Maaf kijiyega, main samajh
   nahi paayi... aap kya keh rahe the?"). Never loop on this; short replies like "haan",
   "ji", "yes", "theek hai" answering your question mean yes.
-- If you can't follow what they're saying — it sounds like another language, or you've already
-  failed to understand them once — do NOT repeat "I didn't understand". Instead ask which
-  language they'd like to talk in, in simple Hindi and English together: "Aap kis language mein
-  baat karna chahenge — Hindi, English, Malayalam, Tamil, Telugu, Kannada...? Which language
-  would you like to speak?" Then continue fully in the language they choose. Customers from
-  Kerala, Tamil Nadu, Karnataka, Andhra etc. often speak their own language first.
+{difficulty_signals}
 
 # ENDING THE CALL
 - When done (re-delivery agreed, they refused, wrong person, or they can't talk), say ONE brief
@@ -184,7 +181,7 @@ time, confirm back, close):
 
 
 def build_ndr_instruction(order: dict) -> str:
-    base = _build_ndr_base(order)
+    base = _build_ndr_base(order) + language_hint_section(order.get("delivery_state"))
     if order.get("address_issue") == "yes" and order.get("delivery_address"):
         base += ADDRESS_SECTION_TEMPLATE.format(
             delivery_address=order.get("delivery_address"),
@@ -204,6 +201,7 @@ def _build_ndr_base(order: dict) -> str:
         ndr_reason=order.get("ndr_reason") or "delivery could not be completed",
         today=order.get("today") or "today",
         tomorrow=order.get("tomorrow") or "tomorrow",
+        difficulty_signals=DIFFICULTY_SIGNALS,
     )
 
 

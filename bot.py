@@ -42,6 +42,8 @@ from pipecat.services.openai.realtime.events import (
     Reasoning,
     SessionProperties,
     TurnDetection,
+    SemanticTurnDetection,
+    InputAudioNoiseReduction,
 )
 from pipecat.services.openai.realtime.llm import OpenAIRealtimeLLMService
 from pipecat.transports.base_transport import BaseTransport
@@ -52,6 +54,7 @@ from websockets.asyncio.client import connect as websocket_connect
 
 from tools import call_zyvor_tool
 from ndr import build_ndr_instruction, make_ndr_end_call_tool
+from language import DIFFICULTY_SIGNALS, language_hint_section
 
 load_dotenv(override=True)
 
@@ -144,12 +147,7 @@ Use the CATEGORY word, not the full product name. Do NOT state the COD amount in
   Apologise that you didn't catch it and ask what they're asking (in Hindi: "Maaf kijiyega,
   main samajh nahi paayi... aap kya pooch rahe hain?"), then wait.
 - Say "I didn't understand" at most ONCE in a row. Short replies are NOT unclear.
-- If you can't follow what they're saying — it sounds like another language, or you've already
-  failed to understand them once — do NOT repeat "I didn't understand". Instead ask which
-  language they'd like to talk in, in simple Hindi and English together: "Aap kis language mein
-  baat karna chahenge — Hindi, English, Malayalam, Tamil, Telugu, Kannada...? Which language
-  would you like to speak?" Then continue fully in the language they choose. Customers from
-  Kerala, Tamil Nadu, Karnataka, Andhra etc. often speak their own language first.
+{difficulty_signals}
 - A short YES as the answer to your confirm question IS the confirmation: "haan", "haan ji",
   "ji", "yes", "confirm", "confirm kar do", "kar do", "theek hai", "okay" right after you asked
   whether they want to confirm → the order is CONFIRMED. Do not ask again, do not start
@@ -271,7 +269,8 @@ def build_system_instruction(order: dict) -> str:
         item_name=order.get("item_name") or "item",
         item_category=order.get("item_category") or "order",
         cod_amount=order.get("cod_amount") or "the amount shown on your order",
-    )
+        difficulty_signals=DIFFICULTY_SIGNALS,
+    ) + language_hint_section(order.get("delivery_state"))
 
 
 def make_order_lookup_tool(order_id: str, phone: str | None):
@@ -723,6 +722,23 @@ class PrewarmableRealtimeLLMService(OpenAIRealtimeLLMService):
         await super()._connect()
 
 
+# Turn detection. "semantic" (default since 2026-09-24): OpenAI's semantic VAD
+# decides the customer has finished by what they said, not just by a pause,
+# and with eagerness "low" waits them out — on NDR call #3225 (Jharkhand,
+# noisy line) plain server VAD kept treating noise / half-sentences as a
+# finished turn and cutting the agent off mid-reply ("Acha, samajh gay…",
+# "main aapke liye a…"). OPENAI_TURN_DETECTION=server restores the previous
+# server VAD (threshold 0.6) without a code change.
+TURN_DETECTION_MODE = os.getenv("OPENAI_TURN_DETECTION", "semantic")
+SEMANTIC_EAGERNESS = os.getenv("OPENAI_SEMANTIC_EAGERNESS", "low")
+
+
+def _turn_detection():
+    if TURN_DETECTION_MODE == "server":
+        return TurnDetection(threshold=0.6)
+    return SemanticTurnDetection(eagerness=SEMANTIC_EAGERNESS)
+
+
 def build_llm(order: dict) -> "PrewarmableRealtimeLLMService":
     """Builds this call's realtime LLM service. Split out of run_bot so
     server.py can build it and pre-connect it while the phone is still
@@ -761,7 +777,13 @@ def build_llm(order: dict) -> "PrewarmableRealtimeLLMService":
                     # barge-in's actual VAD confidence, so real interruptions
                     # are unaffected.
                     input=AudioInput(
-                        turn_detection=TurnDetection(threshold=0.6),
+                        turn_detection=_turn_detection(),
+                        # OpenAI-side noise reduction on the customer's audio
+                        # before VAD/model see it — phone handset = near_field.
+                        # Added 2026-09-24 with semantic VAD (see
+                        # _turn_detection) after call #3225's replies kept
+                        # being cut off by line noise.
+                        noise_reduction=InputAudioNoiseReduction(type="near_field"),
                         # Customer-side STT, off by default on OpenAI Realtime
                         # (only assistant speech is transcribed for free, via
                         # the model's own output text). Needed for two-sided
