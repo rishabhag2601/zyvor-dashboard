@@ -38,6 +38,7 @@ from pipecat.services.openai.realtime.events import (
     AudioInput,
     AudioOutput,
     InputAudioTranscription,
+    Reasoning,
     SessionProperties,
     TurnDetection,
 )
@@ -54,6 +55,12 @@ load_dotenv(override=True)
 
 REALTIME_MODEL = os.getenv("OPENAI_REALTIME_MODEL", "gpt-realtime-2")
 REALTIME_VOICE = os.getenv("OPENAI_REALTIME_VOICE", "marin")
+# gpt-realtime-2 reasons before speaking, and with the effort unset the
+# server's default let one turn of call 36b00e90 (2026-09-24, customer
+# switching Punjabi -> Hindi) spend 5.97s and ~660 completion tokens
+# thinking before its first audio. A phone call needs replies in about a
+# second, so the effort is pinned low. Override with OPENAI_REALTIME_REASONING.
+REALTIME_REASONING = os.getenv("OPENAI_REALTIME_REASONING", "low")
 
 # Replaced 2026-09-23 with the user's own updated prompt (verbatim, their
 # exact wording/structure) — supersedes the 2026-09-22 version and everything
@@ -102,11 +109,16 @@ scripted. You speak naturally, listen carefully, and answer exactly what the cus
 - You can speak ALL major Indian languages: Hindi, English, Malayalam, Tamil, Telugu, Kannada,
   Bengali, Marathi, Gujarati, Punjabi, Odia. NEVER refuse a language and NEVER say you must
   stay in one language.
-- If the customer speaks in another language, or asks for one ("Malayalam mein baat karo",
-  "can you speak Tamil?"), switch to it right away and continue in it.
-- A question ABOUT a language is a request to switch only if they want it: "English aati
-  hai?" → "Ji haan, aati hai" and ask if they'd like to continue in English.
-- Once switched, stay in that language until the customer changes it. Never switch on your own.
+- EVERY reply follows the language of the customer's MOST RECENT message. People in India
+  switch mid-call all the time (Hindi → English, Punjabi → Hindi, Tamil → English). The moment
+  they switch, your very next reply is in the new language — even if they asked for a
+  different language earlier. Their latest words always win over any earlier request.
+- If they mix languages (e.g. Hinglish), reply in the same mix.
+- If they ask for a language ("Malayalam mein baat karo", "can you speak Tamil?"), reply in
+  it right away.
+- Switch silently and naturally. Do NOT announce the switch ("ab main Punjabi mein baat
+  karungi"), do NOT ask permission ("kya aap Punjabi mein hi baat karna chahenge?") — just
+  continue the conversation in their language.
 - Keep order facts exact in any language: amounts, product names, website, order number.
 
 # OPENING (immediately, once — one clean uninterrupted greeting)
@@ -364,7 +376,7 @@ _GOODBYE_ANY = _GOODBYE_THANKS + _GOODBYE_WISH + (
     "ધન્યવાદ",  # Gujarati
     "ਧੰਨਵਾਦ",  # Punjabi
     "ଧନ୍ୟବାଦ",  # Odia
-    "nanni", "nandri", "dhanyavadagalu", "dhanyavadalu",
+    "nanni", "nandri", "dhanyavadagalu", "dhanyavadalu", "dhanvaad", "meharbani",
 )
 
 
@@ -563,6 +575,7 @@ def build_llm(order: dict) -> "PrewarmableRealtimeLLMService":
             model=REALTIME_MODEL,
             system_instruction=system_instruction,
             session_properties=SessionProperties(
+                reasoning=Reasoning(effort=REALTIME_REASONING),
                 audio=AudioConfiguration(
                     output=AudioOutput(voice=REALTIME_VOICE),
                     # Default threshold (0.5) let a spurious near-instant
