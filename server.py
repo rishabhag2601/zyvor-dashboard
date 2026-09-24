@@ -30,6 +30,16 @@ from recording import start_recording
 
 load_dotenv(override=True)
 
+# Imported at startup, not inside /ws: loading pipecat + bot took ~0.6s and
+# was paid by the first call after every restart, during the customer's
+# pre-greeting silence (call c0fb7c27, 2026-09-24).
+import uuid  # noqa: E402
+
+from loguru import logger  # noqa: E402
+from pipecat.runner.types import WebSocketRunnerArguments  # noqa: E402
+
+from bot import bot, build_llm  # noqa: E402
+
 PORT = int(os.getenv("PORT", "7860"))
 
 # Fields /start accepts as this call's order context — passed straight
@@ -38,6 +48,56 @@ PORT = int(os.getenv("PORT", "7860"))
 # phone_number itself (the actual dial target); a bare {"phone_number": ...}
 # still works for smoke-testing, just with a generic greeting.
 ORDER_FIELDS = ["customer_name", "order_id", "item_name", "item_category", "cod_amount"]
+
+# Key carried inside the order JSON from /start to /ws so the answered call
+# can find the OpenAI session pre-connected for it during the ring. Stripped
+# before the order reaches the bot or the call log.
+PREWARM_KEY = "_prewarm_id"
+# An unanswered call's prewarmed session is closed after this long.
+PREWARM_TTL_SECS = 120.0
+# How long an answered call waits for a prewarm still in flight before it
+# gives up on it and connects normally.
+PREWARM_ADOPT_WAIT_SECS = 5.0
+
+_prewarms: dict[str, asyncio.Task] = {}
+
+
+async def _prewarm(prewarm_id: str, order: dict):
+    t0 = asyncio.get_running_loop().time()
+    llm = build_llm(order)
+    await llm.prewarm()
+    logger.info(f"[prewarm] {prewarm_id} ready in {(asyncio.get_running_loop().time() - t0) * 1000:.0f}ms")
+    return llm
+
+
+async def _expire_prewarm(prewarm_id: str) -> None:
+    await asyncio.sleep(PREWARM_TTL_SECS)
+    task = _prewarms.pop(prewarm_id, None)
+    if task and task.done() and not task.cancelled() and not task.exception():
+        await task.result().close_unused()
+        logger.info(f"[prewarm] {prewarm_id} expired unused, closed")
+    elif task and not task.done():
+        task.cancel()
+
+
+def _start_prewarm(order: dict) -> str:
+    prewarm_id = uuid.uuid4().hex
+    _prewarms[prewarm_id] = asyncio.create_task(_prewarm(prewarm_id, order))
+    asyncio.create_task(_expire_prewarm(prewarm_id))
+    return prewarm_id
+
+
+async def _claim_prewarm(prewarm_id: str | None):
+    """Returns the pre-connected LLM for this call, or None (the bot then
+    connects the normal way). Never raises."""
+    task = _prewarms.pop(prewarm_id, None) if prewarm_id else None
+    if task is None:
+        return None
+    try:
+        return await asyncio.wait_for(asyncio.shield(task), PREWARM_ADOPT_WAIT_SECS)
+    except Exception as e:
+        logger.warning(f"[prewarm] {prewarm_id} unusable, connecting normally: {e!r}")
+        return None
 
 
 async def make_plivo_call(session: aiohttp.ClientSession, to_number: str, from_number: str, answer_url: str) -> dict:
@@ -104,6 +164,8 @@ async def initiate_outbound_call(request: Request) -> JSONResponse:
 
     order = {k: data[k] for k in ORDER_FIELDS if data.get(k)}
     order["customer_phone"] = phone_number
+    # Connect + configure the OpenAI session now, while the phone rings.
+    prewarm_id = _start_prewarm(dict(order))
 
     # Host header comes through as our own public domain (nginx passes it
     # through — see the nginx vhost this service is deployed behind), so the
@@ -117,13 +179,18 @@ async def initiate_outbound_call(request: Request) -> JSONResponse:
     # this value gets embedded in a URL inside XML Plivo parses and then
     # re-embedded in a second URL (the WebSocket URL) inside that XML, so it
     # needs to survive two rounds of URL handling without corruption.
-    order_encoded = urllib.parse.quote(base64.urlsafe_b64encode(json.dumps(order).encode("utf-8")).decode("utf-8"))
+    order_encoded = urllib.parse.quote(
+        base64.urlsafe_b64encode(json.dumps({**order, PREWARM_KEY: prewarm_id}).encode("utf-8")).decode("utf-8")
+    )
     answer_url = f"{protocol}://{host}/answer?order={order_encoded}"
 
     try:
         call_result = await make_plivo_call(request.app.state.session, phone_number, from_number, answer_url)
     except Exception as e:
         print(f"Error initiating Plivo call: {e}")
+        task = _prewarms.pop(prewarm_id, None)
+        if task:
+            task.cancel()
         raise HTTPException(status_code=500, detail=f"Failed to initiate call: {e}")
 
     call_uuid = call_result.get("request_uuid") or call_result.get("message_uuid") or "unknown"
@@ -142,6 +209,7 @@ async def get_answer_xml(request: Request, order: str = Query(None), CallUUID: s
     Record API's precondition (it records an in-progress call by call_uuid,
     as opposed to the Record-XML-inside-<Dial> approach, which doesn't fit
     our audio-streaming setup)."""
+    logger.info(f"[timing] /answer fetched by Plivo (call answered) CallUUID={CallUUID}")
     host = request.headers.get("host")
     if not host:
         raise HTTPException(status_code=400, detail="Unable to determine server host")
@@ -158,6 +226,7 @@ async def get_answer_xml(request: Request, order: str = Query(None), CallUUID: s
         if order:
             try:
                 order_data = json.loads(base64.urlsafe_b64decode(order).decode("utf-8"))
+                order_data.pop(PREWARM_KEY, None)
             except Exception as e:
                 print(f"Error decoding order data for recording log: {e}")
         storage.save_call_started(CallUUID, order_data)
@@ -191,7 +260,7 @@ async def _trigger_recording_and_log(call_uuid: str, callback_url: str) -> None:
 async def websocket_endpoint(websocket: WebSocket, order: str = Query(None)):
     """Plivo's bidirectional media-stream WebSocket — bridges into bot.py."""
     await websocket.accept()
-    print("WebSocket connection accepted for outbound call")
+    logger.info("[timing] /ws media stream accepted")
 
     order_data = {}
     if order:
@@ -200,15 +269,14 @@ async def websocket_endpoint(websocket: WebSocket, order: str = Query(None)):
         except Exception as e:
             print(f"Error decoding order data: {e}")
 
+    llm = await _claim_prewarm(order_data.pop(PREWARM_KEY, None))
     try:
-        from pipecat.runner.types import WebSocketRunnerArguments
-
-        from bot import bot
-
         runner_args = WebSocketRunnerArguments(websocket=websocket, body=order_data)
-        await bot(runner_args)
+        await bot(runner_args, llm)
     except Exception as e:
         print(f"Error in WebSocket endpoint: {e}")
+        if llm:
+            await llm.close_unused()
         await websocket.close()
 
 

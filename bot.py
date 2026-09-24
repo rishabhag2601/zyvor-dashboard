@@ -14,6 +14,7 @@
 #     tool-calling pattern with OpenAIRealtimeLLMService)
 
 import asyncio
+import json
 import os
 
 import aiohttp
@@ -45,6 +46,7 @@ from pipecat.transports.base_transport import BaseTransport
 from pipecat.transports.websocket.fastapi import FastAPIWebsocketParams
 from pipecat.turns.user_turn_strategies import ExternalUserTurnStrategies
 from pipecat.workers.runner import WorkerRunner
+from websockets.asyncio.client import connect as websocket_connect
 
 from tools import call_zyvor_tool
 
@@ -433,11 +435,72 @@ async def _end_call_fallback_watchdog(
             return
 
 
-async def run_bot(transport: BaseTransport, handle_sigint: bool, order: dict, call_uuid: str | None):
-    system_instruction = build_system_instruction(order)
-    logger.info(f"Order context for this call: {order}")
+# Pre-connect, added 2026-09-24. Customer reported a 3-4s silence between
+# picking up and the greeting. Measured on call c0fb7c27: 1240ms was the
+# OpenAI Realtime WebSocket connect (pipecat opens it in setup(), i.e. only
+# once the answered call's media stream arrives), then another ~800ms
+# waiting for session.created -> session.update -> session.updated before
+# the greeting could even be requested, then the model's own ~0.9s to first
+# audio. The connect + session handshake depend only on the order data,
+# which we have at /start, so server.py now runs them during the ring
+# (prewarm()), and the answered call adopts the already-configured socket.
+# Only the model's own time to first audio is left after pickup.
+class PrewarmableRealtimeLLMService(OpenAIRealtimeLLMService):
+    _prewarmed = False
 
-    llm = OpenAIRealtimeLLMService(
+    async def prewarm(self, timeout: float = 15.0) -> None:
+        """Open the Realtime socket and apply the session config before the
+        pipeline exists. Raises on failure; the caller then falls back to a
+        normal connect at call start."""
+        self._websocket = await websocket_connect(
+            uri=self.base_url,
+            additional_headers={"Authorization": f"Bearer {self.api_key}"},
+        )
+        try:
+            async with asyncio.timeout(timeout):
+                await self._recv_until("session.created")
+                # No context yet, so this carries instructions + audio config
+                # only. Tools go out with the session.update pipecat sends
+                # right before the first response.create.
+                await self._send_session_update()
+                await self._recv_until("session.updated")
+        except BaseException:
+            await self._websocket.close()
+            self._websocket = None
+            raise
+        self._prewarmed = True
+
+    async def _recv_until(self, event_type: str) -> None:
+        while True:
+            evt = json.loads(await self._websocket.recv())
+            if evt.get("type") == "error":
+                raise RuntimeError(f"OpenAI Realtime error during prewarm: {evt.get('error')}")
+            if evt.get("type") == event_type:
+                return
+
+    async def close_unused(self) -> None:
+        """Close a prewarmed socket that no call ever adopted."""
+        if self._websocket and not self._receive_task:
+            await self._websocket.close()
+            self._websocket = None
+
+    async def _connect(self):
+        if self._prewarmed and self._websocket and not self._receive_task:
+            # Adopt the ready socket: start pipecat's normal event reader and
+            # mark the session configured, since session.updated already came.
+            self._receive_task = self.create_task(self._receive_task_handler())
+            self._api_session_ready = True
+            logger.info("[prewarm] adopted pre-connected OpenAI Realtime session")
+            return
+        await super()._connect()
+
+
+def build_llm(order: dict) -> "PrewarmableRealtimeLLMService":
+    """Builds this call's realtime LLM service. Split out of run_bot so
+    server.py can build it and pre-connect it while the phone is still
+    ringing (see PrewarmableRealtimeLLMService)."""
+    system_instruction = build_system_instruction(order)
+    return PrewarmableRealtimeLLMService(
         api_key=os.environ["OPENAI_API_KEY"],
         # Starts with audio INPUT paused (output/greeting audio is unaffected
         # — this only withholds what WE send TO OpenAI) — see the unpause
@@ -488,6 +551,19 @@ async def run_bot(transport: BaseTransport, handle_sigint: bool, order: dict, ca
             ),
         ),
     )
+
+
+
+async def run_bot(
+    transport: BaseTransport,
+    handle_sigint: bool,
+    order: dict,
+    call_uuid: str | None,
+    llm: "PrewarmableRealtimeLLMService | None" = None,
+):
+    logger.info(f"Order context for this call: {order}")
+    if llm is None:
+        llm = build_llm(order)
 
     order_lookup = make_order_lookup_tool(order.get("order_id") or "", order.get("customer_phone"))
     worker_holder: dict = {}  # filled in once `worker` exists below — end_call/the watchdog are registered before that, but only ever run live, well after
@@ -599,8 +675,9 @@ async def run_bot(transport: BaseTransport, handle_sigint: bool, order: dict, ca
     await runner.run()
 
 
-async def bot(runner_args: RunnerArguments):
-    """Entry point invoked per-call by server.py's /ws endpoint."""
+async def bot(runner_args: RunnerArguments, llm: "PrewarmableRealtimeLLMService | None" = None):
+    """Entry point invoked per-call by server.py's /ws endpoint. `llm` is the
+    service server.py pre-connected during the ring, if that succeeded."""
     transport_params = {
         "plivo": lambda: FastAPIWebsocketParams(
             audio_in_enabled=True,
@@ -629,4 +706,4 @@ async def bot(runner_args: RunnerArguments):
     # backup hangup path (see hangup_plivo_call/make_end_call_tool above).
     call_uuid = runner_args.call_data.call_id if runner_args.call_data else None
 
-    await run_bot(transport, runner_args.handle_sigint, order, call_uuid)
+    await run_bot(transport, runner_args.handle_sigint, order, call_uuid, llm)
