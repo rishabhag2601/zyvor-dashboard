@@ -4323,7 +4323,7 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
                               {rs?.busy ? "…" : "Mark RTO"}
                             </button>
                           </div>
-                          {aiCallingAvailable && o.order && effectiveAi(o) && effectiveAi(o)?.status !== "CALLING" && (
+                          {aiCallingAvailable && o.order && (
                             <button onClick={() => setTranscriptOrder(o.order)} style={{ ...menuItem, width: "auto", alignSelf: "flex-start", display: "inline-block", border: `1px solid ${C.border}`, borderRadius: "6px", padding: "4px 10px", color: "#4f46e5" }}>
                               📝 Call transcript
                             </button>
