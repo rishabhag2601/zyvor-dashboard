@@ -26,13 +26,15 @@ export async function GET(req: NextRequest) {
   const callNumberRaw = req.nextUrl.searchParams.get("callNumber");
   const callNumber = callNumberRaw ? parseInt(callNumberRaw, 10) : NaN;
   const timestampRaw = req.nextUrl.searchParams.get("timestamp"); // ISO string parsed out of the comment text itself, for disambiguation
+  // "cancelled" (the original use) or "confirmed" (AI-confirmed calls, added 2026-09-24).
+  const outcome = req.nextUrl.searchParams.get("outcome") === "confirmed" ? "confirmed" : "cancelled";
   if (!orderId || !Number.isFinite(callNumber)) {
     return NextResponse.json({ ok: false, error: "orderId and callNumber are required" }, { status: 400 });
   }
 
   const db = getDb(brand);
   const candidates = await db.voiceAgentLog.findMany({
-    where: { brand, orderId, endpoint: { in: [...CALL_RESULT_ENDPOINTS] }, outcome: "cancelled", callNumber },
+    where: { brand, orderId, endpoint: { in: [...CALL_RESULT_ENDPOINTS] }, outcome, callNumber },
     orderBy: { createdAt: "desc" },
   });
   if (candidates.length === 0) {
@@ -50,7 +52,11 @@ export async function GET(req: NextRequest) {
 
   let audioUrl: string | null = null;
   let audioError: string | null = null;
-  if (row.interactionId) {
+  if (row.endpoint === "plivo-webhook") {
+    // Our own Plivo agent: its recordings are kept by the agent service, not
+    // in Sarvam's Analytics API, so there's nothing to fetch from here yet.
+    audioError = "Recording playback isn't available here for calls made by the new voice agent — the transcript below is the full call.";
+  } else if (row.interactionId) {
     const rec = await fetchCallRecordingUrl(row.interactionId, row.createdAt);
     audioUrl = rec.audioUrl;
     audioError = rec.error;

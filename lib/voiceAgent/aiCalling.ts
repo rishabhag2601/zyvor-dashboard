@@ -195,6 +195,11 @@ export async function applyAiCallOutcome(orderName: string, shipment: ShipmentLi
   if (raw === "confirmed") {
     const risk = await assessCustomerRtoRisk(orderName, phone);
     const outcome: AiCallOutcome = risk.risky ? AI_CONFIRMED_PARTIAL : "confirmed";
+    // A plain confirm also leaves a note (the risky one below always did), so
+    // staff can open the call's transcript from Shipping's Comments column.
+    if (!risk.risky) {
+      await flagOrderComment(orderName, `🤖 AI Call: customer confirmed (call ${attempts + 1}) — ${new Date().toISOString()}. Order confirmed.`).catch(() => {});
+    }
     await db.aiCallOrder.upsert({
       where: { brand_orderName: { brand: VOICE_AGENT_BRAND, orderName } },
       create: { brand: VOICE_AGENT_BRAND, orderName, attempts: attempts + 1, outcome, outcomeAttempt: attempts + 1 },
