@@ -28,11 +28,19 @@ function toE164India(raw: string): string | null {
   return last10.length === 10 ? `+91${last10}` : null;
 }
 
-function webhookUrl(): string | null {
-  const secret = process.env.SARVAM_WEBHOOK_SECRET;
+function webhookUrl(route: "sarvam-webhook" | "plivo-webhook", secret: string | undefined): string | null {
   if (!secret) return null;
   const base = (process.env.APP_URL ?? "https://tech.zyvor.fashion").replace(/\/+$/, "");
-  return `${base}/api/voice-agent/sarvam-webhook?secret=${encodeURIComponent(secret)}`;
+  return `${base}/api/voice-agent/${route}?secret=${encodeURIComponent(secret)}`;
+}
+
+// Which voice agent places the call. "sarvam" (Sarvam Instant Outbound) was
+// the only option until 2026-09-24; "plivo" is our own Plivo + OpenAI
+// Realtime agent (~/voice-agent, voice.zyvor.fashion). Switchable by env so
+// rolling back is one line + restart, no code change.
+export type VoiceAgentProvider = "sarvam" | "plivo";
+export function getVoiceAgentProvider(): VoiceAgentProvider {
+  return process.env.VOICE_AGENT_PROVIDER === "plivo" ? "plivo" : "sarvam";
 }
 
 // Triggers one real outbound call via Sarvam's Instant Outbound API for a
@@ -48,21 +56,32 @@ function webhookUrl(): string | null {
 // button / New Orders bulk-call queue (next build phase, see CLAUDE.md TODO)
 // is what will call this. Nothing in this codebase invokes it automatically.
 export async function triggerZyvorCall(orderIdRaw: string): Promise<TriggerCallResult> {
+  const provider = getVoiceAgentProvider();
   const apiKey = process.env.SARVAM_API_KEY;
   const orgId = process.env.SARVAM_ORG_ID;
   const workspaceId = process.env.SARVAM_WORKSPACE_ID;
   const appId = process.env.SARVAM_APP_ID;
   const appVersion = process.env.SARVAM_APP_VERSION;
   const connectionId = process.env.SARVAM_CONNECTION_ID;
-  if (!apiKey || !orgId || !workspaceId || !appId || !appVersion || !connectionId) {
+  const agentUrl = (process.env.VOICE_AGENT_URL ?? "").replace(/\/+$/, "");
+  const agentSecret = process.env.VOICE_AGENT_START_SECRET;
+  if (provider === "sarvam" && (!apiKey || !orgId || !workspaceId || !appId || !appVersion || !connectionId)) {
     return {
       ok: false,
       error: "Sarvam Instant Outbound not fully configured — missing one of SARVAM_API_KEY/SARVAM_ORG_ID/SARVAM_WORKSPACE_ID/SARVAM_APP_ID/SARVAM_APP_VERSION/SARVAM_CONNECTION_ID",
     };
   }
-  const wUrl = webhookUrl();
+  if (provider === "plivo" && (!agentUrl || !agentSecret)) {
+    return { ok: false, error: "Plivo voice agent not configured — missing VOICE_AGENT_URL or VOICE_AGENT_START_SECRET" };
+  }
+  const wUrl = provider === "plivo"
+    ? webhookUrl("plivo-webhook", process.env.VOICE_AGENT_WEBHOOK_SECRET)
+    : webhookUrl("sarvam-webhook", process.env.SARVAM_WEBHOOK_SECRET);
   if (!wUrl) {
-    return { ok: false, error: "SARVAM_WEBHOOK_SECRET not set — refusing to trigger a call with no securely-authenticated way to receive its result" };
+    return {
+      ok: false,
+      error: `${provider === "plivo" ? "VOICE_AGENT_WEBHOOK_SECRET" : "SARVAM_WEBHOOK_SECRET"} not set — refusing to trigger a call with no securely-authenticated way to receive its result`,
+    };
   }
 
   const db = getDb(VOICE_AGENT_BRAND);
@@ -109,17 +128,21 @@ export async function triggerZyvorCall(orderIdRaw: string): Promise<TriggerCallR
     cod_amount: codAmount,
   };
 
+  if (provider === "plivo") {
+    return triggerViaPlivoAgent(agentUrl, agentSecret!, wUrl, order.name, userPhone, callAttempt, agentVariables);
+  }
+
   const res = await fetch(
-    `${SARVAM_OUTBOUND_BASE}/orgs/${encodeURIComponent(orgId)}/workspaces/${encodeURIComponent(workspaceId)}/outbounds`,
+    `${SARVAM_OUTBOUND_BASE}/orgs/${encodeURIComponent(orgId!)}/workspaces/${encodeURIComponent(workspaceId!)}/outbounds`,
     {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-API-Key": apiKey },
+      headers: { "Content-Type": "application/json", "X-API-Key": apiKey! },
       body: JSON.stringify({
         app_config: {
-          app_id: appId,
+          app_id: appId!,
           app_version: Number(appVersion),
           connection_config: {
-            connection_id: connectionId,
+            connection_id: connectionId!,
             agent_phone_number: process.env.SARVAM_AGENT_PHONE_NUMBER ?? DEFAULT_AGENT_PHONE_NUMBER,
           },
           agent_variables: agentVariables,
@@ -158,4 +181,57 @@ export async function triggerZyvorCall(orderIdRaw: string): Promise<TriggerCallR
   }
 
   return { ok: true, attemptId: json!.attempt_id, callAttempt };
+}
+
+
+// Places the call through our own Plivo + OpenAI agent's /start. Same order
+// variables as the Sarvam path. The returned call_uuid (Plivo's
+// request_uuid) is the attempt id: the agent echoes it back as attempt_id on
+// plivo-webhook, which is how recordCallResult matches the result to the
+// AI Calling dial.
+async function triggerViaPlivoAgent(
+  agentUrl: string,
+  agentSecret: string,
+  wUrl: string,
+  orderName: string,
+  userPhone: string,
+  callAttempt: 1 | 2,
+  agentVariables: Record<string, string>,
+): Promise<TriggerCallResult> {
+  let status = 0;
+  let json: { call_uuid?: string; detail?: unknown } | null = null;
+  let text = "";
+  try {
+    const res = await fetch(`${agentUrl}/start`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Agent-Secret": agentSecret },
+      body: JSON.stringify({
+        phone_number: userPhone,
+        ...agentVariables,
+        webhook_url: wUrl,
+        metadata: { order_id: orderName, call_attempt: callAttempt },
+      }),
+    });
+    status = res.status;
+    text = await res.text();
+    try {
+      json = JSON.parse(text);
+    } catch {
+      json = null;
+    }
+  } catch (e) {
+    text = e instanceof Error ? e.message : String(e);
+  }
+
+  const ok = status >= 200 && status < 300 && !!json?.call_uuid && json.call_uuid !== "unknown";
+  void logVoiceAgentEvent({
+    endpoint: "trigger-call", orderId: orderName, phone: userPhone,
+    callNumber: callAttempt, requestJson: { provider: "plivo", ...agentVariables }, responseJson: json ?? text.slice(0, 500),
+    resultOk: ok, errorNote: ok ? null : `Plivo agent ${status || "unreachable"}`,
+  });
+
+  if (!ok) {
+    return { ok: false, error: `Plivo voice agent /start returned ${status || "no response"}: ${json ? JSON.stringify(json) : text.slice(0, 300)}` };
+  }
+  return { ok: true, attemptId: json!.call_uuid, callAttempt };
 }

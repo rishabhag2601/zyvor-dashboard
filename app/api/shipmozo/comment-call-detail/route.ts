@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getActiveBrand } from "@/lib/activeStore";
 import { fetchCallRecordingUrl } from "@/lib/voiceAgent/recording";
+import { CALL_RESULT_ENDPOINTS } from "@/lib/voiceAgent/callResultEndpoints";
 
 // Backs the Shipping tab's clickable "🤖 AI Call: customer requested
 // cancellation" comment (app/[store]/shipping/page.tsx's CommentCell) — that
@@ -31,7 +32,7 @@ export async function GET(req: NextRequest) {
 
   const db = getDb(brand);
   const candidates = await db.voiceAgentLog.findMany({
-    where: { brand, orderId, endpoint: "sarvam-webhook", outcome: "cancelled", callNumber },
+    where: { brand, orderId, endpoint: { in: [...CALL_RESULT_ENDPOINTS] }, outcome: "cancelled", callNumber },
     orderBy: { createdAt: "desc" },
   });
   if (candidates.length === 0) {

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { VOICE_AGENT_BRAND } from "@/lib/voiceAgent/aiCalling";
+import { CALL_RESULT_ENDPOINTS } from "@/lib/voiceAgent/callResultEndpoints";
 
 // Detail drawer's call history — every VoiceAgentLog row sarvam-webhook
 // wrote for this order (both AI-Calling-queue dials and, if any exist,
@@ -12,7 +13,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ orderNa
   const orderName = decodeURIComponent(encoded);
   const db = getDb(VOICE_AGENT_BRAND);
   const logs = await db.voiceAgentLog.findMany({
-    where: { brand: VOICE_AGENT_BRAND, orderId: orderName, endpoint: { in: ["sarvam-webhook", "call-outcome"] } },
+    where: { brand: VOICE_AGENT_BRAND, orderId: orderName, endpoint: { in: [...CALL_RESULT_ENDPOINTS, "call-outcome"] } },
     orderBy: { createdAt: "desc" },
   });
   const aiCallOrder = await db.aiCallOrder.findUnique({ where: { brand_orderName: { brand: VOICE_AGENT_BRAND, orderName } } });

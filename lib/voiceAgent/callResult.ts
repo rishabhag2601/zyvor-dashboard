@@ -1,0 +1,92 @@
+import { NextResponse } from "next/server";
+import { getDb } from "@/lib/db";
+import { VOICE_AGENT_BRAND } from "./orders";
+import { logVoiceAgentEvent } from "./log";
+import { applyCallOutcome, type RawOutcome } from "./callOutcome";
+import { applyAiCallOutcome } from "./aiCalling";
+import type { CallResultEndpoint } from "./callResultEndpoints";
+
+interface RecordCallResultArgs {
+  endpoint: CallResultEndpoint;
+  // Recorded on OrderCall.calledBy for calls outside the AI Calling module.
+  source: string;
+  order: { name: string; phone: string | null };
+  shipment: { id: number; status: string } | null;
+  attemptId: string | null;
+  rawOutcome: RawOutcome;
+  summary: string | null;
+  transcript: string | null;
+  interactionId: string | null;
+  requestJson: unknown;
+  mappingNote: string | null;
+}
+
+// Shared tail of the result webhooks (sarvam-webhook, plivo-webhook): once a
+// provider's payload has been mapped to a raw outcome, decide which system
+// placed the call and apply the outcome there.
+//
+// Routing: the call belongs to the AI Calling module (a SEPARATE system, see
+// lib/voiceAgent/aiCalling.ts) if and only if an AiCallOrder row exists for
+// this order AND its lastAttemptId matches this result's attempt id — that's
+// the one field that ties a specific dial back to whichever system placed
+// it. Any other call (manual/ad-hoc test calls via triggerZyvorCall
+// directly, or a stale/mismatched attempt id) falls through to the original
+// OrderCall path unchanged.
+export async function recordCallResult(a: RecordCallResultArgs): Promise<NextResponse> {
+  const db = getDb(VOICE_AGENT_BRAND);
+  const aiCallOrder = await db.aiCallOrder.findUnique({ where: { brand_orderName: { brand: VOICE_AGENT_BRAND, orderName: a.order.name } } });
+  const isAiCallingDial = !!aiCallOrder && !!a.attemptId && aiCallOrder.lastAttemptId === a.attemptId;
+
+  if (isAiCallingDial) {
+    const applied = await applyAiCallOutcome(a.order.name, a.shipment, a.rawOutcome, a.order.phone);
+
+    void logVoiceAgentEvent({
+      endpoint: a.endpoint,
+      orderId: a.order.name,
+      outcome: a.rawOutcome,
+      callNumber: applied.attempts,
+      summary: a.summary,
+      transcript: a.transcript,
+      interactionId: a.interactionId,
+      requestJson: a.requestJson,
+      resultOk: true,
+      errorNote: applied.autoCancelError ?? a.mappingNote,
+    });
+
+    return NextResponse.json({
+      ok: true,
+      order_id: a.order.name,
+      ai_calling: true,
+      ai_call_outcome: applied.outcome,
+      ai_call_attempts: applied.attempts,
+      auto_cancelled: applied.autoCancelled,
+      needs_manual_review: applied.needsManualReview,
+      ...(applied.autoCancelError ? { auto_cancel_error: applied.autoCancelError } : {}),
+    });
+  }
+
+  const applied = await applyCallOutcome(a.order, a.shipment, a.rawOutcome, a.source);
+
+  void logVoiceAgentEvent({
+    endpoint: a.endpoint,
+    orderId: a.order.name,
+    outcome: a.rawOutcome,
+    callNumber: applied.slot,
+    summary: a.summary,
+    transcript: a.transcript,
+    interactionId: a.interactionId,
+    requestJson: a.requestJson,
+    resultOk: true,
+    errorNote: applied.autoCancelError ?? a.mappingNote,
+  });
+
+  return NextResponse.json({
+    ok: true,
+    order_id: a.order.name,
+    call_number_set: applied.slot,
+    outcome_recorded: applied.fieldValue,
+    auto_cancelled: applied.autoCancelled,
+    needs_manual_review: applied.needsManualReview,
+    ...(applied.autoCancelError ? { auto_cancel_error: applied.autoCancelError } : {}),
+  });
+}

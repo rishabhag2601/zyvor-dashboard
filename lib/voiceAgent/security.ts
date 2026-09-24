@@ -63,3 +63,15 @@ export function checkRateLimit(endpoint: string, max = 60): boolean {
 export function rateLimited(): NextResponse {
   return NextResponse.json({ ok: false, error: "Rate limit exceeded, try again shortly" }, { status: 429 });
 }
+
+// Result webhook from our own Plivo + OpenAI voice agent (~/voice-agent,
+// voice.zyvor.fashion). Same ?secret= pattern as sarvam-webhook: the URL,
+// secret included, is built here at trigger time (triggerCall.ts) and handed
+// to the agent, which POSTs back to it. Separate env var from Sarvam's so the
+// two providers rotate independently.
+export function checkVoiceAgentWebhookSecret(req: NextRequest): boolean {
+  const expected = process.env.VOICE_AGENT_WEBHOOK_SECRET;
+  if (!expected) return false;
+  const got = req.nextUrl.searchParams.get(WEBHOOK_QUERY_PARAM);
+  return !!got && got === expected;
+}

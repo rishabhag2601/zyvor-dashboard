@@ -1,5 +1,6 @@
 import { getDb } from "@/lib/db";
 import { VOICE_AGENT_BRAND } from "./orders";
+import { CALL_RESULT_ENDPOINTS } from "./callResultEndpoints";
 import { cancelShipmentForBrand } from "@/app/api/shipmozo/shipment-cancel";
 
 // Shared by both call-outcome (the old on_end push_call_outcome tool) and
@@ -78,7 +79,7 @@ export async function applyCallOutcome(
       const call1Log = await db.voiceAgentLog.findFirst({
         where: {
           brand: VOICE_AGENT_BRAND,
-          endpoint: { in: ["call-outcome", "sarvam-webhook"] },
+          endpoint: { in: ["call-outcome", ...CALL_RESULT_ENDPOINTS] },
           orderId: order.name,
           callNumber: 1,
         },

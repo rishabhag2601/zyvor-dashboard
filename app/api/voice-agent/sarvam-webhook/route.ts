@@ -2,10 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { checkSarvamWebhookSecret, unauthorized, checkRateLimit, rateLimited } from "@/lib/voiceAgent/security";
 import { findOrder } from "@/lib/voiceAgent/orders";
 import { logVoiceAgentEvent } from "@/lib/voiceAgent/log";
-import { applyCallOutcome, type RawOutcome } from "@/lib/voiceAgent/callOutcome";
-import { applyAiCallOutcome } from "@/lib/voiceAgent/aiCalling";
-import { getDb } from "@/lib/db";
-import { VOICE_AGENT_BRAND } from "@/lib/voiceAgent/orders";
+import type { RawOutcome } from "@/lib/voiceAgent/callOutcome";
+import { recordCallResult } from "@/lib/voiceAgent/callResult";
 
 // Result webhook for Sarvam's Instant Outbound API — POSTed once per call
 // attempt, after it ends, to the URL we ourselves set in webhook_config.url
@@ -114,68 +112,19 @@ export async function POST(req: NextRequest) {
     ? (typeof body.final_agent_variables?.call_summary === "string" ? (body.final_agent_variables.call_summary as string) : null)
     : (typeof body.failure_reason === "string" ? body.failure_reason : null);
 
-  // Routing: this webhook belongs to the AI Calling module (a SEPARATE,
-  // up-to-5-attempt system, see lib/voiceAgent/aiCalling.ts) if and only if
-  // an AiCallOrder row exists for this order AND its lastAttemptId matches
-  // THIS webhook's attempt_id — that's the one field that ties a specific
-  // dial back to whichever system placed it. Any other call (manual/ad-hoc
-  // test calls via triggerZyvorCall directly, or a stale/mismatched
-  // attempt_id) falls through to the original OrderCall path unchanged, so
-  // existing behavior for calls outside the AI Calling module never changes.
-  const aiCallOrderDb = getDb(VOICE_AGENT_BRAND);
-  const aiCallOrder = await aiCallOrderDb.aiCallOrder.findUnique({ where: { brand_orderName: { brand: VOICE_AGENT_BRAND, orderName: order.name } } });
-  const isAiCallingDial = !!aiCallOrder && !!body.attempt_id && aiCallOrder.lastAttemptId === body.attempt_id;
-
-  if (isAiCallingDial) {
-    const applied = await applyAiCallOutcome(order.name, shipment, rawOutcome, order.phone);
-
-    void logVoiceAgentEvent({
-      endpoint: "sarvam-webhook",
-      orderId: order.name,
-      outcome: rawOutcome,
-      callNumber: applied.attempts,
-      summary,
-      transcript,
-      interactionId,
-      requestJson: body,
-      resultOk: true,
-      errorNote: applied.autoCancelError ?? mappingNote,
-    });
-
-    return NextResponse.json({
-      ok: true,
-      order_id: order.name,
-      ai_calling: true,
-      ai_call_outcome: applied.outcome,
-      ai_call_attempts: applied.attempts,
-      auto_cancelled: applied.autoCancelled,
-      needs_manual_review: applied.needsManualReview,
-      ...(applied.autoCancelError ? { auto_cancel_error: applied.autoCancelError } : {}),
-    });
-  }
-
-  const applied = await applyCallOutcome(order, shipment, rawOutcome, "sarvam_instant_outbound");
-
-  void logVoiceAgentEvent({
+  // Routing (AI Calling module vs legacy OrderCall path) and outcome
+  // application are shared with plivo-webhook — see recordCallResult.
+  return recordCallResult({
     endpoint: "sarvam-webhook",
-    orderId: order.name,
-    outcome: rawOutcome,
-    callNumber: applied.slot,
+    source: "sarvam_instant_outbound",
+    order,
+    shipment,
+    attemptId: body.attempt_id ?? null,
+    rawOutcome,
     summary,
     transcript,
     interactionId,
     requestJson: body,
-    resultOk: true,
-    errorNote: applied.autoCancelError ?? mappingNote,
-  });
-
-  return NextResponse.json({
-    ok: true,
-    order_id: order.name,
-    call_number_set: applied.slot,
-    outcome_recorded: applied.fieldValue,
-    auto_cancelled: applied.autoCancelled,
-    needs_manual_review: applied.needsManualReview,
-    ...(applied.autoCancelError ? { auto_cancel_error: applied.autoCancelError } : {}),
+    mappingNote,
   });
 }
