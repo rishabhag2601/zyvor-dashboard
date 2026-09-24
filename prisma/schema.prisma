@@ -278,6 +278,12 @@ model NdrAiCall {
   preferredTime   String?   // free text, e.g. "11 AM - 12 PM"
   addressNote     String?
   alternatePhone  String?
+  // Address-problem NDRs only: the address on file read out on the call
+  // (live from Shipmozo get-order-detail), and whether the customer
+  // confirmed it or gave a corrected one.
+  deliveryAddress  String?
+  addressStatus    String?  // confirmed | corrected
+  correctedAddress String?
   ticketAction    String?   // what was done on the Shipmozo ticket, or why nothing was
   updatedAt       DateTime  @default(now()) @updatedAt
 

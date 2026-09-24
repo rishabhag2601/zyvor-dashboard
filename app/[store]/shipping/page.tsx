@@ -3082,6 +3082,9 @@ interface NdrAiCallInfo {
   addressNote: string | null;
   alternatePhone: string | null;
   ticketAction: string | null;
+  deliveryAddress: string | null;
+  addressStatus: string | null; // confirmed | corrected (address-problem calls)
+  correctedAddress: string | null;
 }
 
 const NDR_AI_OUTCOME_LABEL: Record<string, { label: string; color: string }> = {
@@ -3110,6 +3113,9 @@ function NdrAiCallCell({ ai, busy, disabled, onCall }: { ai: NdrAiCallInfo | nul
   const tooltip = ai
     ? [
         ai.summary,
+        ai.addressStatus === "corrected" && ai.correctedAddress ? `New address: ${ai.correctedAddress}` : null,
+        ai.addressStatus === "confirmed" && ai.deliveryAddress ? `Address confirmed: ${ai.deliveryAddress}` : null,
+        ai.deliveryAddress && !ai.addressStatus && ai.status === "DONE" ? `Address not confirmed on call (on file: ${ai.deliveryAddress})` : null,
         ai.addressNote ? `Address note: ${ai.addressNote}` : null,
         ai.alternatePhone ? `Alternate number: ${ai.alternatePhone}` : null,
         ai.ticketAction ? `Ticket: ${ai.ticketAction}` : null,
@@ -3133,6 +3139,11 @@ function NdrAiCallCell({ ai, busy, disabled, onCall }: { ai: NdrAiCallInfo | nul
           ) : info ? (
             <span style={{ color: info.color, fontWeight: 700 }}>{info.label}{slot ? ` · ${slot}` : ""}</span>
           ) : null}
+          {ai.addressStatus && (
+            <div style={{ color: ai.addressStatus === "corrected" ? "#b45309" : "#059669", fontWeight: 600 }}>
+              {ai.addressStatus === "corrected" ? "New address given" : "Address confirmed"}
+            </div>
+          )}
           {ai.ticketAction && <div style={{ color: C.faint }}>{ai.ticketAction}</div>}
         </div>
       )}
@@ -4010,6 +4021,7 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
             status: row.status, outcome: row.outcome, attempts: row.attempts, lastCalledAt: row.lastCalledAt,
             summary: row.summary, preferredDate: row.preferredDate, preferredTime: row.preferredTime,
             addressNote: row.addressNote, alternatePhone: row.alternatePhone, ticketAction: row.ticketAction,
+            deliveryAddress: row.deliveryAddress, addressStatus: row.addressStatus, correctedAddress: row.correctedAddress,
           };
           setAiOverride((p) => ({ ...p, [orderName]: last as NdrAiCallInfo }));
           if (row.status !== "CALLING") return last;
@@ -4031,7 +4043,7 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
         setAiErr((p) => ({ ...p, [name]: d.error ?? "Call failed" }));
         return { ok: false, reason: d.reason, error: d.error };
       }
-      setAiOverride((p) => ({ ...p, [name]: { ...(p[name] ?? o.aiCall ?? { attempts: 0, lastCalledAt: null, summary: null, preferredDate: null, preferredTime: null, addressNote: null, alternatePhone: null, ticketAction: null, outcome: null }), status: "CALLING", outcome: null, lastCalledAt: new Date().toISOString() } as NdrAiCallInfo }));
+      setAiOverride((p) => ({ ...p, [name]: { ...(p[name] ?? o.aiCall ?? { attempts: 0, lastCalledAt: null, summary: null, preferredDate: null, preferredTime: null, addressNote: null, alternatePhone: null, ticketAction: null, outcome: null }), status: "CALLING", outcome: null, addressStatus: null, correctedAddress: null, lastCalledAt: new Date().toISOString() } as NdrAiCallInfo }));
       return { ok: true };
     } catch (e) {
       const error = e instanceof Error ? e.message : String(e);

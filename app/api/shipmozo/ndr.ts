@@ -89,6 +89,9 @@ export interface NdrAiCallInfo {
   addressNote: string | null;
   alternatePhone: string | null;
   ticketAction: string | null;
+  deliveryAddress: string | null;
+  addressStatus: string | null; // confirmed | corrected (address-problem calls)
+  correctedAddress: string | null;
 }
 
 interface WebparexBuyerDetail {
@@ -228,6 +231,7 @@ async function joinNdrCallOutcomes(store: StoreId, orders: NdrOrder[]): Promise<
           lastCalledAt: ai.lastCalledAt ? ai.lastCalledAt.toISOString() : null,
           summary: ai.summary, preferredDate: ai.preferredDate, preferredTime: ai.preferredTime,
           addressNote: ai.addressNote, alternatePhone: ai.alternatePhone, ticketAction: ai.ticketAction,
+          deliveryAddress: ai.deliveryAddress, addressStatus: ai.addressStatus, correctedAddress: ai.correctedAddress,
         }
       : null;
   }

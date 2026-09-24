@@ -6,6 +6,7 @@ import {
   sendTicketComment,
   raiseReattemptTicket,
 } from "@/app/api/shipmozo/ndr";
+import { smGet, smOk, V1_PRIORITY } from "@/app/api/shipmozo/client";
 import { VOICE_AGENT_BRAND, findOrder, parseItemNames, deriveItemCategory, normalizeOrderName } from "./orders";
 import { speakAmountDue } from "./format";
 import { logVoiceAgentEvent } from "./log";
@@ -81,6 +82,52 @@ export interface TriggerNdrCallOptions {
   dryRun?: boolean;
 }
 
+// Courier reasons that mean "the address is the problem" — these calls
+// confirm the address on file before agreeing a re-delivery slot. Seen live
+// on Zyvor's NDR list: "CONSIGNEE'S ADDRESS INCOMPLETE/INCORRECT", "NO SUCH
+// CONSIGNEE AT THE GIVEN ADDRESS".
+const ADDRESS_ISSUE_RE = /address|no such consignee|unable to locate|not locat|landmark|wrong (?:area|location|pincode)/i;
+export function isAddressIssue(reason: string | null | undefined): boolean {
+  return !!reason && ADDRESS_ISSUE_RE.test(reason);
+}
+
+interface SmOrderAddress {
+  shipping_address?: string | null;
+  shipping_address2?: string | null;
+  shipping_city?: string | null;
+  shipping_state?: string | null;
+  shipping_zipcode?: string | null;
+}
+
+function squash(s: string): string {
+  return s.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+// The delivery address on file, live from Shipmozo's v1 get-order-detail
+// (our Shipment rows only carry pincode/city/state — street lines are never
+// synced). Line 2 and city/state are appended only when line 1 doesn't
+// already contain them (Zyvor's orders often repeat them). Returns null if
+// Shipmozo can't be reached or has no address, so the call falls back to the
+// normal NDR flow instead of reading out nothing.
+async function fetchDeliveryAddress(shipmozoOrderId: string | null): Promise<{ address: string; pincode: string | null } | null> {
+  if (!shipmozoOrderId) return null;
+  try {
+    const res = await smGet<SmOrderAddress | SmOrderAddress[]>(`/get-order-detail/${encodeURIComponent(shipmozoOrderId)}`, STORE, V1_PRIORITY.HIGH);
+    if (!smOk(res)) return null;
+    const d = Array.isArray(res.data) ? res.data[0] : res.data;
+    const line1 = d?.shipping_address?.trim() ?? "";
+    if (!line1) return null;
+    const parts = [line1];
+    for (const extra of [d?.shipping_address2, d?.shipping_city, d?.shipping_state]) {
+      const e = extra?.trim();
+      if (e && !squash(parts.join(" ")).includes(squash(e))) parts.push(e);
+    }
+    return { address: parts.join(", "), pincode: d?.shipping_zipcode?.trim() || null };
+  } catch {
+    return null;
+  }
+}
+
 export async function triggerNdrCall(orderNameRaw: string, opts: TriggerNdrCallOptions = {}): Promise<TriggerNdrCallResult> {
   const agentUrl = (process.env.VOICE_AGENT_URL ?? "").replace(/\/+$/, "");
   const agentSecret = process.env.VOICE_AGENT_START_SECRET;
@@ -116,6 +163,8 @@ export async function triggerNdrCall(orderNameRaw: string, opts: TriggerNdrCallO
   if (!phone) return { ok: false, reason: "no_phone", error: `${orderName} has no valid phone number` };
 
   const itemName = parseItemNames(order.lineItems)[0]?.title ?? "your order";
+  const addressIssue = isAddressIssue(ndrReason);
+  const onFile = addressIssue ? await fetchDeliveryAddress(ndr.shipmozoId) : null;
   const today = istDateParts(0);
   const tomorrow = istDateParts(1);
   const base = (process.env.APP_URL ?? "https://tech.zyvor.fashion").replace(/\/+$/, "");
@@ -130,6 +179,7 @@ export async function triggerNdrCall(orderNameRaw: string, opts: TriggerNdrCallO
     ndr_reason: ndrReason,
     today: today.spoken,
     tomorrow: tomorrow.spoken,
+    ...(onFile ? { address_issue: "yes", delivery_address: onFile.address, delivery_pincode: onFile.pincode ?? "" } : {}),
   };
 
   let status = 0;
@@ -174,7 +224,11 @@ export async function triggerNdrCall(orderNameRaw: string, opts: TriggerNdrCallO
 
   // A fresh call clears the previous call's result fields, so the row never
   // shows an old slot next to a new CALLING status.
-  const fresh = { status: "CALLING", outcome: null, summary: null, preferredDate: null, preferredTime: null, addressNote: null, alternatePhone: null, ticketAction: null };
+  const fresh = {
+    status: "CALLING", outcome: null, summary: null, preferredDate: null, preferredTime: null, addressNote: null,
+    alternatePhone: null, ticketAction: null, addressStatus: null, correctedAddress: null,
+    deliveryAddress: onFile ? [onFile.address, onFile.pincode].filter(Boolean).join(" - ") : null,
+  };
   await db.ndrAiCall.upsert({
     where: { brand_orderName: { brand: STORE, orderName: order.name } },
     create: { brand: STORE, orderName: order.name, awb: ndr.awb, attempts: 1, lastAttemptId: json!.call_uuid, lastCalledAt: new Date(), ...fresh },
@@ -191,7 +245,10 @@ export interface NdrCallWebhookBody {
   summary?: string | null;
   transcript?: { role?: string; text?: string }[] | null;
   note?: string | null;
-  details?: { preferred_date?: string; preferred_time?: string; address_note?: string; alternate_phone?: string } | null;
+  details?: {
+    preferred_date?: string; preferred_time?: string; address_note?: string; alternate_phone?: string;
+    address_status?: string; corrected_address?: string;
+  } | null;
   metadata?: { kind?: string; order_id?: string; awb?: string | null; ticket_id?: string | null; dry_run?: boolean } | null;
 }
 
@@ -199,8 +256,22 @@ const NDR_AGENT_OUTCOMES = new Set(["reattempt", "refused", "unclear", "wrong_pe
 
 // Comment for the courier on the Shipmozo reattempt ticket — plain facts the
 // courier can act on, no internal notes.
-function buildTicketComment(details: { date: string | null; time: string | null; addressNote: string | null; altPhone: string | null }): string {
-  const lines = [`Customer contacted by phone on ${formatTicketDate(istDateParts(0).iso)} and confirmed re-delivery at the same address.`];
+function buildTicketComment(details: {
+  date: string | null; time: string | null; addressNote: string | null; altPhone: string | null;
+  addressStatus: string | null; correctedAddress: string | null; addressOnFile: string | null;
+}): string {
+  const on = formatTicketDate(istDateParts(0).iso);
+  const lines: string[] = [];
+  if (details.addressStatus === "corrected" && details.correctedAddress) {
+    lines.push(`Customer contacted by phone on ${on} and confirmed re-delivery.`);
+    lines.push(`Updated delivery address given and confirmed by the customer: ${details.correctedAddress}.`);
+    lines.push("Please update the delivery address before re-attempting.");
+  } else if (details.addressStatus === "confirmed" && details.addressOnFile) {
+    lines.push(`Customer contacted by phone on ${on} and confirmed re-delivery.`);
+    lines.push(`Customer confirmed the address on file is correct: ${details.addressOnFile}.`);
+  } else {
+    lines.push(`Customer contacted by phone on ${on} and confirmed re-delivery at the same address.`);
+  }
   const when = [details.date ? formatTicketDate(details.date) : null, details.time].filter(Boolean).join(", ");
   if (when) lines.push(`Preferred delivery: ${when}.`);
   if (details.addressNote) lines.push(`Landmark / address note: ${details.addressNote}.`);
@@ -267,19 +338,27 @@ export async function applyNdrCallResult(body: NdrCallWebhookBody): Promise<{ ht
   const preferredTime = d.preferred_time?.trim() || null;
   const addressNote = d.address_note?.trim() || null;
   const alternatePhone = d.alternate_phone?.trim() || null;
+  const addressStatus = d.address_status === "confirmed" || d.address_status === "corrected" ? d.address_status : null;
+  const correctedAddress = addressStatus === "corrected" ? d.corrected_address?.trim() || null : null;
+  if (addressStatus === "corrected" && !correctedAddress) noteParts.push("address_status corrected but no corrected_address given");
+  if (row.deliveryAddress && outcome === "reattempt" && !addressStatus) noteParts.push("address-problem call ended without an address confirmation");
+  const comment = buildTicketComment({
+    date: preferredDate, time: preferredTime, addressNote, altPhone: alternatePhone,
+    addressStatus, correctedAddress, addressOnFile: row.deliveryAddress,
+  });
 
   const dryRun = body.metadata?.dry_run === true;
   let ticketAction: string;
   if (dryRun) {
     ticketAction = outcome === "reattempt"
-      ? `DRY RUN — would post on ${body.metadata?.ticket_id ? `ticket ${body.metadata.ticket_id}` : "a new reattempt ticket"}:\n${buildTicketComment({ date: preferredDate, time: preferredTime, addressNote, altPhone: alternatePhone })}`
+      ? `DRY RUN — would post on ${body.metadata?.ticket_id ? `ticket ${body.metadata.ticket_id}` : "a new reattempt ticket"}:\n${comment}`
       : "DRY RUN — nothing would be posted";
   } else if (outcome === "reattempt") {
     ticketAction = await postReattemptToTicket(
       orderName,
       row.awb ?? body.metadata?.awb ?? null,
       body.metadata?.ticket_id ?? null,
-      buildTicketComment({ date: preferredDate, time: preferredTime, addressNote, altPhone: alternatePhone }),
+      comment,
     );
     await setNdrCallOutcome({ store: STORE, orderName, outcome: "CALL_CONFIRMED" });
   } else if (outcome === "refused") {
@@ -297,7 +376,7 @@ export async function applyNdrCallResult(body: NdrCallWebhookBody): Promise<{ ht
 
   await db.ndrAiCall.update({
     where: { id: row.id },
-    data: { status: "DONE", outcome, summary, preferredDate, preferredTime, addressNote, alternatePhone, ticketAction },
+    data: { status: "DONE", outcome, summary, preferredDate, preferredTime, addressNote, alternatePhone, addressStatus, correctedAddress, ticketAction },
   });
 
   void logVoiceAgentEvent({
