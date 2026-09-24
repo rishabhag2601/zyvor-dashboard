@@ -297,6 +297,26 @@ class EndCallState:
         self.ended = False
 
 
+# Added 2026-09-24: the model does not reliably call end_call in the same
+# turn as its warm goodbye. Two live calls on #3413 (2ec47ced..., 0b5b3082...)
+# spoke the full "...dhanyavaad, aapka din shubh ho" line with NO end_call:
+# in one the line just hung in silence until the customer cut the call
+# (~29s later); in the other the customer's reply started a new turn where
+# end_call finally fired, and OpenAI Realtime's forced post-tool-result
+# response spoke the whole goodbye a SECOND time. So a finished turn that
+# matches the prompt's own goodbye self-check (a thanks AND a well-wish,
+# see the ENDING THE CALL section) is itself treated as the end of the call,
+# with or without end_call. The prompt reserves that exact pair for the
+# closing line, so a mid-call answer never matches both.
+_GOODBYE_THANKS = ("dhanyavaad", "dhanyawad", "dhanyavad", "धन्यवाद", "thank you", "shukriya")
+_GOODBYE_WISH = ("din shubh", "shubh din", "शुभ", "have a nice day", "have a good day", "have a great day")
+
+
+def is_warm_goodbye(text: str) -> bool:
+    t = " ".join(text.lower().split())
+    return any(w in t for w in _GOODBYE_THANKS) and any(w in t for w in _GOODBYE_WISH)
+
+
 def make_end_call_tool(state: EndCallState):
     async def end_call(params: FunctionCallParams):
         """Call this exactly once, right after saying your one final goodbye line, when the conversation is genuinely over (confirmed, cancelled, they said bye, or nothing left to discuss). Never call this more than once, and never say anything else after calling it — the call will hang up automatically once your goodbye finishes playing."""
@@ -524,6 +544,9 @@ async def run_bot(transport: BaseTransport, handle_sigint: bool, order: dict, ca
             logger.info("[bot] empty-content turn ignored (likely spurious VAD interruption at call start, see README)")
             return
         logger.info(f"assistant: {message.content}")
+        if not end_call_state.ending and is_warm_goodbye(message.content):
+            logger.info("[end_call] warm goodbye spoken without end_call — hanging up anyway")
+            end_call_state.ending = True
         if end_call_state.ending and not end_call_state.ended:
             # This turn just finished speaking (confirmed live: this event
             # fires right after "Bot stopped speaking", i.e. once the turn's
