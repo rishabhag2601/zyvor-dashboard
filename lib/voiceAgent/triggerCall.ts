@@ -132,7 +132,11 @@ export async function triggerZyvorCall(orderIdRaw: string): Promise<TriggerCallR
   };
 
   if (provider === "plivo") {
-    return triggerViaPlivoAgent(agentUrl, agentSecret!, wUrl, order.name, userPhone, callAttempt, agentVariables);
+    // delivery_state only goes to our own agent (likely-language hint, see
+    // ~/voice-agent/language.py) — Sarvam 422s on any variable its console
+    // doesn't declare, as happened with cod_amount.
+    const plivoVariables = shipment?.consigneeState ? { ...agentVariables, delivery_state: shipment.consigneeState } : agentVariables;
+    return triggerViaPlivoAgent(agentUrl, agentSecret!, wUrl, order.name, userPhone, callAttempt, plivoVariables);
   }
 
   const res = await fetch(

@@ -10,6 +10,7 @@ import { smGet, smOk, V1_PRIORITY } from "@/app/api/shipmozo/client";
 import { VOICE_AGENT_BRAND, findOrder, parseItemNames, deriveItemCategory, normalizeOrderName } from "./orders";
 import { speakAmountDue } from "./format";
 import { logVoiceAgentEvent } from "./log";
+import { transcriptConfirmsDate } from "./dateCheck";
 
 // AI re-delivery calls for NDR orders (added 2026-09-24). The NDR tab's
 // per-row "AI Call" button and its "Call All" loop both come through
@@ -181,6 +182,8 @@ export async function triggerNdrCall(orderNameRaw: string, opts: TriggerNdrCallO
     ndr_reason: ndrReason,
     today: today.spoken,
     tomorrow: tomorrow.spoken,
+    // Likely-language hint for the agent (~/voice-agent/language.py); the call still opens in Hindi.
+    ...(shipment?.consigneeState ? { delivery_state: shipment.consigneeState } : {}),
     ...(onFile ? { address_issue: "yes", delivery_address: onFile.address, delivery_pincode: onFile.pincode ?? "" } : {}),
   };
 
@@ -354,8 +357,21 @@ export async function applyNdrCallResult(body: NdrCallWebhookBody): Promise<{ ht
   });
 
   const dryRun = body.metadata?.dry_run === true;
+  // The agreed date only goes to the courier if a separate transcript check
+  // agrees it's the day actually agreed and said back (#3225: agent said
+  // "Friday", recorded Tuesday — see dateCheck.ts).
+  let dateMismatch: string | null = null;
+  if (outcome === "reattempt" && preferredDate) {
+    const check = await transcriptConfirmsDate(transcript, preferredDate, istDateParts(0).iso);
+    if (!check.confirmed) {
+      dateMismatch = check.note;
+      noteParts.push(check.note);
+    }
+  }
   let ticketAction: string;
-  if (dryRun) {
+  if (dateMismatch) {
+    ticketAction = `${dryRun ? "DRY RUN — " : ""}Nothing posted — the recorded day (${formatTicketDate(preferredDate!)}) doesn't match what was said on the call. Please confirm the day with the customer.`;
+  } else if (dryRun) {
     ticketAction = outcome === "reattempt"
       ? `DRY RUN — would post on ${body.metadata?.ticket_id ? `ticket ${body.metadata.ticket_id}` : "a new reattempt ticket"}:\n${comment}`
       : "DRY RUN — nothing would be posted";
