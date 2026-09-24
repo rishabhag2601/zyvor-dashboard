@@ -13,6 +13,7 @@
 
 import asyncio
 import base64
+import hmac
 import json
 import os
 import urllib.parse
@@ -61,6 +62,79 @@ PREWARM_ADOPT_WAIT_SECS = 5.0
 
 _prewarms: dict[str, asyncio.Task] = {}
 
+# --- Dashboard wiring (Phase 3, 2026-09-24) -------------------------------
+#
+# /start and /calls used to be open to the whole internet: anyone could make
+# this service dial any number, and /calls listed customer names and phones.
+# Both now need header X-Agent-Secret = VOICE_AGENT_START_SECRET (the same
+# value is set in the dashboard's .env.local). Fail closed if unset.
+SECRET_HEADER = "x-agent-secret"
+
+
+def _require_secret(request: Request) -> None:
+    expected = os.getenv("VOICE_AGENT_START_SECRET")
+    got = request.headers.get(SECRET_HEADER)
+    if not expected or not got or not hmac.compare_digest(got, expected):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+
+# Per-call reporting state, keyed by the same id carried through Plivo's
+# URLs as PREWARM_KEY. Only calls placed with a webhook_url (i.e. by the
+# dashboard) get an entry. Exactly one result is POSTed per call:
+#   - answered: when the bot's pipeline ends (/ws), with the model's outcome
+#   - never answered: from Plivo's hangup callback (/hangup), as busy/no_answer/failed
+_calls: dict[str, dict] = {}
+_request_to_key: dict[str, str] = {}
+
+# Plivo CallStatus on hangup -> the dialer statuses the dashboard's webhook
+# maps to not_reachable (same vocabulary as Sarvam's webhook status).
+_PLIVO_STATUS = {"busy": "busy", "no-answer": "no_answer", "cancel": "no_answer", "timeout": "no_answer"}
+# An answered call's own report should arrive when the pipeline ends; if
+# nothing has come this long after Plivo's hangup, report it as unclear so
+# the dashboard never waits forever.
+ANSWERED_REPORT_GRACE_SECS = 90.0
+
+
+async def _report_result(key: str, status: str, outcome: str | None, summary: str | None,
+                         transcript: list | None, note: str | None = None) -> None:
+    call = _calls.get(key)
+    if not call or call.get("reported"):
+        return
+    call["reported"] = True
+    payload = {
+        "attempt_id": call.get("request_uuid"),
+        "call_uuid": call.get("call_uuid"),
+        "status": status,
+        "outcome": outcome,
+        "summary": summary,
+        "transcript": transcript or [],
+        "note": note,
+        "metadata": call.get("metadata") or {},
+    }
+    session: aiohttp.ClientSession = app.state.session
+    for attempt in range(1, 4):
+        try:
+            async with session.post(call["webhook_url"], json=payload, timeout=aiohttp.ClientTimeout(total=15)) as r:
+                body = await r.text()
+                logger.info(f"[report] {key} status={status} outcome={outcome} -> HTTP {r.status} {body[:300]}")
+                if r.status < 500:
+                    break
+        except Exception as e:
+            logger.warning(f"[report] {key} attempt {attempt} failed: {e!r}")
+        await asyncio.sleep(2 * attempt)
+    else:
+        logger.error(f"[report] {key} gave up after 3 attempts — dashboard never got this call's result")
+    _calls.pop(key, None)
+    if call.get("request_uuid"):
+        _request_to_key.pop(call["request_uuid"], None)
+
+
+async def _report_if_still_missing(key: str) -> None:
+    await asyncio.sleep(ANSWERED_REPORT_GRACE_SECS)
+    if key in _calls and not _calls[key].get("reported"):
+        await _report_result(key, "connected", "unclear", None, None,
+                             note="call was answered but the agent produced no result")
+
 
 async def _prewarm(prewarm_id: str, order: dict):
     t0 = asyncio.get_running_loop().time()
@@ -100,7 +174,8 @@ async def _claim_prewarm(prewarm_id: str | None):
         return None
 
 
-async def make_plivo_call(session: aiohttp.ClientSession, to_number: str, from_number: str, answer_url: str) -> dict:
+async def make_plivo_call(session: aiohttp.ClientSession, to_number: str, from_number: str, answer_url: str,
+                          hangup_url: str | None = None) -> dict:
     """Trigger a real outbound call via Plivo's REST API."""
     auth_id = os.getenv("PLIVO_AUTH_ID")
     auth_token = os.getenv("PLIVO_AUTH_TOKEN")
@@ -109,6 +184,9 @@ async def make_plivo_call(session: aiohttp.ClientSession, to_number: str, from_n
 
     url = f"https://api.plivo.com/v1/Account/{auth_id}/Call/"
     data = {"to": to_number, "from": from_number, "answer_url": answer_url, "answer_method": "GET"}
+    if hangup_url:
+        data["hangup_url"] = hangup_url
+        data["hangup_method"] = "POST"
     auth = aiohttp.BasicAuth(auth_id, auth_token)
 
     async with session.post(url, headers={"Content-Type": "application/json"}, json=data, auth=auth) as response:
@@ -152,8 +230,17 @@ async def initiate_outbound_call(request: Request) -> JSONResponse:
     context (bot.py's greeting + order_lookup tool). customer_phone for
     order_lookup's own phone-verification is taken from phone_number itself
     (the number we're calling IS the order's phone in every real case).
+
+    Optional "webhook_url" + "metadata": where to POST this call's result
+    when it ends (the dashboard's /api/voice-agent/plivo-webhook).
+    Requires header X-Agent-Secret.
     """
+    _require_secret(request)
     data = await request.json()
+    webhook_url = data.get("webhook_url")
+    if webhook_url is not None and not (isinstance(webhook_url, str) and webhook_url.startswith(("https://", "http://localhost", "http://127.0.0.1"))):
+        raise HTTPException(status_code=400, detail="webhook_url must be an https URL")
+    metadata = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
     phone_number = str(data.get("phone_number") or "")
     if not phone_number:
         raise HTTPException(status_code=400, detail="Missing 'phone_number' in the request body")
@@ -183,17 +270,24 @@ async def initiate_outbound_call(request: Request) -> JSONResponse:
         base64.urlsafe_b64encode(json.dumps({**order, PREWARM_KEY: prewarm_id}).encode("utf-8")).decode("utf-8")
     )
     answer_url = f"{protocol}://{host}/answer?order={order_encoded}"
+    hangup_url = f"{protocol}://{host}/hangup" if webhook_url else None
+    if webhook_url:
+        _calls[prewarm_id] = {"webhook_url": webhook_url, "metadata": metadata, "answered": False, "reported": False}
 
     try:
-        call_result = await make_plivo_call(request.app.state.session, phone_number, from_number, answer_url)
+        call_result = await make_plivo_call(request.app.state.session, phone_number, from_number, answer_url, hangup_url)
     except Exception as e:
         print(f"Error initiating Plivo call: {e}")
         task = _prewarms.pop(prewarm_id, None)
         if task:
             task.cancel()
+        _calls.pop(prewarm_id, None)
         raise HTTPException(status_code=500, detail=f"Failed to initiate call: {e}")
 
     call_uuid = call_result.get("request_uuid") or call_result.get("message_uuid") or "unknown"
+    if prewarm_id in _calls:
+        _calls[prewarm_id]["request_uuid"] = call_uuid
+        _request_to_key[call_uuid] = prewarm_id
     return JSONResponse({"call_uuid": call_uuid, "status": "call_initiated", "phone_number": phone_number, "order": order})
 
 
@@ -226,7 +320,10 @@ async def get_answer_xml(request: Request, order: str = Query(None), CallUUID: s
         if order:
             try:
                 order_data = json.loads(base64.urlsafe_b64decode(order).decode("utf-8"))
-                order_data.pop(PREWARM_KEY, None)
+                key = order_data.pop(PREWARM_KEY, None)
+                if key in _calls:
+                    _calls[key]["answered"] = True
+                    _calls[key]["call_uuid"] = CallUUID
             except Exception as e:
                 print(f"Error decoding order data for recording log: {e}")
         storage.save_call_started(CallUUID, order_data)
@@ -269,15 +366,51 @@ async def websocket_endpoint(websocket: WebSocket, order: str = Query(None)):
         except Exception as e:
             print(f"Error decoding order data: {e}")
 
-    llm = await _claim_prewarm(order_data.pop(PREWARM_KEY, None))
+    key = order_data.pop(PREWARM_KEY, None)
+    llm = await _claim_prewarm(key)
+    result: dict = {}
     try:
         runner_args = WebSocketRunnerArguments(websocket=websocket, body=order_data)
-        await bot(runner_args, llm)
+        await bot(runner_args, llm, result)
     except Exception as e:
         print(f"Error in WebSocket endpoint: {e}")
+        result.setdefault("error", repr(e))
         if llm:
             await llm.close_unused()
         await websocket.close()
+    finally:
+        if key in _calls:
+            asyncio.create_task(_report_result(
+                key, "connected", result.get("outcome") or "unclear", result.get("summary"),
+                result.get("transcript"),
+                note=None if result.get("outcome") else "agent did not call end_call; recorded as unclear",
+            ))
+
+
+@app.post("/hangup")
+async def hangup_callback(request: Request) -> JSONResponse:
+    """Plivo POSTs here when a dashboard-placed call ends, answered or not
+    (hangup_url set in /start). For a call nobody answered this is the only
+    signal we get, so it reports busy/no_answer/failed to the dashboard,
+    which maps them to not_reachable. Answered calls report from /ws."""
+    form = dict(await request.form())
+    request_uuid = _get_ci(form, "RequestUUID", "ALegRequestUUID")
+    status = str(_get_ci(form, "CallStatus") or "").lower()
+    cause = _get_ci(form, "HangupCause", "HangupCauseName")
+    key = _request_to_key.get(str(request_uuid or ""))
+    logger.info(f"[hangup] request_uuid={request_uuid} status={status} cause={cause} known={bool(key)}")
+    if key and key in _calls:
+        if _calls[key].get("answered"):
+            asyncio.create_task(_report_if_still_missing(key))
+        else:
+            # Small delay: the dashboard records the attempt id only after
+            # /start returns, and an instant failure could otherwise beat it.
+            async def _report_unanswered():
+                await asyncio.sleep(3)
+                await _report_result(key, _PLIVO_STATUS.get(status, "failed"), None, None, None,
+                                     note=f"not answered: CallStatus={status} HangupCause={cause}")
+            asyncio.create_task(_report_unanswered())
+    return JSONResponse({"ok": True})
 
 
 def _get_ci(d: dict, *names: str):
@@ -344,13 +477,15 @@ async def recording_callback(request: Request) -> JSONResponse:
 
 
 @app.get("/calls")
-async def list_calls_endpoint() -> JSONResponse:
+async def list_calls_endpoint(request: Request) -> JSONResponse:
     """Small review surface for recordings until this is wired into the real dashboard — every call this service has placed, with its recording_url/duration once the callback has arrived."""
+    _require_secret(request)
     return JSONResponse({"ok": True, "calls": storage.list_calls()})
 
 
 @app.get("/calls/{call_uuid}")
-async def get_call_endpoint(call_uuid: str) -> JSONResponse:
+async def get_call_endpoint(call_uuid: str, request: Request) -> JSONResponse:
+    _require_secret(request)
     call = storage.get_call(call_uuid)
     if not call:
         raise HTTPException(status_code=404, detail="No call logged with that call_uuid")

@@ -237,3 +237,27 @@ This calls Plivo's REST API to dial that number *from* `PLIVO_PHONE_NUMBER`. Whe
 ## Gotchas
 
 - **`.env` lives HERE (`/root/voice-agent/.env`), not in `zyvor-dashboard/.env.local`.** Diagnosed 2026-09-22: `/start` was returning nginx 502 / "PLIVO_PHONE_NUMBER not set" because the real Plivo credentials had been added to the *dashboard's* `.env.local` by mistake — this service's `load_dotenv()` only ever reads its own local `.env`, a completely different file/process, so it silently kept seeing blanks. Confirmed the 502 (vs. a clean 500) was almost certainly a timing artifact of `pm2 restart --update-env` being run repeatedly while debugging (each restart briefly drops the port, so a request landing in that window gets a real 502 from nginx) — not an nginx/WebSocket/SSL config problem; `https://voice.zyvor.fashion/health` and `/answer` both returned clean 200s throughout. Plivo auth and the phone number were never the problem either — verified directly against Plivo's own API (`GET /v1/Account/{auth_id}/` → 200 real account details; `GET /v1/Account/{auth_id}/Number/.../` → `voice_enabled: true`, `active: true`) before ever placing a call. **Verified fixed with one real controlled test call** (per explicit instruction — no spam calls): `/start` returned 200 with a real `call_uuid`, Plivo connected to `/ws`, OpenAI Realtime connected and held a full multi-turn Hindi conversation (~80s, several turns, TTFB 0.6–1.4s per turn) — logged end-to-end in `pm2 logs voice-agent` with zero errors.
+
+## Phase 3 — wired into the dashboard (2026-09-24)
+
+The dashboard's AI Calling module now places its calls through this service when
+`VOICE_AGENT_PROVIDER=plivo` is set in `zyvor-dashboard/.env.local` (set to `sarvam` +
+`pm2 restart dashboard --update-env` to roll back to Sarvam).
+
+- **Auth.** `/start`, `/calls` and `/calls/{uuid}` require header `X-Agent-Secret` =
+  `VOICE_AGENT_START_SECRET` (same value in both `.env` files). Before this they were open to
+  the internet: anyone could dial any number through us, and `/calls` listed customer names
+  and phones.
+- **Trigger.** `zyvor-dashboard/lib/voiceAgent/triggerCall.ts` POSTs `/start` with the order
+  variables plus `webhook_url` (the dashboard's `/api/voice-agent/plivo-webhook?secret=…`)
+  and `metadata` `{order_id, call_attempt}`. The returned `call_uuid` (Plivo request_uuid) is
+  the attempt id.
+- **Outcome.** `end_call(outcome, summary)`: `confirmed` | `cancelled` | `wrong_person` |
+  `unclear`. If the model never calls it, the call is reported as `unclear`.
+- **Result.** Exactly one POST per call to `webhook_url`: answered calls report from `/ws`
+  when the pipeline ends (status `connected`, with transcript); unanswered calls report from
+  Plivo's hangup callback (`/hangup`) as `busy` / `no_answer` / `failed`, which the dashboard
+  maps to `not_reachable`. An answered call with no report 90s after hangup is reported as
+  `unclear`.
+- **Dashboard handling** is shared with the Sarvam webhook (`lib/voiceAgent/callResult.ts`),
+  so the confirm / cancel / retry rules are identical.

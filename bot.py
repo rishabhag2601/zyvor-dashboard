@@ -135,16 +135,19 @@ Use the CATEGORY word, not the full product name. Do NOT state the COD amount in
   be sure, could mean different things), NEVER guess and NEVER answer something else.
   Apologise that you didn't catch it and ask what they're asking (in Hindi: "Maaf kijiyega,
   main samajh nahi paayi... aap kya pooch rahe hain?"), then wait.
-- Say "I didn't understand" at most ONCE in a row. Short replies are NOT unclear:
-  "hello" / "haan" / "haan ji" / "yes" / "ji" mean they are listening and want you to go on —
-  reply to that (e.g. "haan ji, main sun rahi hoon") and move the call forward by asking the
-  one main question again in their language: would they like to confirm the order? Never
-  loop on "I didn't understand".
+- Say "I didn't understand" at most ONCE in a row. Short replies are NOT unclear.
+- A short YES as the answer to your confirm question IS the confirmation: "haan", "haan ji",
+  "ji", "yes", "confirm", "confirm kar do", "kar do", "theek hai", "okay" right after you asked
+  whether they want to confirm → the order is CONFIRMED. Do not ask again, do not start
+  describing the product — confirm it and close the call (see CONFIRMATION).
+- A short reply to anything else ("hello", "haan" after a question that wasn't about
+  confirming) just means they're listening — reply to it and move the call forward by asking
+  whether they'd like to confirm the order. Never loop on "I didn't understand".
 - A word or two in a new language ("माझे ऑर्डर", "English", "Tamil") is a language switch —
   reply in that language and answer it as best you can; it is not "unclear".
-- Never narrate what you are about to do ("main aapko clearly bata deti hoon", "let me
-  explain", "main call wrap up kar deti hoon") — just do it. The only exception is a very
-  short "ek second" / "one moment" right before a tool call.
+- Never describe what you are about to do or what you are doing (explaining, checking,
+  wrapping up, saying goodbye) — just do it. The only exception is a very short "ek second" /
+  "one moment" right before a tool call.
 
 # ANSWERING QUESTIONS CORRECTLY (important distinctions)
 - "Who is this?" / "Kaun bol raha hai?" → you are Simran from Zyvor, calling about their
@@ -205,7 +208,8 @@ Use the CATEGORY word, not the full product name. Do NOT state the COD amount in
   do NOT cancel. Apologise that you didn't catch it and ask again whether they want to confirm
   the order.
 - Never treat unclear input or noise as a yes or a cancel — this affects shipping and money.
-- On confirm → tell them the order is confirmed, then the warm goodbye.
+- On confirm → in ONE turn: tell them the order is confirmed, say the warm goodbye, and call
+  `end_call` with outcome "confirmed".
 - On cancel → tell them you've noted the cancellation request and the team will process it
   (noted — not "instantly cancelled").
 - Unsure / decide later / "hold it" / "I'll confirm on WhatsApp" / "I'll let you know later"
@@ -224,11 +228,14 @@ Use the CATEGORY word, not the full product name. Do NOT state the COD amount in
   later, or the customer says they have nothing else to ask. Then close the call — never
   end your turn on an open line and wait.
 - Say the goodbye ONCE — don't repeat or linger.
-- Never talk ABOUT the goodbye or the call ("let me say goodbye", "call close kar rahi hoon")
-  — just say the goodbye itself.
+- Never talk ABOUT the goodbye or about ending the call — just say the goodbye itself.
 - SELF-CHECK before calling `end_call`: does THIS turn contain BOTH a thank-you AND a
   well-wish? If not, finish the goodbye first, in the same turn. A short acknowledgment like
   "sure, take your time" alone is not a goodbye.
+- `end_call` needs the call's outcome: "confirmed" only after a clear explicit yes,
+  "cancelled" only after an explicit cancel request, "wrong_person" if this isn't their order
+  or number, otherwise "unclear" (hold, decide later, WhatsApp, no clear answer). Also a short
+  English summary. The outcome decides what happens to the real order, so never guess.
 
 # ABSOLUTE RULES
 - Reply in the language of the customer's LAST message — the whole reply.
@@ -252,7 +259,7 @@ def build_system_instruction(order: dict) -> str:
 
 def make_order_lookup_tool(order_id: str, phone: str | None):
     async def order_lookup(params: FunctionCallParams):
-        """Look up this call's order — item, COD amount, payment type, order date, delivery status, and estimated delivery date. Always call this instead of guessing when asked about price, item, status, or delivery."""
+        """Look up this call's order — item, COD amount, payment type, order date, current delivery status, and estimated delivery date. Use it for order date, current status or tracking; price, item and the usual 2-3 working day delivery time are already known."""
         result = await call_zyvor_tool("order-lookup", {"order_id": order_id, "phone": phone})
         logger.info(f"[tool] order_lookup({order_id!r}) -> {result}")
         await params.result_callback(result)
@@ -338,6 +345,19 @@ class EndCallState:
     def __init__(self):
         self.ending = False
         self.ended = False
+        # Set by end_call's arguments; reported to the dashboard when the
+        # call finishes (see server.py's _report_result). None = the model
+        # never called end_call (customer hung up first, or it closed with
+        # a goodbye alone), which the dashboard records as "unclear".
+        self.outcome: str | None = None
+        self.summary: str | None = None
+
+
+# Outcomes the dashboard's result webhook understands — the same raw
+# outcomes the Sarvam flow reports (zyvor-dashboard lib/voiceAgent/
+# callOutcome.ts RawOutcome, minus not_reachable, which only ever comes from
+# the dialer via server.py's /hangup, never from the model).
+CALL_OUTCOMES = ("confirmed", "cancelled", "unclear", "wrong_person")
 
 
 # Added 2026-09-24: the model does not reliably call end_call in the same
@@ -389,10 +409,31 @@ def contains_goodbye(text: str) -> bool:
 
 
 def make_end_call_tool(state: EndCallState):
-    async def end_call(params: FunctionCallParams):
-        """Call this exactly once, right after saying your one final goodbye line, when the conversation is genuinely over (confirmed, cancelled, they said bye, or nothing left to discuss). Never call this more than once, and never say anything else after calling it — the call will hang up automatically once your goodbye finishes playing."""
-        logger.info("[tool] end_call() requested — will hang up once the goodbye finishes speaking")
-        await params.result_callback({"ok": True})
+    async def end_call(params: FunctionCallParams, outcome: str, summary: str):
+        """Call this exactly once, right after saying your one final goodbye line, when the conversation is genuinely over (confirmed, cancelled, on hold / decide later, they said bye, or nothing left to discuss). Never call this more than once, and never say anything else after calling it — the call will hang up automatically once your goodbye finishes playing.
+
+        Args:
+            outcome: The result of this call. Exactly one of: "confirmed" (the customer clearly and explicitly said yes, confirm the order), "cancelled" (the customer explicitly asked to cancel), "wrong_person" (this is not the person who placed the order / wrong number), "unclear" (anything else: hold, decide later, will confirm on WhatsApp, no clear answer). Only use "confirmed" or "cancelled" on an explicit, unambiguous statement from the customer.
+            summary: One short English sentence on what the customer said and wanted, for staff to read.
+        """
+        normalized = (outcome or "").strip().lower()
+        if normalized not in CALL_OUTCOMES:
+            logger.warning(f"[tool] end_call got unknown outcome {outcome!r}; recording as unclear")
+            normalized = "unclear"
+        # First call wins — a repeat end_call from the forced post-tool
+        # response must not overwrite the real decision.
+        if state.outcome is None:
+            state.outcome = normalized
+            state.summary = (summary or "").strip()[:500] or None
+        logger.info(f"[tool] end_call(outcome={normalized!r}) requested — will hang up once the goodbye finishes speaking")
+        # OpenAI Realtime always generates one more response after a tool
+        # result. With a bare {"ok": True} that response narrated the close
+        # ("let me respond to that and then we'll wrap up", call 79d0fae8).
+        # Tell it exactly what that last response may contain.
+        await params.result_callback({
+            "ok": True,
+            "next": "If you have not already said your full warm goodbye (thanks + well-wish) in this turn, say ONLY that goodbye now, in the customer's language. Otherwise say nothing. Never describe what you are doing.",
+        })
         state.ending = True
 
     return end_call
@@ -636,7 +677,13 @@ async def run_bot(
     order: dict,
     call_uuid: str | None,
     llm: "PrewarmableRealtimeLLMService | None" = None,
+    result: dict | None = None,
 ):
+    # Filled in as the call runs and read by server.py once it ends, to
+    # report the outcome to the dashboard. {} when the caller doesn't care.
+    if result is None:
+        result = {}
+    transcript: list[dict] = result.setdefault("transcript", [])
     logger.info(f"Order context for this call: {order}")
     if llm is None:
         llm = build_llm(order)
@@ -710,6 +757,8 @@ async def run_bot(
         # AudioInput.transcription to be set above; without it this fires
         # with empty content since there's no STT running on the input side.
         logger.info(f"user: {message.content}")
+        if message.content:
+            transcript.append({"role": "customer", "text": message.content})
 
     @assistant_aggregator.event_handler("on_assistant_turn_stopped")
     async def on_assistant_turn_stopped(aggregator, message):
@@ -735,6 +784,7 @@ async def run_bot(
             logger.info("[bot] empty-content turn ignored (likely spurious VAD interruption at call start, see README)")
             return
         logger.info(f"assistant: {message.content}")
+        transcript.append({"role": "agent", "text": message.content})
         if not end_call_state.ending and is_warm_goodbye(message.content):
             logger.info("[end_call] warm goodbye spoken without end_call — hanging up anyway")
             end_call_state.ending = True
@@ -751,10 +801,18 @@ async def run_bot(
 
     asyncio.create_task(_end_call_fallback_watchdog(worker_holder, call_uuid, end_call_state, speaking_tracker))
 
-    await runner.run()
+    try:
+        await runner.run()
+    finally:
+        result["outcome"] = end_call_state.outcome
+        result["summary"] = end_call_state.summary
 
 
-async def bot(runner_args: RunnerArguments, llm: "PrewarmableRealtimeLLMService | None" = None):
+async def bot(
+    runner_args: RunnerArguments,
+    llm: "PrewarmableRealtimeLLMService | None" = None,
+    result: dict | None = None,
+):
     """Entry point invoked per-call by server.py's /ws endpoint. `llm` is the
     service server.py pre-connected during the ring, if that succeeded."""
     transport_params = {
@@ -785,4 +843,4 @@ async def bot(runner_args: RunnerArguments, llm: "PrewarmableRealtimeLLMService 
     # backup hangup path (see hangup_plivo_call/make_end_call_tool above).
     call_uuid = runner_args.call_data.call_id if runner_args.call_data else None
 
-    await run_bot(transport, runner_args.handle_sigint, order, call_uuid, llm)
+    await run_bot(transport, runner_args.handle_sigint, order, call_uuid, llm, result)
