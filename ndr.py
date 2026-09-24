@@ -15,7 +15,7 @@ from loguru import logger
 from pipecat.services.llm_service import FunctionCallParams
 
 # Extra /start fields this mode uses, on top of bot.py's order fields.
-NDR_FIELDS = ["ndr_reason", "courier", "today", "tomorrow"]
+NDR_FIELDS = ["ndr_reason", "courier", "today", "tomorrow", "address_issue", "delivery_address", "delivery_pincode"]
 
 NDR_OUTCOMES = ("reattempt", "refused", "unclear", "wrong_person")
 
@@ -66,8 +66,9 @@ hai baat karne ke liye?"
    pincode or lane). If there is an address problem, ask for a landmark or the correction. If
    they were unavailable, that's fine.
 3. Offer a re-delivery to the same address and ask if you should put the request in.
-4. When they agree, ask which day and time suits them. Suggest tomorrow ({tomorrow}) if they
-   are unsure. Accept any day up to 3 days from today; if they want a later day, note it and
+4. When they agree, ASK which day and time suits them, and WAIT for their answer. Never
+   assume or fill in a day or time they didn't say (don't decide "morning" for them). If they
+   say "any time" or are unsure, suggest tomorrow ({tomorrow}) and let them confirm. Accept any day up to 3 days from today; if they want a later day, note it and
    tell them you'll pass it on. A time window like "11 to 12" or "morning" or "after 5" is fine.
 5. Repeat the agreed day and time back to confirm, and tell them the courier will be asked to
    call them before delivering. If they mention an alternate phone number, note it.
@@ -93,7 +94,9 @@ hai baat karne ke liye?"
 # ENDING THE CALL
 - When done (re-delivery agreed, they refused, wrong person, or they can't talk), say ONE brief
   warm goodbye in their language: thank them for their time and wish them a good day (Hindi:
-  "...aapka samay dene ke liye dhanyavaad, aapka din shubh ho"). Then call `end_call`.
+  "...aapka samay dene ke liye dhanyavaad, aapka din shubh ho"). In that SAME turn you MUST call
+  `end_call` with the outcome and the details — the agreed day/time is only recorded, and the
+  courier only told, through `end_call`. A goodbye without `end_call` loses everything agreed.
 - Never talk ABOUT the goodbye or ending the call — just say it.
 - If they can't talk now, ask when to call back, then close with outcome "unclear" and put
   the callback time in the summary.
@@ -105,7 +108,58 @@ hai baat karne ke liye?"
 - Never give a phone number — support is email only."""
 
 
+# Added to the NDR prompt only when the courier's reason is an address
+# problem (dashboard sets address_issue="yes" and passes the address on file
+# from Shipmozo). Order per the store's ask: confirm the address first, then
+# date/time, then the ticket reply (done by the dashboard).
+ADDRESS_SECTION_TEMPLATE = """
+
+# ADDRESS PROBLEM — CONFIRM THE ADDRESS FIRST (this call's courier reason is an address issue)
+Address on file (from the courier booking):
+- address: {delivery_address}
+- pincode: {delivery_pincode}
+
+Replace FLOW steps 1-3 with this, then continue from step 4 (day and time):
+1+2 (ONE turn). As soon as they say they have a minute — or just "hello"/"haan" — in the SAME
+   reply: one short sentence that the courier couldn't find/complete the address and the
+   package is still with the courier, then READ THE ADDRESS ON FILE, then ask if it is correct
+   and complete. Do not stop after the explanation and wait — the address must be read in this
+   same turn. Read it CLEARLY and SLOWLY in short parts: house/flat number and street, then
+   area/locality, then city, then the pincode digit by digit ("pincode: five, three, three,
+   zero, zero, two"). Say the connecting words in their language, but read house numbers,
+   street and place names exactly as written.
+   Ask ONLY whether it is correct — don't add the landmark question in this turn.
+   The address counts as correct ONLY on a clear yes about the address ("haan sahi hai",
+   "yes, correct", "haan wahi hai"). If they ask to hear it again, ask a question about it,
+   or say something unclear, read the address again slowly (or just the part they asked
+   about) and ask again. Never treat a question or an unclear reply as a confirmation.
+3. If they clearly say it's correct: ask for a nearby landmark or anything that helps the courier find
+   it (a temple, shop, school, "second floor", "blue gate"). Note it. If they have none, that's
+   fine.
+4. If anything is wrong or missing: ask for the correct address piece by piece (house/flat
+   number, street, area, landmark, city, pincode). Repeat the full corrected address back and
+   ask them to confirm it. If a part is unclear, ask for just that part again. Only continue
+   once they confirm it.
+5. Then ask which day and time suits them for the re-delivery (FLOW step 4 onwards).
+- In end_call: address_status "confirmed" ONLY if they clearly said the address on file is
+  right; leave it EMPTY if they never clearly confirmed or corrected it (the courier ticket
+  says "address confirmed by the customer", so never guess); or "corrected" (they gave
+  a new or completed address — put the FULL corrected address in corrected_address, in
+  English/Roman letters exactly as confirmed). Landmarks and delivery instructions go in
+  address_note either way."""
+
+
 def build_ndr_instruction(order: dict) -> str:
+    base = _build_ndr_base(order)
+    if order.get("address_issue") == "yes" and order.get("delivery_address"):
+        base += ADDRESS_SECTION_TEMPLATE.format(
+            delivery_address=order.get("delivery_address"),
+            delivery_pincode=order.get("delivery_pincode") or "not on file",
+        )
+    return base
+
+
+def _build_ndr_base(order: dict) -> str:
     return NDR_PROMPT_TEMPLATE.format(
         customer_name=order.get("customer_name") or "customer",
         order_id=order.get("order_id") or "your order",
@@ -132,6 +186,8 @@ def make_ndr_end_call_tool(state):
         preferred_time: str = "",
         address_note: str = "",
         alternate_phone: str = "",
+        address_status: str = "",
+        corrected_address: str = "",
     ):
         """Call this exactly once, right after your one final goodbye line, when the call is over. Never call it more than once and never speak after it — the call hangs up once your goodbye finishes playing.
 
@@ -142,6 +198,8 @@ def make_ndr_end_call_tool(state):
             preferred_time: For "reattempt": the agreed time window in plain English, e.g. "11 AM - 12 PM", "morning", "after 5 PM". Empty if none.
             address_note: Any landmark, address correction or delivery instruction the customer gave, in English. Empty if none.
             alternate_phone: An alternate phone number the customer gave, digits only. Empty if none.
+            address_status: Only when you were asked to confirm the address: "confirmed" (the address on file is correct) or "corrected" (the customer gave a new or completed address). Empty otherwise.
+            corrected_address: When address_status is "corrected": the full corrected address exactly as the customer confirmed it, in English/Roman letters. Empty otherwise.
         """
         normalized = (outcome or "").strip().lower()
         if normalized not in NDR_OUTCOMES:
@@ -155,6 +213,8 @@ def make_ndr_end_call_tool(state):
                 "preferred_time": (preferred_time or "").strip()[:60],
                 "address_note": (address_note or "").strip()[:300],
                 "alternate_phone": "".join(ch for ch in (alternate_phone or "") if ch.isdigit())[:15],
+                "address_status": (address_status or "").strip().lower()[:20],
+                "corrected_address": (corrected_address or "").strip()[:400],
             }
         logger.info(f"[tool] ndr end_call(outcome={normalized!r}, details={getattr(state, 'details', None)}) — will hang up once the goodbye finishes speaking")
         await params.result_callback({
