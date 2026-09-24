@@ -39,7 +39,7 @@ export interface TriggerNdrCallResult {
   attemptId?: string;
   error?: string;
   // Machine-readable refusal, so Call All can skip without treating it as a failure.
-  reason?: "not_configured" | "not_in_ndr_list" | "courier_refused" | "already_calling" | "no_phone" | "agent_error";
+  reason?: "not_configured" | "not_in_ndr_list" | "courier_refused" | "already_calling" | "no_phone" | "agent_error" | "agent_busy";
 }
 
 function toE164India(raw: string): string | null {
@@ -215,6 +215,10 @@ export async function triggerNdrCall(orderNameRaw: string, opts: TriggerNdrCallO
     requestJson: variables, responseJson: json ?? text.slice(0, 500),
     resultOk: ok, errorNote: ok ? null : `Plivo agent ${status || "unreachable"}`,
   });
+  if (!ok && status === 429) {
+    // At the voice agent's concurrent-call cap — nothing dialled, nothing to record.
+    return { ok: false, reason: "agent_busy", error: "Voice agent is at its concurrent-call limit — retry shortly" };
+  }
   if (!ok) {
     await db.ndrAiCall.upsert({
       where: { brand_orderName: { brand: STORE, orderName: order.name } },

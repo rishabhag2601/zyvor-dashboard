@@ -348,7 +348,7 @@ export interface TriggerAiCallResult {
   ok: boolean;
   attemptId?: string;
   error?: string;
-  reason?: "already_terminal" | "module_disabled";
+  reason?: "already_terminal" | "module_disabled" | "agent_busy";
 }
 
 // Single entry point for both the per-row manual "Call" button and the bulk
@@ -366,7 +366,7 @@ export async function triggerAiConfirmationCall(orderName: string): Promise<Trig
   if (!eligibility.eligible) return { ok: false, error: `Not eligible: ${eligibility.reason}`, reason: eligibility.reason };
 
   const result = await triggerZyvorCall(orderName);
-  if (!result.ok || !result.attemptId) return { ok: false, error: result.error ?? "triggerZyvorCall failed" };
+  if (!result.ok || !result.attemptId) return { ok: false, error: result.error ?? "triggerZyvorCall failed", reason: result.reason };
 
   await recordAiCallDialed(orderName, result.attemptId);
   return { ok: true, attemptId: result.attemptId };

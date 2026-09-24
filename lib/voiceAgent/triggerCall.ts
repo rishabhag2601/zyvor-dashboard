@@ -16,6 +16,9 @@ export interface TriggerCallResult {
   attemptId?: string;
   callAttempt?: 1 | 2;
   error?: string;
+  // "agent_busy": the Plivo voice agent is at its concurrent-call cap
+  // (MAX_CONCURRENT_CALLS) — nothing was dialled; retry shortly.
+  reason?: "agent_busy";
 }
 
 // India-only brand (see CLAUDE.md's Pincode/India Post references) — same
@@ -231,6 +234,7 @@ async function triggerViaPlivoAgent(
   });
 
   if (!ok) {
+    if (status === 429) return { ok: false, reason: "agent_busy", error: "Voice agent is at its concurrent-call limit — retry shortly" };
     return { ok: false, error: `Plivo voice agent /start returned ${status || "no response"}: ${json ? JSON.stringify(json) : text.slice(0, 300)}` };
   }
   return { ok: true, attemptId: json!.call_uuid, callAttempt };

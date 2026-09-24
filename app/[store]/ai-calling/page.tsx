@@ -91,13 +91,20 @@ export default function AiCallingPage() {
   // Sequential, one at a time — not Promise.all. Skips (doesn't error the
   // whole run on) orders that fail eligibility mid-run, e.g. the 2/day cap
   // being hit by an order that was also called manually during this run.
-  // No cost-confirmation prompt, per spec.
+  // No cost-confirmation prompt, per spec. Calls don't wait for each other
+  // to finish, so several ring at once — the Plivo voice agent caps how many
+  // run together and answers "agent_busy" beyond that (nothing dialled);
+  // this loop then waits and retries the same order instead of skipping it.
   const handleCallAll = async () => {
     const targets = [...orders];
     setBulk({ running: true, done: 0, total: targets.length, skipped: 0 });
     let skipped = 0;
     for (let i = 0; i < targets.length; i++) {
-      const result = await callOne(targets[i].orderName);
+      let result = await callOne(targets[i].orderName);
+      for (let tries = 0; !result.ok && result.reason === "agent_busy" && tries < 60; tries++) {
+        await new Promise((res) => setTimeout(res, 10_000));
+        result = await callOne(targets[i].orderName);
+      }
       if (!result.ok) skipped++;
       setBulk({ running: true, done: i + 1, total: targets.length, skipped });
     }

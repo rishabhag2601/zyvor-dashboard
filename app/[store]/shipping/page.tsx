@@ -3087,6 +3087,10 @@ interface NdrAiCallInfo {
   correctedAddress: string | null;
 }
 
+// How many NDR AI calls "AI Call All" keeps running at once (the voice agent
+// also caps this server-side via MAX_CONCURRENT_CALLS, default 5).
+const NDR_CALL_ALL_CONCURRENCY = 5;
+
 const NDR_AI_OUTCOME_LABEL: Record<string, { label: string; color: string }> = {
   reattempt: { label: "Re-delivery agreed", color: "#059669" },
   refused: { label: "Customer refused", color: "#dc2626" },
@@ -4142,30 +4146,50 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
     return !(ai?.outcome === "reattempt" || ai?.outcome === "refused");
   }), [actionableOrders, effectiveAi]);
 
+  // Runs up to NDR_CALL_ALL_CONCURRENCY calls at once: as soon as one call
+  // reports its result, the next order is dialled. The voice agent enforces
+  // its own concurrent-call cap too; an "agent_busy" answer (nothing dialled)
+  // puts the order back in the queue to retry a few seconds later.
   const runCallAll = async () => {
     const targets = callAllTargets;
     if (targets.length === 0) return;
-    if (!window.confirm(`Call ${targets.length} NDR customer${targets.length !== 1 ? "s" : ""} one by one with the AI agent? Each call finishes before the next starts. Agreed re-delivery slots are posted on the reattempt tickets automatically. Already confirmed/refused orders${cancelledCount > 0 ? ` and ${cancelledCount} courier-refused order(s)` : ""} are skipped.`)) return;
+    if (!window.confirm(`Call ${targets.length} NDR customer${targets.length !== 1 ? "s" : ""} with the AI agent, ${NDR_CALL_ALL_CONCURRENCY} at a time? Agreed re-delivery slots are posted on the reattempt tickets automatically. Already confirmed/refused orders${cancelledCount > 0 ? ` and ${cancelledCount} courier-refused order(s)` : ""} are skipped.`)) return;
     stopCallAllRef.current = false;
+    const queue = [...targets];
+    const active = new Set<string>();
     const tally = { agreed: 0, refused: 0, other: 0, skipped: 0 };
-    setCallAll({ running: true, done: 0, total: targets.length, current: null, ...tally });
-    for (let i = 0; i < targets.length; i++) {
-      if (stopCallAllRef.current) break;
-      const o = targets[i];
-      setCallAll({ running: true, done: i, total: targets.length, current: o.order, ...tally });
-      const placed = await placeAiCall(o, true);
-      if (!placed.ok) {
-        tally.skipped++;
-      } else {
-        const final = await pollAiCall(o.order as string);
-        if (final?.outcome === "reattempt") tally.agreed++;
-        else if (final?.outcome === "refused") tally.refused++;
-        else tally.other++;
+    let done = 0;
+    const publish = (running: boolean) => setCallAll({ running, done, total: targets.length, current: active.size ? [...active].join(", ") : null, ...tally });
+    publish(true);
+
+    const worker = async () => {
+      while (!stopCallAllRef.current) {
+        const o = queue.shift();
+        if (!o) return;
+        const name = o.order as string;
+        const placed = await placeAiCall(o, true);
+        if (!placed.ok && placed.reason === "agent_busy") {
+          queue.push(o); // nothing was dialled — try again once a slot frees
+          await new Promise((res) => setTimeout(res, 8000));
+          continue;
+        }
+        if (!placed.ok) {
+          tally.skipped++;
+        } else {
+          active.add(name); publish(true);
+          const final = await pollAiCall(name);
+          active.delete(name);
+          if (final?.outcome === "reattempt") tally.agreed++;
+          else if (final?.outcome === "refused") tally.refused++;
+          else tally.other++;
+        }
+        done++;
+        publish(true);
+        await new Promise((res) => setTimeout(res, 1500)); // don't hit Plivo with a burst of dials
       }
-      setCallAll({ running: true, done: i + 1, total: targets.length, current: null, ...tally });
-      if (i < targets.length - 1 && !stopCallAllRef.current) await new Promise((res) => setTimeout(res, 3000));
-    }
-    setCallAll((p) => (p ? { ...p, running: false, current: null } : p));
+    };
+    await Promise.all(Array.from({ length: Math.min(NDR_CALL_ALL_CONCURRENCY, targets.length) }, () => worker()));
+    publish(false);
   };
 
   const onReattemptClick = (o: NdrOrder) => {
@@ -4220,9 +4244,14 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
         </button>
         {aiCallingAvailable && (
           callAll?.running ? (
-            <button onClick={() => { stopCallAllRef.current = true; }} style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: "6px", padding: "7px 14px", fontSize: "13px", color: "#dc2626", cursor: "pointer" }}>
-              📞 Calling {Math.min(callAll.done + 1, callAll.total)} of {callAll.total}{callAll.current ? ` — ${callAll.current}` : ""} · Stop after this call
-            </button>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "10px" }}>
+              <span style={{ fontSize: "12px", color: C.ink }}>
+                📞 {callAll.done} of {callAll.total} done{callAll.current ? ` · on call: ${callAll.current}` : ""}
+              </span>
+              <button onClick={() => { stopCallAllRef.current = true; }} title="Stop dialling new customers; calls already in progress finish normally" style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: "6px", padding: "6px 12px", fontSize: "12px", fontWeight: 600, color: "#dc2626", cursor: "pointer" }}>
+                ■ Stop Call All
+              </button>
+            </span>
           ) : (
             <button onClick={runCallAll} disabled={loading || trackingLoading || callAllTargets.length === 0} style={btn(!loading && !trackingLoading && callAllTargets.length > 0)} title="AI agent calls each NDR customer in turn to arrange a re-delivery">
               📞 AI Call All ({callAllTargets.length})
@@ -4241,7 +4270,7 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
       </div>
 
       {callAll && !callAll.running && callAll.total > 0 && (
-        <Note kind="ok">AI Call All finished — {callAll.done} of {callAll.total} called: {callAll.agreed} re-delivery agreed, {callAll.refused} refused, {callAll.other} no decision / not answered, {callAll.skipped} skipped.</Note>
+        <Note kind="ok">AI Call All {callAll.done < callAll.total ? "stopped" : "finished"} — {callAll.done} of {callAll.total} called: {callAll.agreed} re-delivery agreed, {callAll.refused} refused, {callAll.other} no decision / not answered, {callAll.skipped} skipped.</Note>
       )}
       {bulk && !bulk.running && bulk.total > 0 && (
         <Note kind={bulk.fail === 0 ? "ok" : "warn"}>Auto-raise complete — {bulk.ok} raised, {bulk.alreadyOpen} already open, {bulk.fail} failed (of {bulk.total}).</Note>
