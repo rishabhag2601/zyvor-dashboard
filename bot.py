@@ -20,10 +20,11 @@ import aiohttp
 from dotenv import load_dotenv
 from loguru import logger
 
-from pipecat.frames.frames import EndFrame, LLMRunFrame
+from pipecat.frames.frames import BotStartedSpeakingFrame, BotStoppedSpeakingFrame, EndFrame, Frame, LLMRunFrame
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
+from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from pipecat.processors.aggregators.llm_response_universal import (
     LLMContextAggregatorPair,
     LLMUserAggregatorParams,
@@ -327,34 +328,52 @@ def make_end_call_tool(state: EndCallState):
     return end_call
 
 
-# How long to withhold customer audio from OpenAI after connect. Root-caused
-# 2026-09-23 (call f6b223a4, order #3413): a spurious near-instant false
-# "user started speaking" VAD event — seen firing 70-270ms after response
-# creation across multiple calls this session, always right at connect, way
-# too fast to be real speech — normally gets cleanly absorbed as a harmless
-# empty-content retry, but this once left the ORIGINAL greeting response
-# un-cancelled server-side, so it kept generating and played a second
-# identical audio item back-to-back (confirmed via a single continuous "Bot
-# started/stopped speaking" pair spanning ~2x a normal greeting's length,
-# with the underlying response switching output_index 0 -> 1 mid-stream —
-# not a logging artifact, the greeting was genuinely spoken twice). Since we
-# use OpenAI's own server-side VAD (not manual mode), pipecat's interruption
-# handler intentionally does NOT send a manual response.cancel — it trusts
-# the server to truncate on its own VAD, which is what didn't happen
-# cleanly this time. Rather than fight that, remove the trigger entirely:
-# withhold audio INPUT (never affects the greeting's own OUTPUT audio) for
-# this window, so whatever connect-time artifact is causing the false
-# trigger never reaches OpenAI's VAD at all. 0.6s comfortably covers every
-# observed false-trigger timing (worst seen: 270ms) while a real human could
-# not plausibly start speaking (telephony round-trip + reaction time) before
-# the greeting itself starts playing (~1-1.5s post-connect, unaffected).
-CALL_START_AUDIO_MUTE_SECS = 0.6
+# Customer audio stays withheld from OpenAI until the opening greeting has
+# fully played. Originally (2026-09-23) this was a fixed 0.6s window after
+# connect, added because a spurious connect-time VAD event could make the
+# greeting play twice (call f6b223a4, #3413). Widened 2026-09-24: on an
+# outbound call people answer with "hello" at about the moment the greeting
+# starts, and with only 0.6s of mute that "hello" barged in and cut the
+# greeting after two words ("Namaste Rishabh ji, main", call d7d9bf64). The
+# model then treated "hello" as the customer's opening line and restarted
+# the greeting as a reply. Simran is the caller, so she speaks first and
+# finishes her greeting; the customer's reply to its closing question is
+# what the conversation actually starts from. Anything said during the
+# greeting is dropped (never sent to OpenAI), which also still covers the
+# original connect-time false-VAD trigger. The cap only matters if the
+# greeting never plays at all.
+GREETING_MUTE_MAX_SECS = 20.0
 
 
-async def _unpause_audio_input_after_delay(llm: OpenAIRealtimeLLMService) -> None:
-    await asyncio.sleep(CALL_START_AUDIO_MUTE_SECS)
+class BotSpeakingTracker(FrameProcessor):
+    """Sits right after transport.output() and records whether bot audio is
+    actually playing, from the transport's own Bot{Started,Stopped}Speaking
+    frames. Used to unmute after the greeting and to keep the end_call
+    watchdog from hanging up over a goodbye that is still playing."""
+
+    def __init__(self):
+        super().__init__()
+        self.speaking = False
+        self.first_turn_done = asyncio.Event()
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+        if isinstance(frame, BotStartedSpeakingFrame):
+            self.speaking = True
+        elif isinstance(frame, BotStoppedSpeakingFrame):
+            self.speaking = False
+            self.first_turn_done.set()
+        await self.push_frame(frame, direction)
+
+
+async def _unpause_audio_input_after_greeting(llm: OpenAIRealtimeLLMService, tracker: BotSpeakingTracker) -> None:
+    try:
+        await asyncio.wait_for(tracker.first_turn_done.wait(), GREETING_MUTE_MAX_SECS)
+        why = "greeting finished playing"
+    except asyncio.TimeoutError:
+        why = f"{GREETING_MUTE_MAX_SECS}s cap reached, greeting never finished"
     llm.set_audio_input_paused(False)
-    logger.info(f"[bot] audio input unpaused after {CALL_START_AUDIO_MUTE_SECS}s call-start mute window")
+    logger.info(f"[bot] audio input unpaused ({why})")
 
 
 async def _finish_call(worker, call_uuid: str | None, state: EndCallState) -> None:
@@ -380,7 +399,14 @@ async def _delayed_backup_hangup(call_uuid: str, delay_secs: float = 6.0) -> Non
     await hangup_plivo_call(call_uuid)
 
 
-async def _end_call_fallback_watchdog(worker_holder: dict, call_uuid: str | None, state: EndCallState) -> None:
+# Longest the watchdog will keep waiting for a still-playing goodbye to
+# finish before hanging up anyway.
+END_CALL_MAX_SPEAKING_WAIT_SECS = 20.0
+
+
+async def _end_call_fallback_watchdog(
+    worker_holder: dict, call_uuid: str | None, state: EndCallState, tracker: BotSpeakingTracker
+) -> None:
     """Safety net: if end_call is requested but on_assistant_turn_stopped
     never fires afterward (e.g. a future prompt/model change produces a
     content-free final turn), this guarantees the call still ends instead of
@@ -390,6 +416,17 @@ async def _end_call_fallback_watchdog(worker_holder: dict, call_uuid: str | None
         if state.ending and not state.ended:
             # Give the natural turn-stopped path a real chance first.
             await asyncio.sleep(END_CALL_FALLBACK_TIMEOUT_SECS)
+            # end_call often fires at the START of the goodbye response, so a
+            # long goodbye can still be playing 6s later — call d7d9bf64
+            # (2026-09-24) was hung up mid-goodbye this way. Never cut audio
+            # that is still playing; once it stops, on_assistant_turn_stopped
+            # normally finishes the call itself.
+            waited = 0.0
+            while tracker.speaking and not state.ended and waited < END_CALL_MAX_SPEAKING_WAIT_SECS:
+                await asyncio.sleep(0.2)
+                waited += 0.2
+            if not state.ended:
+                await asyncio.sleep(END_CALL_GOODBYE_BUFFER_SECS + 0.5)
             if state.ending and not state.ended:
                 logger.info("[end_call] fallback watchdog firing — on_assistant_turn_stopped never followed the request")
                 await _finish_call(worker_holder.get("worker"), call_uuid, state)
@@ -404,7 +441,7 @@ async def run_bot(transport: BaseTransport, handle_sigint: bool, order: dict, ca
         api_key=os.environ["OPENAI_API_KEY"],
         # Starts with audio INPUT paused (output/greeting audio is unaffected
         # — this only withholds what WE send TO OpenAI) — see the unpause
-        # task below for why.
+        # _unpause_audio_input_after_greeting for why.
         start_audio_paused=True,
         settings=OpenAIRealtimeLLMService.Settings(
             model=REALTIME_MODEL,
@@ -474,12 +511,14 @@ async def run_bot(transport: BaseTransport, handle_sigint: bool, order: dict, ca
         user_params=LLMUserAggregatorParams(user_turn_strategies=ExternalUserTurnStrategies()),
     )
 
+    speaking_tracker = BotSpeakingTracker()
     pipeline = Pipeline(
         [
             transport.input(),  # Websocket input from Plivo
             user_aggregator,
             llm,  # OpenAI Realtime — STT + LLM + TTS in one, server-side VAD
             transport.output(),  # Websocket output to Plivo
+            speaking_tracker,
             assistant_aggregator,
         ]
     )
@@ -504,7 +543,7 @@ async def run_bot(transport: BaseTransport, handle_sigint: bool, order: dict, ca
         # LLMRunFrame with no prior user message triggers a response purely
         # from the system instruction's "OPENING" section above.
         await worker.queue_frames([LLMRunFrame()])
-        asyncio.create_task(_unpause_audio_input_after_delay(llm))
+        asyncio.create_task(_unpause_audio_input_after_greeting(llm, speaking_tracker))
 
     @transport.event_handler("on_client_disconnected")
     async def on_client_disconnected(transport, client):
@@ -555,7 +594,7 @@ async def run_bot(transport: BaseTransport, handle_sigint: bool, order: dict, ca
             await asyncio.sleep(END_CALL_GOODBYE_BUFFER_SECS)
             await _finish_call(worker_holder.get("worker"), call_uuid, end_call_state)
 
-    asyncio.create_task(_end_call_fallback_watchdog(worker_holder, call_uuid, end_call_state))
+    asyncio.create_task(_end_call_fallback_watchdog(worker_holder, call_uuid, end_call_state, speaking_tracker))
 
     await runner.run()
 
