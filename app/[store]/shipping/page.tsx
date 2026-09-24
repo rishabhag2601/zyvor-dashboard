@@ -1,5 +1,6 @@
 "use client";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useParams } from "next/navigation";
 import { inr, toISTDate, todayIST, fmtDate } from "@/lib/format";
 import DateRangePicker, { computeRange } from "@/app/components/DateRangePicker";
 import { PieChart, Pie, Cell, Tooltip as RTooltip, Legend, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, ComposedChart, Line } from "recharts";
@@ -3065,6 +3066,78 @@ interface NdrOrder {
   lineItems: { title: string; quantity: number }[] | null;
   ndrCallOutcome: string | null;
   ndrCallAt: string | null;
+  aiCall: NdrAiCallInfo | null;
+}
+
+// Latest AI re-delivery call for an NDR order (NdrAiCall row — see
+// lib/voiceAgent/ndrCalling.ts). Zyvor-only.
+interface NdrAiCallInfo {
+  status: string; // CALLING | DONE | FAILED
+  outcome: string | null; // reattempt | refused | unclear | wrong_person | not_reachable
+  attempts: number;
+  lastCalledAt: string | null;
+  summary: string | null;
+  preferredDate: string | null;
+  preferredTime: string | null;
+  addressNote: string | null;
+  alternatePhone: string | null;
+  ticketAction: string | null;
+}
+
+const NDR_AI_OUTCOME_LABEL: Record<string, { label: string; color: string }> = {
+  reattempt: { label: "Re-delivery agreed", color: "#059669" },
+  refused: { label: "Customer refused", color: "#dc2626" },
+  unclear: { label: "No decision", color: "#b45309" },
+  wrong_person: { label: "Wrong person", color: "#b45309" },
+  not_reachable: { label: "Not answered", color: "#b45309" },
+};
+
+function formatNdrSlot(ai: NdrAiCallInfo): string {
+  let date = "";
+  if (ai.preferredDate) {
+    const [y, m, d] = ai.preferredDate.split("-").map(Number);
+    date = new Date(Date.UTC(y, m - 1, d, 12)).toLocaleDateString("en-IN", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
+  }
+  return [date, ai.preferredTime].filter(Boolean).join(", ");
+}
+
+// NDR Actions → AI re-delivery call: the button plus the latest call's
+// result (agreed slot, what was posted on the ticket); full summary on hover.
+function NdrAiCallCell({ ai, busy, disabled, onCall }: { ai: NdrAiCallInfo | null; busy: boolean; disabled: boolean; onCall: () => void }) {
+  const calling = ai?.status === "CALLING";
+  const info = ai?.outcome ? NDR_AI_OUTCOME_LABEL[ai.outcome] : undefined;
+  const slot = ai ? formatNdrSlot(ai) : "";
+  const tooltip = ai
+    ? [
+        ai.summary,
+        ai.addressNote ? `Address note: ${ai.addressNote}` : null,
+        ai.alternatePhone ? `Alternate number: ${ai.alternatePhone}` : null,
+        ai.ticketAction ? `Ticket: ${ai.ticketAction}` : null,
+        ai.lastCalledAt ? `Last call: ${new Date(ai.lastCalledAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} · ${ai.attempts} call(s)` : null,
+      ].filter(Boolean).join("\n")
+    : "";
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
+      <button
+        onClick={onCall}
+        disabled={busy || calling || disabled}
+        title="Call the customer with the AI agent to arrange a re-delivery, then post the agreed slot on the reattempt ticket"
+        style={{ ...menuItem, width: "auto", display: "inline-block", border: `1px solid ${C.border}`, borderRadius: "6px", padding: "4px 10px", color: busy || calling || disabled ? C.faint : "#0f766e", cursor: busy || calling || disabled ? "not-allowed" : "pointer" }}
+      >
+        {busy ? "Placing…" : calling ? "📞 On call…" : ai ? "📞 Call again" : "📞 AI Call"}
+      </button>
+      {ai && !calling && (
+        <div title={tooltip} style={{ fontSize: "10px", lineHeight: 1.35, maxWidth: "190px", cursor: tooltip ? "help" : "default" }}>
+          {ai.status === "FAILED" ? (
+            <span style={{ color: "#dc2626", fontWeight: 600 }}>Call failed</span>
+          ) : info ? (
+            <span style={{ color: info.color, fontWeight: 700 }}>{info.label}{slot ? ` · ${slot}` : ""}</span>
+          ) : null}
+          {ai.ticketAction && <div style={{ color: C.faint }}>{ai.ticketAction}</div>}
+        </div>
+      )}
+    </div>
+  );
 }
 
 interface NdrTrackingScan {
@@ -3814,6 +3887,15 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
   const [autoReplyOpen, setAutoReplyOpen] = useState(false);
   const [flagged, setFlagged] = useState<Record<string, string>>({}); // ticketId -> reasonText
   const [showCancelled, setShowCancelled] = useState(false);
+  // AI re-delivery calls (Zyvor only): live state from polling overrides the
+  // list's aiCall until the next list refresh.
+  const routeParams = useParams<{ store?: string }>();
+  const aiCallingAvailable = routeParams?.store === "zyvor";
+  const [aiOverride, setAiOverride] = useState<Record<string, NdrAiCallInfo>>({});
+  const [aiBusy, setAiBusy] = useState<Record<string, boolean>>({});
+  const [aiErr, setAiErr] = useState<Record<string, string>>({});
+  const [callAll, setCallAll] = useState<{ running: boolean; done: number; total: number; current: string | null; agreed: number; refused: number; other: number; skipped: number } | null>(null);
+  const stopCallAllRef = useRef(false);
 
   const loadFlags = useCallback(() => {
     fetch("/api/shipmozo/ndr/auto-reply/flags")
@@ -3910,6 +3992,99 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
     }
   }, []);
 
+  const effectiveAi = useCallback((o: NdrOrder): NdrAiCallInfo | null => (o.order ? aiOverride[o.order] ?? o.aiCall : null), [aiOverride]);
+
+  // Polls the order's NdrAiCall row until the call reports a result (or the
+  // wait runs out) and returns the final row.
+  const pollAiCall = useCallback(async (orderName: string, maxMs = 8 * 60_000): Promise<NdrAiCallInfo | null> => {
+    const started = Date.now();
+    let last: NdrAiCallInfo | null = null;
+    while (Date.now() - started < maxMs) {
+      await new Promise((res) => setTimeout(res, 4000));
+      try {
+        const r = await fetch(`/api/shipmozo/ndr/ai-call?orders=${encodeURIComponent(orderName)}`);
+        const d = await r.json();
+        const row = d.ok ? d.calls?.[0] : null;
+        if (row) {
+          last = {
+            status: row.status, outcome: row.outcome, attempts: row.attempts, lastCalledAt: row.lastCalledAt,
+            summary: row.summary, preferredDate: row.preferredDate, preferredTime: row.preferredTime,
+            addressNote: row.addressNote, alternatePhone: row.alternatePhone, ticketAction: row.ticketAction,
+          };
+          setAiOverride((p) => ({ ...p, [orderName]: last as NdrAiCallInfo }));
+          if (row.status !== "CALLING") return last;
+        }
+      } catch { /* transient — keep polling */ }
+    }
+    return last;
+  }, []);
+
+  const placeAiCall = useCallback(async (o: NdrOrder, bulk: boolean): Promise<{ ok: boolean; reason?: string; error?: string }> => {
+    if (!o.order) return { ok: false, error: "No order number" };
+    const name = o.order;
+    setAiBusy((p) => ({ ...p, [name]: true }));
+    setAiErr((p) => { const n = { ...p }; delete n[name]; return n; });
+    try {
+      const r = await fetch("/api/shipmozo/ndr/ai-call", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ orderName: name, bulk }) });
+      const d = await r.json();
+      if (!d.ok) {
+        setAiErr((p) => ({ ...p, [name]: d.error ?? "Call failed" }));
+        return { ok: false, reason: d.reason, error: d.error };
+      }
+      setAiOverride((p) => ({ ...p, [name]: { ...(p[name] ?? o.aiCall ?? { attempts: 0, lastCalledAt: null, summary: null, preferredDate: null, preferredTime: null, addressNote: null, alternatePhone: null, ticketAction: null, outcome: null }), status: "CALLING", outcome: null, lastCalledAt: new Date().toISOString() } as NdrAiCallInfo }));
+      return { ok: true };
+    } catch (e) {
+      const error = e instanceof Error ? e.message : String(e);
+      setAiErr((p) => ({ ...p, [name]: error }));
+      return { ok: false, error };
+    } finally {
+      setAiBusy((p) => ({ ...p, [name]: false }));
+    }
+  }, []);
+
+  const onAiCallClick = async (o: NdrOrder) => {
+    if (!o.order) return;
+    if (!window.confirm(`Call the customer of ${o.order} now with the AI agent? If they agree to a re-delivery, the agreed day/time is posted on the reattempt ticket automatically (a new ticket is raised if none is open).`)) return;
+    const placed = await placeAiCall(o, false);
+    if (placed.ok) void pollAiCall(o.order);
+  };
+
+  // Orders Call All would dial: not courier-refused (hidden rows), not
+  // already confirmed or refused on a call, not already agreed/refused via AI.
+  const callAllTargets = useMemo(() => actionableOrders.filter((o) => {
+    if (!o.order) return false;
+    if (o.ndrCallOutcome === "CALL_CONFIRMED" || o.ndrCallOutcome === "REFUSED_ON_CALL") return false;
+    const ai = effectiveAi(o);
+    if (ai?.status === "CALLING") return false;
+    return !(ai?.outcome === "reattempt" || ai?.outcome === "refused");
+  }), [actionableOrders, effectiveAi]);
+
+  const runCallAll = async () => {
+    const targets = callAllTargets;
+    if (targets.length === 0) return;
+    if (!window.confirm(`Call ${targets.length} NDR customer${targets.length !== 1 ? "s" : ""} one by one with the AI agent? Each call finishes before the next starts. Agreed re-delivery slots are posted on the reattempt tickets automatically. Already confirmed/refused orders${cancelledCount > 0 ? ` and ${cancelledCount} courier-refused order(s)` : ""} are skipped.`)) return;
+    stopCallAllRef.current = false;
+    const tally = { agreed: 0, refused: 0, other: 0, skipped: 0 };
+    setCallAll({ running: true, done: 0, total: targets.length, current: null, ...tally });
+    for (let i = 0; i < targets.length; i++) {
+      if (stopCallAllRef.current) break;
+      const o = targets[i];
+      setCallAll({ running: true, done: i, total: targets.length, current: o.order, ...tally });
+      const placed = await placeAiCall(o, true);
+      if (!placed.ok) {
+        tally.skipped++;
+      } else {
+        const final = await pollAiCall(o.order as string);
+        if (final?.outcome === "reattempt") tally.agreed++;
+        else if (final?.outcome === "refused") tally.refused++;
+        else tally.other++;
+      }
+      setCallAll({ running: true, done: i + 1, total: targets.length, current: null, ...tally });
+      if (i < targets.length - 1 && !stopCallAllRef.current) await new Promise((res) => setTimeout(res, 3000));
+    }
+    setCallAll((p) => (p ? { ...p, running: false, current: null } : p));
+  };
+
   const onReattemptClick = (o: NdrOrder) => {
     // Already has an open ticket — open its conversation instead of raising
     // a duplicate. o.ticketId is the live webparex numeric id (user_ticket_id).
@@ -3959,6 +4134,17 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
         <button onClick={autoRaiseAll} disabled={bulk?.running || loading || trackingLoading || actionableOrders.length === 0} style={btn(!bulk?.running && !loading && !trackingLoading && actionableOrders.length > 0)}>
           {bulk?.running ? `Raising… (${bulk.done}/${bulk.total})` : "Auto-raise reattempt for all"}
         </button>
+        {aiCallingAvailable && (
+          callAll?.running ? (
+            <button onClick={() => { stopCallAllRef.current = true; }} style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: "6px", padding: "7px 14px", fontSize: "13px", color: "#dc2626", cursor: "pointer" }}>
+              📞 Calling {Math.min(callAll.done + 1, callAll.total)} of {callAll.total}{callAll.current ? ` — ${callAll.current}` : ""} · Stop after this call
+            </button>
+          ) : (
+            <button onClick={runCallAll} disabled={loading || trackingLoading || callAllTargets.length === 0} style={btn(!loading && !trackingLoading && callAllTargets.length > 0)} title="AI agent calls each NDR customer in turn to arrange a re-delivery">
+              📞 AI Call All ({callAllTargets.length})
+            </button>
+          )
+        )}
         <div style={{ display: "flex", gap: "8px" }}>
           <button onClick={() => setAiRulesOpen(true)} style={{ background: "none", border: `1px solid ${C.border}`, borderRadius: "6px", padding: "7px 14px", fontSize: "13px", color: "#4f46e5", cursor: "pointer" }}>
             🤖 AI Rules
@@ -3970,6 +4156,9 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
         </div>
       </div>
 
+      {callAll && !callAll.running && callAll.total > 0 && (
+        <Note kind="ok">AI Call All finished — {callAll.done} of {callAll.total} called: {callAll.agreed} re-delivery agreed, {callAll.refused} refused, {callAll.other} no decision / not answered, {callAll.skipped} skipped.</Note>
+      )}
       {bulk && !bulk.running && bulk.total > 0 && (
         <Note kind={bulk.fail === 0 ? "ok" : "warn"}>Auto-raise complete — {bulk.ok} raised, {bulk.alreadyOpen} already open, {bulk.fail} failed (of {bulk.total}).</Note>
       )}
@@ -4052,6 +4241,17 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
                           </div>
                           {rs?.msg && (
                             <span style={{ fontSize: "10px", fontWeight: 600, color: rs.msg.kind === "ok" ? "#059669" : "#dc2626" }}>{rs.msg.text}</span>
+                          )}
+                          {aiCallingAvailable && (
+                            <NdrAiCallCell
+                              ai={effectiveAi(o)}
+                              busy={Boolean(o.order && aiBusy[o.order])}
+                              disabled={!o.order || Boolean(callAll?.running)}
+                              onCall={() => onAiCallClick(o)}
+                            />
+                          )}
+                          {o.order && aiErr[o.order] && (
+                            <span style={{ fontSize: "10px", fontWeight: 600, color: "#dc2626", maxWidth: "190px" }}>{aiErr[o.order]}</span>
                           )}
                         </div>
                       </td>

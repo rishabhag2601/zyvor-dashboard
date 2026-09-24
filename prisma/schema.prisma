@@ -257,6 +257,33 @@ model NdrCall {
   @@unique([brand, orderName])
 }
 
+// AI re-delivery calls for NDR orders (our Plivo + OpenAI voice agent, NDR
+// mode). One row per order, updated per call — the latest call's state and
+// what it agreed. The simple NdrCall badge above is also set from the result
+// so existing NDR displays/filters keep working; this row holds the detail.
+// status: CALLING (dialled, no result yet) | DONE (result received) | FAILED (trigger failed)
+// outcome: reattempt | refused | unclear | wrong_person | not_reachable (null while CALLING)
+model NdrAiCall {
+  id              Int       @id @default(autoincrement())
+  brand           String
+  orderName       String
+  awb             String?
+  attempts        Int       @default(0)
+  lastAttemptId   String?
+  lastCalledAt    DateTime?
+  status          String
+  outcome         String?
+  summary         String?
+  preferredDate   String?   // YYYY-MM-DD agreed with the customer
+  preferredTime   String?   // free text, e.g. "11 AM - 12 PM"
+  addressNote     String?
+  alternatePhone  String?
+  ticketAction    String?   // what was done on the Shipmozo ticket, or why nothing was
+  updatedAt       DateTime  @default(now()) @updatedAt
+
+  @@unique([brand, orderName])
+}
+
 // NDR AI auto-reply: editable classification rules. One row per category —
 // CUSTOMER_CANCELLED is the "flag, don't reply" branch (replyText null);
 // every other category is a re-attempt reply template. `description` is fed

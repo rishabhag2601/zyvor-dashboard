@@ -4,6 +4,7 @@ import { findOrder } from "@/lib/voiceAgent/orders";
 import { logVoiceAgentEvent } from "@/lib/voiceAgent/log";
 import type { RawOutcome } from "@/lib/voiceAgent/callOutcome";
 import { recordCallResult } from "@/lib/voiceAgent/callResult";
+import { applyNdrCallResult, type NdrCallWebhookBody } from "@/lib/voiceAgent/ndrCalling";
 
 // Result webhook for our own Plivo + OpenAI Realtime voice agent
 // (~/voice-agent, voice.zyvor.fashion) — the replacement for Sarvam, chosen
@@ -21,7 +22,7 @@ interface PlivoAgentWebhookBody {
   summary?: string | null;
   transcript?: { role?: string; text?: string }[] | null;
   note?: string | null;
-  metadata?: { order_id?: string; call_attempt?: number } | null;
+  metadata?: { kind?: string; order_id?: string; call_attempt?: number } | null;
 }
 
 const AGENT_OUTCOMES: Record<string, RawOutcome> = {
@@ -36,6 +37,13 @@ export async function POST(req: NextRequest) {
   if (!checkRateLimit("plivo-webhook", 60)) return rateLimited();
 
   const body = (await req.json().catch(() => ({}))) as PlivoAgentWebhookBody;
+
+  // NDR re-delivery calls (NDR tab) report here too; they have their own
+  // handling and never touch the COD-confirmation call state below.
+  if (body.metadata?.kind === "ndr") {
+    const r = await applyNdrCallResult(body as NdrCallWebhookBody);
+    return NextResponse.json(r.json, { status: r.httpStatus });
+  }
   const status = typeof body.status === "string" ? body.status : "";
   const callUuid = typeof body.call_uuid === "string" ? body.call_uuid : null;
   const orderId = typeof body.metadata?.order_id === "string" ? body.metadata.order_id : "";

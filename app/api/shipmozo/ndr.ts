@@ -74,6 +74,21 @@ export interface NdrOrder {
   // outcome, separate from the courier tracking-derived refusal flag.
   ndrCallOutcome: string | null; // CALL_CONFIRMED | REFUSED_ON_CALL | null
   ndrCallAt: string | null;
+  // Latest AI re-delivery call (NdrAiCall, lib/voiceAgent/ndrCalling.ts), if any.
+  aiCall: NdrAiCallInfo | null;
+}
+
+export interface NdrAiCallInfo {
+  status: string; // CALLING | DONE | FAILED
+  outcome: string | null; // reattempt | refused | unclear | wrong_person | not_reachable
+  attempts: number;
+  lastCalledAt: string | null;
+  summary: string | null;
+  preferredDate: string | null;
+  preferredTime: string | null;
+  addressNote: string | null;
+  alternatePhone: string | null;
+  ticketAction: string | null;
 }
 
 interface WebparexBuyerDetail {
@@ -153,6 +168,7 @@ function normalizeRow(row: WebparexOrderRow): NdrOrder {
     lineItems: null,
     ndrCallOutcome: null,
     ndrCallAt: null,
+    aiCall: null,
   };
 }
 
@@ -193,13 +209,27 @@ async function joinNdrCallOutcomes(store: StoreId, orders: NdrOrder[]): Promise<
   const names = [...new Set(orders.map((o) => o.order).filter((n): n is string => Boolean(n)))];
   if (names.length === 0) return;
   const db = getDb(store);
-  const rows = await db.ndrCall.findMany({ where: { brand: store, orderName: { in: names } } });
+  const [rows, aiRows] = await Promise.all([
+    db.ndrCall.findMany({ where: { brand: store, orderName: { in: names } } }),
+    db.ndrAiCall.findMany({ where: { brand: store, orderName: { in: names } } }),
+  ]);
   const byName = new Map(rows.map((r) => [r.orderName, r]));
+  const aiByName = new Map(aiRows.map((r) => [r.orderName, r]));
   for (const o of orders) {
     const match = o.order ? byName.get(o.order) : undefined;
-    if (!match) continue;
-    o.ndrCallOutcome = match.outcome;
-    o.ndrCallAt = match.calledAt.toISOString();
+    if (match) {
+      o.ndrCallOutcome = match.outcome;
+      o.ndrCallAt = match.calledAt.toISOString();
+    }
+    const ai = o.order ? aiByName.get(o.order) : undefined;
+    o.aiCall = ai
+      ? {
+          status: ai.status, outcome: ai.outcome, attempts: ai.attempts,
+          lastCalledAt: ai.lastCalledAt ? ai.lastCalledAt.toISOString() : null,
+          summary: ai.summary, preferredDate: ai.preferredDate, preferredTime: ai.preferredTime,
+          addressNote: ai.addressNote, alternatePhone: ai.alternatePhone, ticketAction: ai.ticketAction,
+        }
+      : null;
   }
 }
 
