@@ -14,6 +14,7 @@
 import asyncio
 import base64
 import hmac
+import time
 import json
 import os
 import urllib.parse
@@ -88,6 +89,25 @@ def _require_secret(request: Request) -> None:
 #   - never answered: from Plivo's hangup callback (/hangup), as busy/no_answer/failed
 _calls: dict[str, dict] = {}
 _request_to_key: dict[str, str] = {}
+
+# Concurrency cap (added 2026-09-24). Every live call runs in this one
+# process on a 1-core / 2GB box, each continuously transcoding phone audio,
+# and the dashboard's bulk callers (NDR "AI Call All", AI Calling "Call All")
+# can ask for dozens at once. Beyond the cap /start answers 429 "busy" —
+# nothing is dialled and the caller retries once a slot frees. A call is
+# in flight from /start until its pipeline ends (/ws) or Plivo reports it
+# ended unanswered (/hangup); anything older than INFLIGHT_STALE_SECS is
+# dropped so a lost hangup can't block the cap forever.
+MAX_CONCURRENT_CALLS = int(os.getenv("MAX_CONCURRENT_CALLS", "5"))
+INFLIGHT_STALE_SECS = 15 * 60
+_inflight: dict[str, float] = {}
+
+
+def _active_calls() -> int:
+    now = time.monotonic()
+    for k in [k for k, t in _inflight.items() if now - t > INFLIGHT_STALE_SECS]:
+        _inflight.pop(k, None)
+    return len(_inflight)
 
 # Plivo CallStatus on hangup -> the dialer statuses the dashboard's webhook
 # maps to not_reachable (same vocabulary as Sarvam's webhook status).
@@ -220,7 +240,8 @@ app.add_middleware(
 
 @app.get("/health")
 async def health() -> JSONResponse:
-    return JSONResponse({"ok": True, "service": "zyvor-voice-agent", "phase": 2})
+    return JSONResponse({"ok": True, "service": "zyvor-voice-agent", "phase": 2,
+                         "active_calls": _active_calls(), "max_concurrent_calls": MAX_CONCURRENT_CALLS})
 
 
 @app.post("/start")
@@ -245,6 +266,9 @@ async def initiate_outbound_call(request: Request) -> JSONResponse:
     if webhook_url is not None and not (isinstance(webhook_url, str) and webhook_url.startswith(("https://", "http://localhost", "http://127.0.0.1"))):
         raise HTTPException(status_code=400, detail="webhook_url must be an https URL")
     metadata = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
+    active = _active_calls()
+    if active >= MAX_CONCURRENT_CALLS:
+        raise HTTPException(status_code=429, detail=f"busy: {active} calls in progress (limit {MAX_CONCURRENT_CALLS})")
     phone_number = str(data.get("phone_number") or "")
     if not phone_number:
         raise HTTPException(status_code=400, detail="Missing 'phone_number' in the request body")
@@ -274,7 +298,9 @@ async def initiate_outbound_call(request: Request) -> JSONResponse:
         base64.urlsafe_b64encode(json.dumps({**order, PREWARM_KEY: prewarm_id}).encode("utf-8")).decode("utf-8")
     )
     answer_url = f"{protocol}://{host}/answer?order={order_encoded}"
-    hangup_url = f"{protocol}://{host}/hangup" if webhook_url else None
+    # Always ask Plivo for the hangup callback: it's what frees the
+    # concurrency slot of a call nobody answered.
+    hangup_url = f"{protocol}://{host}/hangup"
     if webhook_url:
         _calls[prewarm_id] = {"webhook_url": webhook_url, "metadata": metadata, "answered": False, "reported": False}
 
@@ -289,9 +315,10 @@ async def initiate_outbound_call(request: Request) -> JSONResponse:
         raise HTTPException(status_code=500, detail=f"Failed to initiate call: {e}")
 
     call_uuid = call_result.get("request_uuid") or call_result.get("message_uuid") or "unknown"
+    _inflight[prewarm_id] = time.monotonic()
+    _request_to_key[call_uuid] = prewarm_id
     if prewarm_id in _calls:
         _calls[prewarm_id]["request_uuid"] = call_uuid
-        _request_to_key[call_uuid] = prewarm_id
     return JSONResponse({"call_uuid": call_uuid, "status": "call_initiated", "phone_number": phone_number, "order": order})
 
 
@@ -383,6 +410,7 @@ async def websocket_endpoint(websocket: WebSocket, order: str = Query(None)):
             await llm.close_unused()
         await websocket.close()
     finally:
+        _inflight.pop(key, None)
         if key in _calls:
             asyncio.create_task(_report_result(
                 key, "connected", result.get("outcome") or "unclear", result.get("summary"),
@@ -404,6 +432,11 @@ async def hangup_callback(request: Request) -> JSONResponse:
     cause = _get_ci(form, "HangupCause", "HangupCauseName")
     key = _request_to_key.get(str(request_uuid or ""))
     logger.info(f"[hangup] request_uuid={request_uuid} status={status} cause={cause} known={bool(key)}")
+    if key and not (key in _calls and _calls[key].get("answered")):
+        # Never answered, so /ws never ran and won't free the slot.
+        _inflight.pop(key, None)
+    if key and key not in _calls:
+        _request_to_key.pop(str(request_uuid), None)
     if key and key in _calls:
         if _calls[key].get("answered"):
             asyncio.create_task(_report_if_still_missing(key))
