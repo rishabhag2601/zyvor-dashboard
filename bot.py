@@ -16,6 +16,7 @@
 import asyncio
 import json
 import os
+import time
 
 import aiohttp
 from dotenv import load_dotenv
@@ -50,6 +51,7 @@ from pipecat.workers.runner import WorkerRunner
 from websockets.asyncio.client import connect as websocket_connect
 
 from tools import call_zyvor_tool
+from ndr import build_ndr_instruction, make_ndr_end_call_tool
 
 load_dotenv(override=True)
 
@@ -351,6 +353,10 @@ class EndCallState:
         # a goodbye alone), which the dashboard records as "unclear".
         self.outcome: str | None = None
         self.summary: str | None = None
+        # NDR mode only: agreed re-delivery date/time, address note, alt phone.
+        self.details: dict | None = None
+        # Why the call was ended by a safety net rather than end_call.
+        self.note: str | None = None
 
 
 # Outcomes the dashboard's result webhook understands — the same raw
@@ -459,22 +465,59 @@ GREETING_MUTE_MAX_SECS = 20.0
 class BotSpeakingTracker(FrameProcessor):
     """Sits right after transport.output() and records whether bot audio is
     actually playing, from the transport's own Bot{Started,Stopped}Speaking
-    frames. Used to unmute after the greeting and to keep the end_call
-    watchdog from hanging up over a goodbye that is still playing."""
+    frames. Used to unmute after the greeting, to keep the end_call
+    watchdog from hanging up over a goodbye that is still playing, and as
+    activity for the dead-air watchdog."""
 
     def __init__(self):
         super().__init__()
         self.speaking = False
         self.first_turn_done = asyncio.Event()
+        self.last_activity = time.monotonic()
+
+    def touch(self) -> None:
+        self.last_activity = time.monotonic()
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
         if isinstance(frame, BotStartedSpeakingFrame):
             self.speaking = True
+            self.touch()
         elif isinstance(frame, BotStoppedSpeakingFrame):
             self.speaking = False
             self.first_turn_done.set()
+            self.touch()
         await self.push_frame(frame, direction)
+
+
+# Dead-air safety net, added 2026-09-24 after NDR test call 70aa4625: the
+# customer's speech interrupted the agent and then OpenAI sent nothing more
+# (no end-of-speech, no transcript, no reply) — the line sat silent for 5
+# minutes until pipecat's pipeline idle timeout hung up. If nobody has
+# spoken for this long (or OpenAI's event stream has ended), end the call.
+DEAD_AIR_SECS = 60.0
+
+
+async def _dead_air_watchdog(worker_holder: dict, call_uuid: str | None, state: EndCallState,
+                             tracker: BotSpeakingTracker, llm: "PrewarmableRealtimeLLMService") -> None:
+    await tracker.first_turn_done.wait()
+    while not state.ended:
+        await asyncio.sleep(2)
+        if state.ending or state.ended:
+            continue  # the end_call path / its own watchdog owns this
+        if tracker.speaking:
+            tracker.touch()
+            continue
+        reason = None
+        if llm.connection_lost:
+            reason = "OpenAI connection lost mid-call"
+        elif time.monotonic() - tracker.last_activity > DEAD_AIR_SECS:
+            reason = f"no speech from either side for {DEAD_AIR_SECS:.0f}s"
+        if reason:
+            logger.warning(f"[dead-air] ending call: {reason}")
+            state.note = reason
+            await _finish_call(worker_holder.get("worker"), call_uuid, state)
+            return
 
 
 async def _unpause_audio_input_after_greeting(llm: OpenAIRealtimeLLMService, tracker: BotSpeakingTracker) -> None:
@@ -587,6 +630,28 @@ class PrewarmableRealtimeLLMService(OpenAIRealtimeLLMService):
             if evt.get("type") == event_type:
                 return
 
+    # Set when OpenAI's event stream ends while the call is still running.
+    connection_lost = False
+
+    async def _receive_task_handler(self):
+        # Pipecat's reader simply stops when the socket closes — no log, no
+        # hangup — so the customer would sit in silence until the 5-minute
+        # pipeline idle timeout. Record it so the dead-air watchdog in
+        # run_bot ends the call straight away.
+        try:
+            await super()._receive_task_handler()
+        except Exception as e:
+            logger.warning(f"[realtime] OpenAI event stream failed mid-call: {e!r}")
+            raise
+        finally:
+            if not self._disconnecting:
+                ws = self._websocket
+                logger.warning(
+                    f"[realtime] OpenAI event stream ended mid-call "
+                    f"(close_code={getattr(ws, 'close_code', None)} reason={getattr(ws, 'close_reason', None)!r})"
+                )
+                self.connection_lost = True
+
     async def close_unused(self) -> None:
         """Close a prewarmed socket that no call ever adopted."""
         if self._websocket and not self._receive_task:
@@ -608,7 +673,12 @@ def build_llm(order: dict) -> "PrewarmableRealtimeLLMService":
     """Builds this call's realtime LLM service. Split out of run_bot so
     server.py can build it and pre-connect it while the phone is still
     ringing (see PrewarmableRealtimeLLMService)."""
-    system_instruction = build_system_instruction(order)
+    # "mode": "ndr" = re-delivery call for a failed delivery (ndr.py);
+    # anything else = the COD order-confirmation call.
+    if order.get("mode") == "ndr":
+        system_instruction = build_ndr_instruction(order)
+    else:
+        system_instruction = build_system_instruction(order)
     return PrewarmableRealtimeLLMService(
         api_key=os.environ["OPENAI_API_KEY"],
         # Starts with audio INPUT paused (output/greeting audio is unaffected
@@ -691,8 +761,12 @@ async def run_bot(
     order_lookup = make_order_lookup_tool(order.get("order_id") or "", order.get("customer_phone"))
     worker_holder: dict = {}  # filled in once `worker` exists below — end_call/the watchdog are registered before that, but only ever run live, well after
     end_call_state = EndCallState()
-    end_call = make_end_call_tool(end_call_state)
-    context = LLMContext(tools=[order_lookup, product_search, end_call])
+    if order.get("mode") == "ndr":
+        end_call = make_ndr_end_call_tool(end_call_state)
+        context = LLMContext(tools=[order_lookup, end_call])
+    else:
+        end_call = make_end_call_tool(end_call_state)
+        context = LLMContext(tools=[order_lookup, product_search, end_call])
     # ExternalUserTurnStrategies (turn-taking driven by OpenAI Realtime's own
     # server-side VAD, not local audio analysis) is what "realtime_service_mode"
     # auto-mutates the DEFAULT strategies into anyway once it detects
@@ -756,6 +830,7 @@ async def run_bot(
         # UserTurnMessageAddedMessage's own docstring. Requires
         # AudioInput.transcription to be set above; without it this fires
         # with empty content since there's no STT running on the input side.
+        speaking_tracker.touch()
         logger.info(f"user: {message.content}")
         if message.content:
             transcript.append({"role": "customer", "text": message.content})
@@ -800,12 +875,26 @@ async def run_bot(
             await _finish_call(worker_holder.get("worker"), call_uuid, end_call_state)
 
     asyncio.create_task(_end_call_fallback_watchdog(worker_holder, call_uuid, end_call_state, speaking_tracker))
+    asyncio.create_task(_dead_air_watchdog(worker_holder, call_uuid, end_call_state, speaking_tracker, llm))
+
+    # A customer turn starting or stopping is activity too — but a turn that
+    # starts and never stops (the 70aa4625 case) must still time out, so
+    # only these edges count, not "a turn is in progress".
+    @user_aggregator.event_handler("on_user_turn_started")
+    async def on_user_turn_started(aggregator, strategy):
+        speaking_tracker.touch()
+
+    @user_aggregator.event_handler("on_user_turn_stopped")
+    async def on_user_turn_stopped(aggregator, strategy, message):
+        speaking_tracker.touch()
 
     try:
         await runner.run()
     finally:
         result["outcome"] = end_call_state.outcome
         result["summary"] = end_call_state.summary
+        result["details"] = end_call_state.details
+        result["note"] = end_call_state.note
 
 
 async def bot(

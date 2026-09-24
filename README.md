@@ -261,3 +261,19 @@ The dashboard's AI Calling module now places its calls through this service when
   `unclear`.
 - **Dashboard handling** is shared with the Sarvam webhook (`lib/voiceAgent/callResult.ts`),
   so the confirm / cancel / retry rules are identical.
+
+## NDR re-delivery calls (2026-09-24)
+
+`/start` with `"mode": "ndr"` (plus `ndr_reason`, `courier`, `today`, `tomorrow`) runs a
+different call: the courier couldn't deliver, Simran explains why in simple words, offers a
+re-delivery to the same address and agrees a day/time. Prompt + tool in `ndr.py`.
+`end_call(outcome, summary, preferred_date, preferred_time, address_note, alternate_phone)`,
+outcome `reattempt` | `refused` | `unclear` | `wrong_person`; the details come back in the
+result payload's `details`. The dashboard (NDR tab → AI Call / AI Call All,
+`zyvor-dashboard/lib/voiceAgent/ndrCalling.ts`) posts the agreed slot on the shipment's
+reattempt ticket.
+
+**Dead-air safety net** (both call modes): if OpenAI's event stream ends mid-call, or nobody
+speaks for 60s (`DEAD_AIR_SECS`), the call is ended and reported as `unclear` with a `note`.
+Before this, a silent line (e.g. the customer put us on hold) waited for pipecat's 5-minute
+pipeline idle timeout.

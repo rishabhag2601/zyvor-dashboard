@@ -40,6 +40,7 @@ from loguru import logger  # noqa: E402
 from pipecat.runner.types import WebSocketRunnerArguments  # noqa: E402
 
 from bot import bot, build_llm  # noqa: E402
+from ndr import NDR_FIELDS  # noqa: E402
 
 PORT = int(os.getenv("PORT", "7860"))
 
@@ -49,6 +50,8 @@ PORT = int(os.getenv("PORT", "7860"))
 # phone_number itself (the actual dial target); a bare {"phone_number": ...}
 # still works for smoke-testing, just with a generic greeting.
 ORDER_FIELDS = ["customer_name", "order_id", "item_name", "item_category", "cod_amount"]
+# "mode": "ndr" selects the NDR re-delivery call (ndr.py), with its extra fields.
+ORDER_FIELDS += ["mode", *NDR_FIELDS]
 
 # Key carried inside the order JSON from /start to /ws so the answered call
 # can find the OpenAI session pre-connected for it during the ring. Stripped
@@ -96,7 +99,7 @@ ANSWERED_REPORT_GRACE_SECS = 90.0
 
 
 async def _report_result(key: str, status: str, outcome: str | None, summary: str | None,
-                         transcript: list | None, note: str | None = None) -> None:
+                         transcript: list | None, note: str | None = None, details: dict | None = None) -> None:
     call = _calls.get(key)
     if not call or call.get("reported"):
         return
@@ -109,6 +112,7 @@ async def _report_result(key: str, status: str, outcome: str | None, summary: st
         "summary": summary,
         "transcript": transcript or [],
         "note": note,
+        "details": details,
         "metadata": call.get("metadata") or {},
     }
     session: aiohttp.ClientSession = app.state.session
@@ -383,7 +387,8 @@ async def websocket_endpoint(websocket: WebSocket, order: str = Query(None)):
             asyncio.create_task(_report_result(
                 key, "connected", result.get("outcome") or "unclear", result.get("summary"),
                 result.get("transcript"),
-                note=None if result.get("outcome") else "agent did not call end_call; recorded as unclear",
+                note=result.get("note") or (None if result.get("outcome") else "agent did not call end_call; recorded as unclear"),
+                details=result.get("details"),
             ))
 
 
