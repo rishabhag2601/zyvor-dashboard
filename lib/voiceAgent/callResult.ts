@@ -3,7 +3,8 @@ import { getDb } from "@/lib/db";
 import { VOICE_AGENT_BRAND } from "./orders";
 import { logVoiceAgentEvent } from "./log";
 import { applyCallOutcome, type RawOutcome } from "./callOutcome";
-import { applyAiCallOutcome } from "./aiCalling";
+import { applyAiCallOutcome, flagOrderComment } from "./aiCalling";
+import { transcriptConfirmsCancel } from "./cancelCheck";
 import type { CallResultEndpoint } from "./callResultEndpoints";
 
 interface RecordCallResultArgs {
@@ -33,6 +34,18 @@ interface RecordCallResultArgs {
 // directly, or a stale/mismatched attempt id) falls through to the original
 // OrderCall path unchanged.
 export async function recordCallResult(a: RecordCallResultArgs): Promise<NextResponse> {
+  // A "cancelled" outcome can fire a real, irreversible cancel (AI Calling
+  // directly; the legacy OrderCall path on a qualifying 2nd call). Only let
+  // it through if a separate transcript check agrees the customer clearly
+  // asked — otherwise record "unclear" (order stays in the queue) and flag
+  // it for staff. See lib/voiceAgent/cancelCheck.ts for the #3441 incident.
+  if (a.rawOutcome === "cancelled") {
+    const check = await transcriptConfirmsCancel(a.transcript);
+    if (!check.confirmed) {
+      a = { ...a, rawOutcome: "unclear", mappingNote: [a.mappingNote, `agent reported "cancelled" but ${check.note} — recorded as unclear, NOT cancelled`].filter(Boolean).join("; ") };
+      await flagOrderComment(a.order.name, `🤖 AI Call said "cancel" but the transcript doesn't show a clear cancel request — NOT cancelled, please review (${new Date().toISOString()}).`).catch(() => {});
+    }
+  }
   const db = getDb(VOICE_AGENT_BRAND);
   const aiCallOrder = await db.aiCallOrder.findUnique({ where: { brand_orderName: { brand: VOICE_AGENT_BRAND, orderName: a.order.name } } });
   const isAiCallingDial = !!aiCallOrder && !!a.attemptId && aiCallOrder.lastAttemptId === a.attemptId;

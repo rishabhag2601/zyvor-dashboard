@@ -134,7 +134,7 @@ type ShipmentLike = { id: number; status: string } | null;
 // Non-destructive: prepends to any existing staff note rather than
 // overwriting it — same technique cancel-order/route.ts and
 // callOutcome.ts's applyCallOutcome already use for their own flag comments.
-async function flagOrderComment(orderName: string, line: string): Promise<void> {
+export async function flagOrderComment(orderName: string, line: string): Promise<void> {
   const db = getDb(VOICE_AGENT_BRAND);
   const existing = await db.orderComment.findUnique({ where: { brand_orderName: { brand: VOICE_AGENT_BRAND, orderName } } });
   const newComment = existing?.comment ? `${line}\n\n${existing.comment}` : line;
