@@ -62,7 +62,12 @@ REALTIME_VOICE = os.getenv("OPENAI_REALTIME_VOICE", "marin")
 # switching Punjabi -> Hindi) spend 5.97s and ~660 completion tokens
 # thinking before its first audio. A phone call needs replies in about a
 # second, so the effort is pinned low. Override with OPENAI_REALTIME_REASONING.
-REALTIME_REASONING = os.getenv("OPENAI_REALTIME_REASONING", "low")
+# Lowered low -> minimal the same day: with "low" the model kept voicing its
+# plan out loud ("main bas seedhe aur simple tareeke se baat karti hoon...")
+# on almost every call despite the prompt forbidding it — its reasoning
+# leaking into speech — which also stretched those turns (a 23s turn on NDR
+# test call 932da3a4).
+REALTIME_REASONING = os.getenv("OPENAI_REALTIME_REASONING", "minimal")
 
 # Replaced 2026-09-23 with the user's own updated prompt (verbatim, their
 # exact wording/structure) — supersedes the 2026-09-22 version and everything
@@ -498,18 +503,42 @@ class BotSpeakingTracker(FrameProcessor):
 DEAD_AIR_SECS = 60.0
 
 
+# If the greeting hasn't finished playing this long after connect, something
+# upstream is broken (e.g. OpenAI can't generate at all) — end the call rather
+# than leave the customer in silence. Normal greetings finish in ~10-14s.
+GREETING_DEADLINE_SECS = 30.0
+
+
 async def _dead_air_watchdog(worker_holder: dict, call_uuid: str | None, state: EndCallState,
                              tracker: BotSpeakingTracker, llm: "PrewarmableRealtimeLLMService") -> None:
-    await tracker.first_turn_done.wait()
+    # Watch from connect, not only after the greeting: a call whose greeting
+    # never plays must still end.
+    started = time.monotonic()
+    while not state.ended and not tracker.first_turn_done.is_set():
+        await asyncio.sleep(1)
+        reason = None
+        if llm.fatal_error:
+            reason = f"OpenAI error: {llm.fatal_error}"
+        elif llm.connection_lost:
+            reason = "OpenAI connection lost before the greeting"
+        elif time.monotonic() - started > GREETING_DEADLINE_SECS and not tracker.speaking:
+            reason = f"greeting never played within {GREETING_DEADLINE_SECS:.0f}s"
+        if reason:
+            logger.warning(f"[dead-air] ending call: {reason}")
+            state.note = reason
+            await _finish_call(worker_holder.get("worker"), call_uuid, state)
+            return
     while not state.ended:
         await asyncio.sleep(2)
-        if state.ending or state.ended:
+        if state.ending and not llm.fatal_error:
             continue  # the end_call path / its own watchdog owns this
-        if tracker.speaking:
+        if tracker.speaking and not llm.fatal_error:
             tracker.touch()
             continue
         reason = None
-        if llm.connection_lost:
+        if llm.fatal_error:
+            reason = f"OpenAI error: {llm.fatal_error}"
+        elif llm.connection_lost:
             reason = "OpenAI connection lost mid-call"
         elif time.monotonic() - tracker.last_activity > DEAD_AIR_SECS:
             reason = f"no speech from either side for {DEAD_AIR_SECS:.0f}s"
@@ -632,6 +661,21 @@ class PrewarmableRealtimeLLMService(OpenAIRealtimeLLMService):
 
     # Set when OpenAI's event stream ends while the call is still running.
     connection_lost = False
+    # Set when OpenAI returns an error no retry can fix (out of credits, bad
+    # key). Pipecat pushes these as NON-fatal ErrorFrames and carries on, so
+    # the customer just hears silence — call 2026-09-24 14:29 (#3284 test)
+    # got "You have no credits remaining" on every reply while the customer
+    # kept talking into a dead line. The dead-air watchdog ends the call.
+    fatal_error: str | None = None
+    _FATAL_ERROR_MARKERS = ("no credits remaining", "insufficient_quota", "exceeded your current quota",
+                            "invalid_api_key", "incorrect api key", "billing")
+
+    async def push_error(self, error_msg: str, *args, **kwargs):
+        low = (error_msg or "").lower()
+        if self.fatal_error is None and any(m in low for m in self._FATAL_ERROR_MARKERS):
+            self.fatal_error = error_msg[:200]
+            logger.error(f"[realtime] fatal OpenAI error, ending the call: {self.fatal_error}")
+        return await super().push_error(error_msg, *args, **kwargs)
 
     async def _receive_task_handler(self):
         # Pipecat's reader simply stops when the socket closes — no log, no

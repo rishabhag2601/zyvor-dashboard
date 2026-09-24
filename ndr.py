@@ -11,6 +11,8 @@
 # Selected by /start's "mode": "ndr". Kept in its own module so the COD
 # prompt and tools in bot.py stay untouched.
 
+import re
+
 from loguru import logger
 from pipecat.services.llm_service import FunctionCallParams
 
@@ -58,8 +60,9 @@ hai baat karne ke liye?"
 
 # FLOW (one question at a time; follow the customer, don't rush)
 1. When they say they have a minute, thank them and explain in simple words what the courier
-   reported, based on ndr_reason — e.g. the courier tried to deliver but couldn't find the
-   address / couldn't reach them / nobody was home. Say the package is still with the courier.
+   reported, based ONLY on ndr_reason — mention only that reason (don't list other possible
+   causes like the address when the courier didn't report them). Say the package is still
+   with the courier.
    Then ask if they know what went wrong. Never read the courier's note word for word and never
    blame the customer.
 2. Listen. Acknowledge their answer kindly (e.g. sometimes couriers struggle to find the
@@ -108,6 +111,35 @@ hai baat karne ke liye?"
 - Never give a phone number — support is email only."""
 
 
+# Added when the courier's reason says the customer couldn't be reached /
+# nobody was there to receive (not an address problem). Detected here from
+# ndr_reason itself — no dashboard data needed, unlike the address section.
+# Seen live on Zyvor's NDR list: "CONSIGNEE NOT AVAILABLE",
+# "DELIVERY ATTEMPTED-PREMISES CLOSED".
+UNAVAILABLE_RE = re.compile(
+    r"not available|unavailable|not reachable|no response|not responding|premises closed|door locked|"
+    r"house locked|shop closed|office closed|out of station|not at home|no one",
+    re.IGNORECASE,
+)
+
+UNAVAILABLE_SECTION = """
+
+# COURIER COULDN'T REACH ANYONE (this call's courier reason: {ndr_reason})
+- In step 1 say it simply and without blame: the courier came to deliver but couldn't reach
+  them / nobody was available to receive it (for "premises closed": the place was closed).
+  Don't mention the address — that wasn't the problem.
+- After they agree to the re-delivery and give a day, make sure someone will actually be there:
+  1. Ask for a time window when they, or someone at home, will definitely be available to
+     receive it. If they give a very broad window (e.g. "9 to 5", "any time"), ask once, kindly,
+     if there's a narrower time they'll surely be there — accept the broad window if they
+     can't narrow it.
+  2. Ask whether someone else at the address can receive it if they step out (family member,
+     neighbour, security guard) — put who, in English, in address_note.
+  3. Ask if there's an alternate number the courier can call if they can't be reached —
+     put it in alternate_phone. If none, that's fine.
+  Ask these one at a time, briefly, and don't repeat a question they already answered."""
+
+
 # Added to the NDR prompt only when the courier's reason is an address
 # problem (dashboard sets address_issue="yes" and passes the address on file
 # from Shipmozo). Order per the store's ask: confirm the address first, then
@@ -151,6 +183,8 @@ Replace FLOW steps 1-3 with this, then continue from step 4 (day and time):
 
 def build_ndr_instruction(order: dict) -> str:
     base = _build_ndr_base(order)
+    if order.get("address_issue") != "yes" and UNAVAILABLE_RE.search(order.get("ndr_reason") or ""):
+        base += UNAVAILABLE_SECTION.format(ndr_reason=(order.get("ndr_reason") or "").strip())
     if order.get("address_issue") == "yes" and order.get("delivery_address"):
         base += ADDRESS_SECTION_TEMPLATE.format(
             delivery_address=order.get("delivery_address"),
