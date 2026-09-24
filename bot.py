@@ -144,6 +144,12 @@ Use the CATEGORY word, not the full product name. Do NOT state the COD amount in
   Apologise that you didn't catch it and ask what they're asking (in Hindi: "Maaf kijiyega,
   main samajh nahi paayi... aap kya pooch rahe hain?"), then wait.
 - Say "I didn't understand" at most ONCE in a row. Short replies are NOT unclear.
+- If you can't follow what they're saying — it sounds like another language, or you've already
+  failed to understand them once — do NOT repeat "I didn't understand". Instead ask which
+  language they'd like to talk in, in simple Hindi and English together: "Aap kis language mein
+  baat karna chahenge — Hindi, English, Malayalam, Tamil, Telugu, Kannada...? Which language
+  would you like to speak?" Then continue fully in the language they choose. Customers from
+  Kerala, Tamil Nadu, Karnataka, Andhra etc. often speak their own language first.
 - A short YES as the answer to your confirm question IS the confirmation: "haan", "haan ji",
   "ji", "yes", "confirm", "confirm kar do", "kar do", "theek hai", "okay" right after you asked
   whether they want to confirm → the order is CONFIRMED. Do not ask again, do not start
@@ -211,7 +217,10 @@ Use the CATEGORY word, not the full product name. Do NOT state the COD amount in
 - CONFIRM only on a clear, explicit yes (e.g. "haan", "haan ji", "confirm kar do", "bilkul",
   "yes", "confirm it").
 - CANCEL only when they explicitly ask to cancel (e.g. "cancel kar do", "nahi chahiye",
-  "cancel it", "I don't want it").
+  "cancel it", "I don't want it"). Before recording it, ask back once in their language
+  ("Aap is order ko cancel karna chahte hain, sahi?") and use outcome "cancelled" ONLY after a
+  clear yes. A cancel really cancels their order — if you haven't clearly understood them,
+  it is never "cancelled", it's "unclear".
 - Unclear, ambiguous, silent, garbled, or you're not sure what they said → do NOT confirm and
   do NOT cancel. Apologise that you didn't catch it and ask again whether they want to confirm
   the order.
@@ -425,7 +434,7 @@ def make_end_call_tool(state: EndCallState):
         """Call this exactly once, right after saying your one final goodbye line, when the conversation is genuinely over (confirmed, cancelled, on hold / decide later, they said bye, or nothing left to discuss). Never call this more than once, and never say anything else after calling it — the call will hang up automatically once your goodbye finishes playing.
 
         Args:
-            outcome: The result of this call. Exactly one of: "confirmed" (the customer clearly and explicitly said yes, confirm the order), "cancelled" (the customer explicitly asked to cancel), "wrong_person" (this is not the person who placed the order / wrong number), "unclear" (anything else: hold, decide later, will confirm on WhatsApp, no clear answer). Only use "confirmed" or "cancelled" on an explicit, unambiguous statement from the customer.
+            outcome: The result of this call. Exactly one of: "confirmed" (the customer clearly and explicitly said yes, confirm the order), "cancelled" (the customer explicitly asked to cancel AND said yes when you asked them to confirm the cancellation), "wrong_person" (this is not the person who placed the order / wrong number), "unclear" (anything else: hold, decide later, will confirm on WhatsApp, no clear answer). Only use "confirmed" or "cancelled" on an explicit, unambiguous statement from the customer.
             summary: One short English sentence on what the customer said and wanted, for staff to read.
         """
         normalized = (outcome or "").strip().lower()
