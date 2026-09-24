@@ -3151,6 +3151,76 @@ function NdrAiCallCell({ ai, busy, disabled, onCall }: { ai: NdrAiCallInfo | nul
   );
 }
 
+interface NdrCallTranscript {
+  at: string;
+  outcome: string | null;
+  summary: string | null;
+  note: string | null;
+  ticketAction: string | null;
+  turns: { role: string; text: string }[];
+}
+
+// Popup with the transcripts of an order's AI re-delivery calls, newest
+// first (NDR Actions → "Call transcript").
+function NdrTranscriptModal({ orderName, onClose }: { orderName: string; onClose: () => void }) {
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState("");
+  const [calls, setCalls] = useState<NdrCallTranscript[]>([]);
+  useEffect(() => {
+    fetch(`/api/shipmozo/ndr/ai-call/transcript?order=${encodeURIComponent(orderName)}`)
+      .then((r) => r.json())
+      .then((d) => { if (d.ok) setCalls(d.calls ?? []); else setErr(d.error ?? "Failed to load transcript"); })
+      .catch((e) => setErr(e instanceof Error ? e.message : String(e)))
+      .finally(() => setLoading(false));
+  }, [orderName]);
+
+  return (
+    <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50, padding: "20px" }}>
+      <div onClick={(e) => e.stopPropagation()} style={{ background: "#ffffff", border: `1px solid ${C.border}`, borderRadius: "12px", padding: "20px 24px", width: "520px", maxWidth: "95vw", maxHeight: "80vh", display: "flex", flexDirection: "column" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
+          <div style={{ fontSize: "13px", fontWeight: 600, color: C.ink }}>AI Call Transcript — {orderName}</div>
+          <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", fontSize: "16px", color: C.faint }}>×</button>
+        </div>
+        <div style={{ overflowY: "auto", display: "flex", flexDirection: "column", gap: "18px" }}>
+          {loading && <div style={{ fontSize: "12px", color: C.faint }}>Loading…</div>}
+          {err && <div style={{ fontSize: "12px", color: "#dc2626" }}>{err}</div>}
+          {!loading && !err && calls.length === 0 && <div style={{ fontSize: "12px", color: C.faint }}>No finished AI call for this order yet.</div>}
+          {calls.map((c, ci) => {
+            const info = c.outcome ? NDR_AI_OUTCOME_LABEL[c.outcome] : undefined;
+            return (
+              <div key={ci} style={{ borderTop: ci > 0 ? `1px solid ${C.border}` : "none", paddingTop: ci > 0 ? "14px" : 0 }}>
+                <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", marginBottom: "6px" }}>
+                  <span style={{ fontSize: "11px", color: C.faint }}>{new Date(c.at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</span>
+                  {info && <span style={{ fontSize: "10px", fontWeight: 700, padding: "2px 8px", borderRadius: "10px", background: `${info.color}22`, color: info.color }}>{info.label}</span>}
+                </div>
+                {c.summary && <div style={{ fontSize: "11px", color: C.dim, marginBottom: "4px" }}>{c.summary}</div>}
+                {c.ticketAction && <div style={{ fontSize: "10px", color: C.faint, marginBottom: "8px", whiteSpace: "pre-wrap" }}>Ticket: {c.ticketAction}</div>}
+                {c.turns.length === 0 ? (
+                  <div style={{ fontSize: "11px", color: C.faint }}>{c.outcome === "not_reachable" ? "Call not answered — no conversation." : "No transcript recorded."}</div>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                    {c.turns.map((t, ti) => {
+                      const agent = t.role === "agent";
+                      return (
+                        <div key={ti} style={{ alignSelf: agent ? "flex-end" : "flex-start", maxWidth: "85%" }}>
+                          <div style={{ background: agent ? "rgba(79, 70, 229,0.12)" : "rgba(136,136,170,0.12)", border: `1px solid ${agent ? "#4f46e544" : C.border}`, borderRadius: "10px", padding: "7px 10px" }}>
+                            <div style={{ fontSize: "12px", color: C.ink, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{t.text}</div>
+                          </div>
+                          <div style={{ fontSize: "10px", color: C.faint, marginTop: "2px", textAlign: agent ? "right" : "left" }}>{agent ? "Simran (AI)" : "Customer"}</div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 interface NdrTrackingScan {
   date: string | null;
   time: string | null;
@@ -3907,6 +3977,7 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
   const [aiErr, setAiErr] = useState<Record<string, string>>({});
   const [callAll, setCallAll] = useState<{ running: boolean; done: number; total: number; current: string | null; agreed: number; refused: number; other: number; skipped: number } | null>(null);
   const stopCallAllRef = useRef(false);
+  const [transcriptOrder, setTranscriptOrder] = useState<string | null>(null);
 
   const loadFlags = useCallback(() => {
     fetch("/api/shipmozo/ndr/auto-reply/flags")
@@ -4135,6 +4206,7 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
   return (
     <>
       {chatTicket && <TicketChatModal ticketId={chatTicket.id} orderLabel={chatTicket.order} onClose={() => setChatTicket(null)} />}
+      {transcriptOrder && <NdrTranscriptModal orderName={transcriptOrder} onClose={() => setTranscriptOrder(null)} />}
       {aiRulesOpen && <AiRulesModal onClose={() => setAiRulesOpen(false)} />}
       {autoReplyOpen && <AutoReplyRulesModal onClose={() => { setAutoReplyOpen(false); loadFlags(); }} />}
 
@@ -4251,6 +4323,11 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
                               {rs?.busy ? "…" : "Mark RTO"}
                             </button>
                           </div>
+                          {aiCallingAvailable && o.order && effectiveAi(o) && effectiveAi(o)?.status !== "CALLING" && (
+                            <button onClick={() => setTranscriptOrder(o.order)} style={{ ...menuItem, width: "auto", alignSelf: "flex-start", display: "inline-block", border: `1px solid ${C.border}`, borderRadius: "6px", padding: "4px 10px", color: "#4f46e5" }}>
+                              📝 Call transcript
+                            </button>
+                          )}
                           {rs?.msg && (
                             <span style={{ fontSize: "10px", fontWeight: 600, color: rs.msg.kind === "ok" ? "#059669" : "#dc2626" }}>{rs.msg.text}</span>
                           )}
