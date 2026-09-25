@@ -1,5 +1,5 @@
 import { callOpenAI } from "@/lib/aiClient";
-import { CUSTOMER_AUDIO_HINT } from "./checkTranscript";
+import { CUSTOMER_AUDIO_HINT, CHECK_MODEL } from "./checkTranscript";
 
 // Checks before an NDR AI call's "reattempt" result is acted on (posted to the
 // courier's ticket). The agent's own end_call details are not enough:
@@ -62,7 +62,7 @@ function spoken(iso: string): string {
 
 async function ask(label: string, system: string, prompt: string): Promise<CheckResult> {
   try {
-    const answer = (await callOpenAI(system, prompt, { maxTokens: 3 })).trim().toUpperCase();
+    const answer = (await callOpenAI(system, prompt, { maxTokens: 3, model: CHECK_MODEL })).trim().toUpperCase();
     if (answer.startsWith("YES")) return { confirmed: true, note: `${label} check: matches the call` };
     return { confirmed: false, note: `${label} check answered "${answer || "(empty)"}"` };
   } catch (e) {

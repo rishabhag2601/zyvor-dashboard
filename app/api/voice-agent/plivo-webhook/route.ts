@@ -5,7 +5,7 @@ import { logVoiceAgentEvent } from "@/lib/voiceAgent/log";
 import type { RawOutcome } from "@/lib/voiceAgent/callOutcome";
 import { recordCallResult } from "@/lib/voiceAgent/callResult";
 import { applyNdrCallResult, type NdrCallWebhookBody } from "@/lib/voiceAgent/ndrCalling";
-import { transcriptForChecks } from "@/lib/voiceAgent/checkTranscript";
+import { transcriptForChecks, connectedButNotReached } from "@/lib/voiceAgent/checkTranscript";
 
 // Result webhook for our own Plivo + OpenAI Realtime voice agent
 // (~/voice-agent, voice.zyvor.fashion) — the replacement for Sarvam, chosen
@@ -85,6 +85,12 @@ export async function POST(req: NextRequest) {
     ? body.transcript.map((t) => `${t.role ?? "?"}: ${t.text ?? ""}`).join("\n")
     : null;
   const summary = typeof body.summary === "string" && body.summary ? body.summary : null;
+  // Voicemail / no reply after the greeting: the line connected but no
+  // person answered — that's "not reached", not "no decision".
+  if (status === "connected" && rawOutcome === "unclear" && connectedButNotReached(transcript, body.customer_audio_transcript, body.note)) {
+    rawOutcome = "not_reachable";
+    mappingNote = [mappingNote, "no person answered (voicemail or no reply after the greeting) — recorded as not reached"].filter(Boolean).join("; ");
+  }
 
   return recordCallResult({
     endpoint: "plivo-webhook",

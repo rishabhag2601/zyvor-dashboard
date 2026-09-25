@@ -1,5 +1,5 @@
 import { callOpenAI } from "@/lib/aiClient";
-import { CUSTOMER_AUDIO_HINT } from "./checkTranscript";
+import { CUSTOMER_AUDIO_HINT, CHECK_MODEL } from "./checkTranscript";
 
 // Second check before an AI call's "cancelled" outcome can trigger a REAL,
 // irreversible Shimozo + Shopify cancel (added 2026-09-24). Real incident:
@@ -33,7 +33,7 @@ export async function transcriptConfirmsCancel(transcript: string | null): Promi
     return { confirmed: false, note: "no customer speech in the transcript" };
   }
   try {
-    const answer = (await callOpenAI(SYSTEM, `Transcript:\n${transcript.slice(0, 12000)}`, { maxTokens: 3 })).trim().toUpperCase();
+    const answer = (await callOpenAI(SYSTEM, `Transcript:\n${transcript.slice(0, 12000)}`, { maxTokens: 3, model: CHECK_MODEL })).trim().toUpperCase();
     if (answer.startsWith("YES")) return { confirmed: true, note: "transcript check: customer clearly asked to cancel" };
     return { confirmed: false, note: `transcript check answered "${answer || "(empty)"}" — customer did not clearly ask to cancel` };
   } catch (e) {

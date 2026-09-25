@@ -11,7 +11,7 @@ import { VOICE_AGENT_BRAND, findOrder, parseItemNames, deriveItemCategory, norma
 import { speakAmountDue } from "./format";
 import { logVoiceAgentEvent } from "./log";
 import { checkReattempt } from "./reattemptCheck";
-import { transcriptForChecks } from "./checkTranscript";
+import { transcriptForChecks, connectedButNotReached } from "./checkTranscript";
 
 // AI re-delivery calls for NDR orders (added 2026-09-24). The NDR tab's
 // per-row "AI Call" button and its "Call All" loop both come through
@@ -339,6 +339,10 @@ export async function applyNdrCallResult(body: NdrCallWebhookBody): Promise<{ ht
   const connected = body.status === "connected";
   const rawOutcome = typeof body.outcome === "string" ? body.outcome.trim().toLowerCase() : "";
   let outcome = connected ? (NDR_AGENT_OUTCOMES.has(rawOutcome) ? rawOutcome : "unclear") : "not_reachable";
+  // Voicemail / no reply after the greeting → not reached (see checkTranscript.ts).
+  if (connected && outcome === "unclear" && connectedButNotReached(transcript, body.customer_audio_transcript, body.note)) {
+    outcome = "not_reachable";
+  }
   const noteParts: string[] = [];
   if (body.note) noteParts.push(body.note);
   if (connected && !NDR_AGENT_OUTCOMES.has(rawOutcome)) noteParts.push(`unrecognized outcome "${rawOutcome || "(missing)"}" — recorded as unclear`);
