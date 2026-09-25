@@ -65,7 +65,8 @@ export async function GET() {
       const calls = s.shopifyOrderName ? callMap.get(s.shopifyOrderName) : undefined;
       const aiCall = s.shopifyOrderName ? aiCallMap.get(s.shopifyOrderName) : undefined;
       if (aiCall && isAiCancelled(aiCall.outcome)) return null;
-      const confirmed = tags.includes("COD_CONFIRMED") || calls?.call1 === "ORDER_CONFIRMED" || calls?.call2 === "ORDER_CONFIRMED" || s.paymentType === "PREPAID" || tags.includes("PPCOD") || isAiConfirmed(aiCall?.outcome ?? null);
+      // Towish: every order counts as confirmed (prepaid / partly paid).
+      const confirmed = s.brand === "towish" || tags.includes("COD_CONFIRMED") || calls?.call1 === "ORDER_CONFIRMED" || calls?.call2 === "ORDER_CONFIRMED" || s.paymentType === "PREPAID" || tags.includes("PPCOD") || isAiConfirmed(aiCall?.outcome ?? null);
       if (!confirmed) return null;
       return {
         id: s.id,

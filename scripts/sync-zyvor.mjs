@@ -15,7 +15,10 @@
 //
 // Standalone script (not imported into the Next.js app) — Prisma + raw
 // Shipmozo fetch client, same pattern as scripts/sync-zyvor-return-status.mjs.
-// Usage: node scripts/sync-zyvor.mjs
+// Usage: node scripts/sync-zyvor.mjs [--brand zyvor|towish]
+// Brand-aware since 2026-09-25 (Towish setup): every credential, the DB file,
+// the panel token cache and all Setting keys follow --brand (default zyvor,
+// which behaves exactly as before). Towish writes only prisma/towish.db.
 
 import { readFileSync, writeFileSync, renameSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -33,14 +36,21 @@ for (const line of readFileSync(join(ROOT, ".env.local"), "utf8").split("\n")) {
   if (m) env[m[1].trim()] = m[2].trim();
 }
 
-const BRAND = "zyvor";
-const SHOPIFY_DOMAIN = env.ZYVOR_SHOPIFY_STORE;
-const SHOPIFY_TOKEN_STATIC = env.ZYVOR_SHOPIFY_ACCESS_TOKEN;
-const SHOPIFY_CLIENT_ID = env.ZYVOR_SHOPIFY_CLIENT_ID;
-const SHOPIFY_CLIENT_SECRET = env.ZYVOR_SHOPIFY_CLIENT_SECRET;
+const brandArgIdx = process.argv.indexOf("--brand");
+const BRAND = (brandArgIdx > -1 ? process.argv[brandArgIdx + 1] : process.env.SYNC_BRAND) || "zyvor";
+if (BRAND !== "zyvor" && BRAND !== "towish") {
+  console.error(`[sync] unknown brand "${BRAND}" — use zyvor or towish`);
+  process.exit(1);
+}
+const P = BRAND.toUpperCase();
+const TAG = `sync-${BRAND}`;
+const SHOPIFY_DOMAIN = env[`${P}_SHOPIFY_STORE`];
+const SHOPIFY_TOKEN_STATIC = env[`${P}_SHOPIFY_ACCESS_TOKEN`];
+const SHOPIFY_CLIENT_ID = env[`${P}_SHOPIFY_CLIENT_ID`];
+const SHOPIFY_CLIENT_SECRET = env[`${P}_SHOPIFY_CLIENT_SECRET`];
 
-const SM_PUBLIC = env.ZYVOR_SHIPMOZO_PUBLIC_KEY;
-const SM_PRIVATE = env.ZYVOR_SHIPMOZO_PRIVATE_KEY;
+const SM_PUBLIC = env[`${P}_SHIPMOZO_PUBLIC_KEY`];
+const SM_PRIVATE = env[`${P}_SHIPMOZO_PRIVATE_KEY`];
 const SM_BASE = "https://shipping-api.com/app/api/v1";
 
 // Mirrors app/api/shipmozo/webparex-client.ts (TS, not importable from this
@@ -48,15 +58,17 @@ const SM_BASE = "https://shipping-api.com/app/api/v1";
 // same auto-mint/refresh logic and same on-disk token cache file, so a token
 // minted by either process (this cron or the Next.js app) is picked up by
 // the other without either one running on a stale token.
-const WEBPAREX_USERNAME = env.WEBPAREX_USERNAME;
-const WEBPAREX_PASSWORD = env.WEBPAREX_PASSWORD;
+// Zyvor's panel account is the original unprefixed WEBPAREX_* pair; Towish
+// has its own (mirrors app/api/shipmozo/webparex-client.ts PANEL_CREDS).
+const WEBPAREX_USERNAME = BRAND === "zyvor" ? env.WEBPAREX_USERNAME : env[`${P}_WEBPAREX_USERNAME`];
+const WEBPAREX_PASSWORD = BRAND === "zyvor" ? env.WEBPAREX_PASSWORD : env[`${P}_WEBPAREX_PASSWORD`];
 const WEBPAREX_BASE = "https://webparex.in/public/api";
 const WEBPAREX_ORIGIN = "https://panel.shipmozo.com";
 const WEBPAREX_USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 const WEBPAREX_LOGIN_ENDPOINT = "/customer/login";
 const WEBPAREX_REFRESH_BUFFER_MS = 24 * 3600_000;
 const WEBPAREX_MINT_FAILURE_COOLDOWN_MS = 5 * 60_000;
-const WEBPAREX_TOKEN_CACHE_PATH = join(ROOT, "prisma", "webparex-token.json");
+const WEBPAREX_TOKEN_CACHE_PATH = join(ROOT, "prisma", BRAND === "zyvor" ? "webparex-token.json" : `webparex-token-${BRAND}.json`);
 
 let webparexMemToken = null;
 let webparexMintPromise = null;
@@ -182,7 +194,7 @@ function webparexConfigured() {
   return !!(env.WEBPAREX_TOKEN || (WEBPAREX_USERNAME && WEBPAREX_PASSWORD));
 }
 
-const DB_PATH = join(ROOT, "prisma", "zyvor.db");
+const DB_PATH = join(ROOT, "prisma", `${BRAND}.db`);
 const db = new PrismaClient({ adapter: new PrismaLibSql({ url: `file:${DB_PATH}` }) });
 // DailyMetric upserts only — Prisma 7 + libsql adapter generates invalid
 // ON CONFLICT SQL for composite PKs (see lib/dailyMetric.ts), so that one
@@ -203,7 +215,7 @@ async function applyPragmas() {
     await libsql.execute("PRAGMA journal_mode=WAL;");
     await libsql.execute(`PRAGMA busy_timeout=${SQLITE_BUSY_TIMEOUT_MS};`);
   } catch (err) {
-    console.error("[sync-zyvor] failed to apply PRAGMAs (journal_mode/busy_timeout):", err instanceof Error ? err.message : err);
+    console.error(`[${TAG}] failed to apply PRAGMAs (journal_mode/busy_timeout):`, err instanceof Error ? err.message : err);
   }
 }
 await applyPragmas();
@@ -411,7 +423,7 @@ async function syncShopify() {
   const token = await getShopifyToken();
   if (!token) { log("shopify: no token, skipping"); return { synced: 0 }; }
 
-  const cursorRow = await db.setting.findUnique({ where: { key: "zyvor:last_shopify_sync_at" } });
+  const cursorRow = await db.setting.findUnique({ where: { key: `${BRAND}:last_shopify_sync_at` } });
   const since = cursorRow?.value || new Date(Date.now() - 90 * 86400000).toISOString();
   const runStartedAt = new Date().toISOString(); // cursor for NEXT run — captured before fetching, so nothing updated mid-run is missed
 
@@ -538,9 +550,9 @@ async function syncShopify() {
   }
 
   await db.setting.upsert({
-    where: { key: "zyvor:last_shopify_sync_at" },
+    where: { key: `${BRAND}:last_shopify_sync_at` },
     update: { value: runStartedAt },
-    create: { key: "zyvor:last_shopify_sync_at", value: runStartedAt },
+    create: { key: `${BRAND}:last_shopify_sync_at`, value: runStartedAt },
   });
   log(`shopify: ${edges.length} orders upserted (since ${since})`);
   return { synced: edges.length };
@@ -585,7 +597,7 @@ async function recomputeDailyMetrics() {
 // Mirrors app/api/shipmozo/fetch-orders/route.ts exactly (candidate-prefix
 // matching against get-order-detail, same fulfilled-order skip rule).
 async function importNewShipments() {
-  const prefixRow = await db.setting.findUnique({ where: { key: "zyvor:shipmozo_order_prefix" } });
+  const prefixRow = await db.setting.findUnique({ where: { key: `${BRAND}:shipmozo_order_prefix` } });
   let orderPrefix = prefixRow?.value?.trim() ?? "";
 
   const [orders, existing] = await Promise.all([
@@ -609,9 +621,9 @@ async function importNewShipments() {
         if (!orderPrefix && resolvedOrderId.endsWith(num) && resolvedOrderId.length > num.length) {
           orderPrefix = resolvedOrderId.slice(0, resolvedOrderId.length - num.length);
           await db.setting.upsert({
-            where: { key: "zyvor:shipmozo_order_prefix" },
+            where: { key: `${BRAND}:shipmozo_order_prefix` },
             update: { value: orderPrefix },
-            create: { key: "zyvor:shipmozo_order_prefix", value: orderPrefix },
+            create: { key: `${BRAND}:shipmozo_order_prefix`, value: orderPrefix },
           });
         }
         break;
@@ -880,12 +892,12 @@ const PASSBOOK_SYNC_MIN_GAP_MS = 25 * 60 * 1000; // spec asks ~30min cadence; th
 async function syncPassbook() {
   if (!webparexConfigured()) { log("passbook: WEBPAREX_TOKEN / WEBPAREX_USERNAME+PASSWORD not configured, skipping"); return { synced: 0, skipped: "no_token" }; }
 
-  const lastRunRow = await db.setting.findUnique({ where: { key: "zyvor:last_passbook_sync_run_at" } });
+  const lastRunRow = await db.setting.findUnique({ where: { key: `${BRAND}:last_passbook_sync_run_at` } });
   if (lastRunRow && Date.now() - new Date(lastRunRow.value).getTime() < PASSBOOK_SYNC_MIN_GAP_MS) {
     return { synced: 0, skipped: "cadence" };
   }
 
-  const cursorRow = await db.setting.findUnique({ where: { key: "zyvor:last_passbook_txn_date" } });
+  const cursorRow = await db.setting.findUnique({ where: { key: `${BRAND}:last_passbook_txn_date` } });
   // 3-day lookback buffer past the last known txn date — webparex can post
   // entries slightly out of created_at order, so re-scan a small window
   // instead of trusting the cursor to the minute. Upsert is idempotent.
@@ -941,16 +953,16 @@ async function syncPassbook() {
   // next attempt for another 25min.
   if (gotValidResponse) {
     await db.setting.upsert({
-      where: { key: "zyvor:last_passbook_sync_run_at" },
+      where: { key: `${BRAND}:last_passbook_sync_run_at` },
       update: { value: new Date().toISOString() },
-      create: { key: "zyvor:last_passbook_sync_run_at", value: new Date().toISOString() },
+      create: { key: `${BRAND}:last_passbook_sync_run_at`, value: new Date().toISOString() },
     });
   }
   if (maxTxnDate) {
     await db.setting.upsert({
-      where: { key: "zyvor:last_passbook_txn_date" },
+      where: { key: `${BRAND}:last_passbook_txn_date` },
       update: { value: maxTxnDate.toISOString() },
-      create: { key: "zyvor:last_passbook_txn_date", value: maxTxnDate.toISOString() },
+      create: { key: `${BRAND}:last_passbook_txn_date`, value: maxTxnDate.toISOString() },
     });
   }
   log(`passbook: ${synced} rows upserted (${fromDate} to ${toDateStr}), narrations seen: ${[...distinctNarrations].join(" | ")}`);
@@ -978,7 +990,7 @@ const PICKUP_PENDING_PARAMS = {
   no_warehouse: "false",
   from: "WEB",
 };
-const PICKUP_PENDING_LAST_RUN_KEY = "zyvor:pickup-pending-reconcile:last-run-at";
+const PICKUP_PENDING_LAST_RUN_KEY = `${BRAND}:pickup-pending-reconcile:last-run-at`;
 
 async function syncPickupPendingReconcile() {
   if (!webparexConfigured()) return { updated: 0, skipped: "no_token" };
@@ -1033,14 +1045,14 @@ async function syncPickupPendingReconcile() {
 
 async function main() {
   const t0 = Date.now();
-  log("=== sync-zyvor start ===");
+  log(`=== ${TAG} start ===`);
   const shopify = await syncShopify();
   await recomputeDailyMetrics();
   const shipmentsImport = await importNewShipments();
   const shipmozoSync = await syncActiveShipments();
   const passbook = await syncPassbook();
   const pickupPendingReconcile = await syncPickupPendingReconcile();
-  log(`=== sync-zyvor done in ${((Date.now() - t0) / 1000).toFixed(1)}s ===`, JSON.stringify({ shopify, shipmentsImport, shipmozoSync, passbook, pickupPendingReconcile }));
+  log(`=== ${TAG} done in ${((Date.now() - t0) / 1000).toFixed(1)}s ===`, JSON.stringify({ shopify, shipmentsImport, shipmozoSync, passbook, pickupPendingReconcile }));
 }
 
 main()

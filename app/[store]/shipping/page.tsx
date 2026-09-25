@@ -521,8 +521,11 @@ function filterDisplayLabel(v: string): string {
 // badge/button render-time overrides below AND the effective* filter
 // helpers, so they can never drift apart the way codStatus/call1/call2 vs
 // their display already once did.
-function isAutoConfirmed(s: { paymentType: string | null; orderTags: string[]; aiCall?: { outcome: string | null } | null }): boolean {
-  return s.paymentType === "PREPAID" || s.orderTags.includes("PPCOD") || isAiConfirmed(s.aiCall?.outcome);
+// Towish (2026-09-25): every order is prepaid or partly paid, so every
+// Towish order counts as confirmed — no confirmation calls for that brand.
+// Mirrored in IS_AUTO_CONFIRMED_SQL (shipments route) and confirmed-shipments.
+function isAutoConfirmed(s: { brand?: string; paymentType: string | null; orderTags: string[]; aiCall?: { outcome: string | null } | null }): boolean {
+  return s.brand === "towish" || s.paymentType === "PREPAID" || s.orderTags.includes("PPCOD") || isAiConfirmed(s.aiCall?.outcome);
 }
 
 // Effective (displayed) value for the COD Confirmed / 1st Call / 2nd Call

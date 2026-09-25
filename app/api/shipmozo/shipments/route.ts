@@ -160,7 +160,9 @@ const IS_AI_CANCELLED_SQL = `(ai."outcome" IN ('cancelled', 'exhausted'))`;
 // never ship-queue-confirms, and from IS_AI_CANCELLED_SQL so it's never
 // treated as a cancel either — held for manual review via 2nd Call instead.
 const IS_AI_PENDING_REVIEW_SQL = `(ai."outcome" = 'confirmed_partial')`;
-const IS_AUTO_CONFIRMED_SQL = `(s."paymentType" = 'PREPAID' OR s."orderTags" LIKE '%"PPCOD"%' OR ${IS_AI_CONFIRMED_SQL})`;
+// Towish: every order counts as confirmed (prepaid / partly paid) — mirrors
+// isAutoConfirmed() in app/[store]/shipping/page.tsx.
+const IS_AUTO_CONFIRMED_SQL = `(s."brand" = 'towish' OR s."paymentType" = 'PREPAID' OR s."orderTags" LIKE '%"PPCOD"%' OR ${IS_AI_CONFIRMED_SQL})`;
 const COD_STATUS_DERIVED_SQL = `(CASE WHEN o."tags" LIKE '%"COD_CONFIRMED"%' THEN 'confirmed' WHEN o."tags" LIKE '%"COD_CANCELLED"%' THEN 'cancelled' ELSE NULL END)`;
 const EFFECTIVE_COD_STATUS_SQL = `(CASE WHEN ${IS_AUTO_CONFIRMED_SQL} THEN 'confirmed' ELSE COALESCE(${COD_STATUS_DERIVED_SQL}, '${NONE_VALUE}') END)`;
 // AI-cancel applies to BOTH call1 and call2 unconditionally (real cancel
