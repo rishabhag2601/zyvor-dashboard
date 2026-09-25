@@ -459,11 +459,19 @@ def make_end_call_tool(state: EndCallState):
             if normalized == "confirmed"
             else "a short warm acknowledgement of what they just said, then "
         )
+        # Live call e701edc1: "Theek hai, aap aaram se dekh lijiye. Thank you so
+        # much for your time, have a lovely day!" — the English wording of this
+        # instruction leaked into a Hindi goodbye. Give the Hindi line itself.
+        goodbye = (
+            "the warm goodbye (thanks + well-wish) — in Hindi exactly like \"aapka samay dene ke liye dhanyavaad, "
+            "aapka din shubh ho\", in English \"thank you so much for your time, have a lovely day\", in any other "
+            "language that language's own words. Never mix two languages in this line."
+        )
         await params.result_callback({
             "ok": True,
             "next": (
                 "The customer has not heard anything from you since their last words. Now say, in the customer's current "
-                f"language, as one natural spoken line and nothing else: {close}the warm goodbye (thanks + well-wish). "
+                f"language, as one natural spoken line and nothing else: {close}{goodbye} "
                 "Never describe what you are doing."
             ),
         })
@@ -813,7 +821,15 @@ class PrewarmableRealtimeLLMService(OpenAIRealtimeLLMService):
 # finished turn and cutting the agent off mid-reply ("Acha, samajh gay…",
 # "main aapke liye a…"). OPENAI_TURN_DETECTION=server restores the previous
 # server VAD (threshold 0.6) without a code change.
-TURN_DETECTION_MODE = os.getenv("OPENAI_TURN_DETECTION", "semantic")
+# Back to "server" (plain silence detection) on 2026-09-25, now with a fixed
+# silence window: on live call e701edc1 (#3413) semantic VAD even at
+# eagerness "high" waited 1.4-2.6s after the customer stopped before ending
+# their turn (2.7-5.0s total silence per answer with the ~1.2s model reply).
+# A fixed 600ms silence is predictable. Near-field noise reduction (added
+# with semantic VAD for the #3225 noisy line) stays on, which also helps
+# server VAD ignore line noise. OPENAI_TURN_DETECTION=semantic rolls back.
+TURN_DETECTION_MODE = os.getenv("OPENAI_TURN_DETECTION", "server")
+SERVER_VAD_SILENCE_MS = int(os.getenv("OPENAI_VAD_SILENCE_MS", "600"))
 # Eagerness "low" -> "medium" on 2026-09-25: measured on live test call
 # 5a1c5e5f (#3413) against the recording, "low" waited 1.5-4.6s after the
 # customer had actually stopped talking before ending their turn (plus ~1s
@@ -832,7 +848,7 @@ SEMANTIC_EAGERNESS = os.getenv("OPENAI_SEMANTIC_EAGERNESS", "high")
 
 def _turn_detection():
     if TURN_DETECTION_MODE == "server":
-        return TurnDetection(threshold=0.6)
+        return TurnDetection(threshold=0.6, prefix_padding_ms=300, silence_duration_ms=SERVER_VAD_SILENCE_MS)
     return SemanticTurnDetection(eagerness=SEMANTIC_EAGERNESS)
 
 

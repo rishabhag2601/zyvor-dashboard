@@ -260,7 +260,9 @@ def make_ndr_end_call_tool(state):
                 "language, as one natural spoken line and nothing else: "
                 + ("the agreed re-delivery day (and time, if they gave one) said back to them and that the courier will call before coming, then "
                    if normalized == "reattempt" else "a short warm acknowledgement of what they just said, then ")
-                + "the warm goodbye (thanks + well-wish). Never describe what you are doing."
+                + "the warm goodbye (thanks + well-wish) — in Hindi like \"aapka samay dene ke liye dhanyavaad, aapka din "
+                "shubh ho\", in English \"thank you so much for your time, have a lovely day\", in any other language that "
+                "language's own words. Never mix two languages in this line. Never describe what you are doing."
             ),
         })
         state.ending = True
