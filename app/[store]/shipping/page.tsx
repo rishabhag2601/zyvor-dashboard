@@ -3098,7 +3098,9 @@ interface NdrAiCallInfo {
 // also caps this server-side via MAX_CONCURRENT_CALLS). Lowered 5 -> 2 on
 // 2026-09-25: the OpenAI realtime limit (40k tokens/min for the org) refused
 // replies during 5-at-once bursts. Raise both together after a tier upgrade.
-const NDR_CALL_ALL_CONCURRENCY = 2;
+// 2 -> 1 the same day: real calls #3453/#3457 overlapped and #3457 still got
+// two rate-limit refusals in a row (6.2s + 3.8s waits) at 2 at once.
+const NDR_CALL_ALL_CONCURRENCY = 1;
 
 const NDR_AI_OUTCOME_LABEL: Record<string, { label: string; color: string }> = {
   reattempt: { label: "Re-delivery agreed", color: "#059669" },

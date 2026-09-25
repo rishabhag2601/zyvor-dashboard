@@ -5,6 +5,7 @@ import { logVoiceAgentEvent } from "@/lib/voiceAgent/log";
 import type { RawOutcome } from "@/lib/voiceAgent/callOutcome";
 import { recordCallResult } from "@/lib/voiceAgent/callResult";
 import { applyNdrCallResult, type NdrCallWebhookBody } from "@/lib/voiceAgent/ndrCalling";
+import { transcriptForChecks } from "@/lib/voiceAgent/checkTranscript";
 
 // Result webhook for our own Plivo + OpenAI Realtime voice agent
 // (~/voice-agent, voice.zyvor.fashion) — the replacement for Sarvam, chosen
@@ -22,6 +23,7 @@ interface PlivoAgentWebhookBody {
   summary?: string | null;
   transcript?: { role?: string; text?: string }[] | null;
   note?: string | null;
+  customer_audio_transcript?: string | null; // one-pass re-transcription of the customer's side
   metadata?: { kind?: string; order_id?: string; call_attempt?: number } | null;
 }
 
@@ -93,6 +95,7 @@ export async function POST(req: NextRequest) {
     rawOutcome,
     summary,
     transcript,
+    checkTranscript: transcriptForChecks(transcript, body.customer_audio_transcript),
     interactionId: callUuid,
     requestJson: body,
     mappingNote,

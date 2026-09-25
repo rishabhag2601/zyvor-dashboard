@@ -1,4 +1,5 @@
 import { callOpenAI } from "@/lib/aiClient";
+import { CUSTOMER_AUDIO_HINT } from "./checkTranscript";
 
 // Second check before an AI call's "cancelled" outcome can trigger a REAL,
 // irreversible Shimozo + Shopify cancel (added 2026-09-24). Real incident:
@@ -19,6 +20,7 @@ Question: did the CUSTOMER themselves clearly and explicitly say they want to ca
 with nothing later in the call taking it back?
 Answer NO if: the customer only greeted, was confused, asked questions, said "let's see" / "later" / "I'll think",
 the speech is unclear or garbled, only the agent mentioned cancelling, or you are not sure.
+${CUSTOMER_AUDIO_HINT}
 Reply with exactly one word: YES or NO.`;
 
 export interface CancelCheckResult {

@@ -18,6 +18,9 @@ interface RecordCallResultArgs {
   rawOutcome: RawOutcome;
   summary: string | null;
   transcript: string | null;
+  // transcript + the one-pass customer re-transcription (checkTranscript.ts);
+  // used only by the confirm/cancel checks. Falls back to transcript.
+  checkTranscript?: string | null;
   interactionId: string | null;
   requestJson: unknown;
   mappingNote: string | null;
@@ -41,7 +44,7 @@ export async function recordCallResult(a: RecordCallResultArgs): Promise<NextRes
   // asked — otherwise record "unclear" (order stays in the queue) and flag
   // it for staff. See lib/voiceAgent/cancelCheck.ts for the #3441 incident.
   if (a.rawOutcome === "cancelled") {
-    const check = await transcriptConfirmsCancel(a.transcript);
+    const check = await transcriptConfirmsCancel(a.checkTranscript ?? a.transcript);
     if (!check.confirmed) {
       a = { ...a, rawOutcome: "unclear", mappingNote: [a.mappingNote, `agent reported "cancelled" but ${check.note} — recorded as unclear, NOT cancelled`].filter(Boolean).join("; ") };
       await flagOrderComment(a.order.name, `🤖 AI Call said "cancel" but the transcript doesn't show a clear cancel request — NOT cancelled, please review (${new Date().toISOString()}).`).catch(() => {});
@@ -51,7 +54,7 @@ export async function recordCallResult(a: RecordCallResultArgs): Promise<NextRes
   // needs a clear yes in the transcript too (#3454 — see confirmCheck.ts).
   // No clear yes => "unclear": the order stays in the queue and is called again.
   if (a.rawOutcome === "confirmed") {
-    const check = await transcriptConfirmsConfirm(a.transcript);
+    const check = await transcriptConfirmsConfirm(a.checkTranscript ?? a.transcript);
     if (!check.confirmed) {
       a = { ...a, rawOutcome: "unclear", mappingNote: [a.mappingNote, `agent reported "confirmed" but ${check.note} — recorded as unclear, NOT confirmed`].filter(Boolean).join("; ") };
     }

@@ -1,4 +1,5 @@
 import { callOpenAI } from "@/lib/aiClient";
+import { CUSTOMER_AUDIO_HINT } from "./checkTranscript";
 
 // Checks before an NDR AI call's "reattempt" result is acted on (posted to the
 // courier's ticket). The agent's own end_call details are not enough:
@@ -17,7 +18,8 @@ import { callOpenAI } from "@/lib/aiClient";
 // (fail safe: nothing goes to the courier, staff confirm by hand).
 
 const CONTEXT = `You check transcripts of phone calls where an AI agent (Simran) arranges a parcel re-delivery with an Indian customer.
-The customer may speak any Indian language, English, or a mix. Customer lines come from speech-to-text and may be garbled or mis-transcribed; judge only what is actually there.`;
+The customer may speak any Indian language, English, or a mix. Customer lines come from speech-to-text and may be garbled or mis-transcribed; judge only what is actually there.
+${CUSTOMER_AUDIO_HINT}`;
 
 const AGREED = `${CONTEXT}
 Question: did the CUSTOMER agree to a re-delivery of the parcel?

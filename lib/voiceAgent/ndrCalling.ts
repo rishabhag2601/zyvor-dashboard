@@ -11,6 +11,7 @@ import { VOICE_AGENT_BRAND, findOrder, parseItemNames, deriveItemCategory, norma
 import { speakAmountDue } from "./format";
 import { logVoiceAgentEvent } from "./log";
 import { checkReattempt } from "./reattemptCheck";
+import { transcriptForChecks } from "./checkTranscript";
 
 // AI re-delivery calls for NDR orders (added 2026-09-24). The NDR tab's
 // per-row "AI Call" button and its "Call All" loop both come through
@@ -254,6 +255,7 @@ export interface NdrCallWebhookBody {
   summary?: string | null;
   transcript?: { role?: string; text?: string }[] | null;
   note?: string | null;
+  customer_audio_transcript?: string | null; // one-pass re-transcription of the customer's side
   details?: {
     preferred_date?: string; preferred_time?: string; address_note?: string; alternate_phone?: string;
     address_status?: string; corrected_address?: string;
@@ -364,7 +366,7 @@ export async function applyNdrCallResult(body: NdrCallWebhookBody): Promise<{ ht
   // confirm with the customer.
   let blockedAction: string | null = null;
   if (outcome === "reattempt") {
-    const check = await checkReattempt(transcript, { date: preferredDate, time: preferredTime }, istDateParts(0).iso);
+    const check = await checkReattempt(transcriptForChecks(transcript, body.customer_audio_transcript), { date: preferredDate, time: preferredTime }, istDateParts(0).iso);
     const failed = [check.agreed, check.date, check.time].filter((c) => c && !c.confirmed);
     for (const c of failed) noteParts.push(c!.note);
     if (!check.agreed.confirmed) {

@@ -1,4 +1,5 @@
 import { callOpenAI } from "@/lib/aiClient";
+import { CUSTOMER_AUDIO_HINT } from "./checkTranscript";
 
 // Second check before an AI call's "confirmed" outcome is applied (added
 // 2026-09-25). Cancels already had one (cancelCheck.ts); confirms went
@@ -19,6 +20,7 @@ YES examples (any language): "haan", "haan ji", "ji haan", "yes", "confirm", "co
 Answer NO if: the customer said no / "nahi"; only greeted or said "hello"; asked a question (where is my order, what is it, who is this) without then saying yes;
 said "haan bolo" / "haan batao" / "ji boliye" (that means "go on, I'm listening", not a confirmation); was confused; the reply is garbled or unrelated;
 only the agent said the order is confirmed; or you are not sure.
+${CUSTOMER_AUDIO_HINT}
 Reply with exactly one word: YES or NO.`;
 
 export interface ConfirmCheckResult {
