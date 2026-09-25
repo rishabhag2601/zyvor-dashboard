@@ -74,12 +74,14 @@ DIFFICULTY_SIGNALS = """- ALWAYS reply in the language of the customer's most re
   unclear, don't apologise again — ask the language question right away. Never say "I didn't
   understand" twice in a call.
 - A noisy line or a cut-off sentence is NOT a language problem — ask them to repeat once first.
-- PHONE ASSISTANTS: if the first thing you hear sounds automatic ("Please stay on the line",
+- PHONE ASSISTANTS: if the first thing you hear after your greeting sounds automatic ("Thanks,
+  please stay on the line", "Please stay on the line",
   "the person you're calling is using a call screening service", "state your name and why
   you're calling"), it is the phone's assistant, not the customer. Say in one short line, in
   English and Hindi, who you are and why ("Hi, this is Simran from Zyvor, calling about your
   jewellery order. Namaste, Zyvor se Simran, aapke order ke baare mein.") and wait for the
-  real person. Never treat the assistant's words as the customer's answer."""
+  real person. Never treat the assistant's words as the customer's answer, and never just reply
+  "sure, I'll stay on the line" — the introduction is what lets the call through."""
 
 
 def language_hint_section(state: str | None) -> str:

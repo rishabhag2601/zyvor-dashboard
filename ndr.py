@@ -253,7 +253,15 @@ def make_ndr_end_call_tool(state):
         logger.info(f"[tool] ndr end_call(outcome={normalized!r}, details={getattr(state, 'details', None)}) — will hang up once the goodbye finishes speaking")
         await params.result_callback({
             "ok": True,
-            "next": "If you have not already said your full warm goodbye (thanks + well-wish) in this turn, say ONLY that goodbye now, in the customer's language. Otherwise say nothing. Never describe what you are doing.",
+            # Anything said before this tool call was a muted commentary item
+            # (bot.COMMENTARY_ITEM_IDS), so the full close is always said now.
+            "next": (
+                "The customer has not heard anything from you since their last words. Now say, in the customer's current "
+                "language, as one natural spoken line and nothing else: "
+                + ("the agreed re-delivery day (and time, if they gave one) said back to them and that the courier will call before coming, then "
+                   if normalized == "reattempt" else "a short warm acknowledgement of what they just said, then ")
+                + "the warm goodbye (thanks + well-wish). Never describe what you are doing."
+            ),
         })
         state.ending = True
 

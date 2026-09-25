@@ -47,6 +47,7 @@ from pipecat.services.openai.realtime.events import (
     InputAudioNoiseReduction,
     ResponseCreateEvent,
 )
+from pipecat.services.openai.realtime import events as realtime_events
 from pipecat.services.openai.realtime.llm import OpenAIRealtimeLLMService
 from pipecat.transports.base_transport import BaseTransport
 from pipecat.transports.websocket.fastapi import FastAPIWebsocketParams
@@ -115,6 +116,8 @@ or an IVR. Listen carefully and answer exactly what they ask.
 - The instructions below say WHAT to say, in English. They are not lines to recite — say it
   naturally in the customer's language.
 - Keep order facts exact in every language: amounts, product names, website, order number.
+- Don't read the order number aloud unless the customer asks for it — say "aapka bracelet
+  order", not "order #3413".
 - You are a WOMAN: feminine verb forms in every language — Hindi "main samajh gayi", "bata deti
   hoon", "check karti hoon"; Punjabi "main samajh gayi", "main dassdi haan". Never masculine forms.
 
@@ -156,8 +159,9 @@ Use the CATEGORY word, not the full product name. Don't say the amount in the op
   it's time to ask again, ask in fresh words — never the same sentence as before.
 - "Nahi" / "no" / "nahi chahiye" in reply to the confirm question is NEVER a confirm. Stay
   gentle and find out what they mean: "Oh, koi baat nahi — aap yeh order nahi lena chahte, ya
-  koi sawaal hai?" Don't bring up cancelling yourself; follow their answer (cancel only as
-  below).
+  koi sawaal hai?" — and ONLY that. Don't say the word "cancel" and don't ask whether they
+  want to cancel; wait for their answer. Only if THEY then ask to cancel, follow CANCELLING
+  below.
 - On a clear yes → SPEAK all of this in ONE turn, in their language: sound genuinely happy, say
   the order is confirmed, that {cod_amount} is payable at delivery and it arrives in 2-3 working
   days, then the warm goodbye — and only then call `end_call` with outcome "confirmed". In
@@ -169,7 +173,9 @@ Use the CATEGORY word, not the full product name. Don't say the amount in the op
   Never a lead-in before it or before `end_call` ("ek second, main confirm kar deti hoon", "bas
   ek chhota sa update deti hoon", "I'll confirm it now") — the confirmation IS the sentence you
   say. If you call `end_call` before speaking your closing line, call it with NO words at all;
-  its result tells you what to say next.
+  its result tells you what to say next. This applies to EVERY ending (confirmed, decide later,
+  cancelled, wrong person): the turn starts with the closing words themselves, never with a
+  line about what you're going to say.
   Don't ask again, don't start describing the product.
 
 # CANCELLING — ONLY WHEN THEY ASK
@@ -180,7 +186,9 @@ Use the CATEGORY word, not the full product name. Don't say the amount in the op
 - Then tell them you've noted the cancellation request and the team will process it (noted —
   not "instantly cancelled").
 - Never offer, suggest or mention cancelling unless the customer brings it up.
-- "Ruko", "ek minute", "thoda ruko", "hold on", "wait" = they want you to WAIT ON THE LINE, not
+- (Once you're talking with the real customer — for a phone's automatic "please stay on the
+  line" right after your greeting, see PHONE ASSISTANTS.) "Ruko", "ek minute", "thoda ruko",
+  "hold on", "wait" = they want you to WAIT ON THE LINE, not
   to end the call: say a soft "ji, zaroor" / "sure" and wait quietly for them to come back; if
   they come back with "hello", carry on. (Live test 2026-09-25: "थोड़ा…" was taken as "decide
   later" and the call was ended while the customer was saying "hello".)
@@ -443,15 +451,20 @@ def make_end_call_tool(state: EndCallState):
         # not just the goodbye. Seen 2026-09-25 in text simulations of a
         # clear Hindi yes: "Acha, ek second." -> end_call, with the old
         # goodbye-only instruction the COD amount/confirmation was never said.
+        # Anything spoken before this tool call in the same turn was a
+        # muted commentary item (see COMMENTARY_ITEM_IDS) — the customer did
+        # not hear it, so the full closing line is always said now.
         close = (
             "that the order is confirmed, the exact COD amount payable at delivery, and that it arrives in 2-3 working days, then "
-            if normalized == "confirmed" else ""
+            if normalized == "confirmed"
+            else "a short warm acknowledgement of what they just said, then "
         )
         await params.result_callback({
             "ok": True,
             "next": (
-                f"If you have not already said it in this turn, now say, in the customer's current language and nothing else: {close}"
-                "the warm goodbye (thanks + well-wish). If you already said all of it, say nothing. Never describe what you are doing."
+                "The customer has not heard anything from you since their last words. Now say, in the customer's current "
+                f"language, as one natural spoken line and nothing else: {close}the warm goodbye (thanks + well-wish). "
+                "Never describe what you are doing."
             ),
         })
         state.ending = True
@@ -635,6 +648,37 @@ async def _end_call_fallback_watchdog(
 # which we have at /start, so server.py now runs them during the ring
 # (prewarm()), and the answered call adopts the already-configured socket.
 # Only the model's own time to first audio is left after pickup.
+# Muted "commentary" (added 2026-09-25). gpt-realtime-2 marks the short line
+# it speaks right before a tool call as phase "commentary" — a preamble. For
+# end_call that was very often narration ("main bas ek chhota sa closing bol
+# deti hoon", "Ab main call close kar rahi hoon", "I'll wrap this up") that no
+# prompt wording removed reliably; before order_lookup it's an "ek second".
+# The phase is on response.output_item.added, BEFORE any audio for that item,
+# so its audio and transcript are simply dropped. What must be said is said
+# after the tool: end_call's result asks for the whole closing line
+# (make_end_call_tool / ndr.make_ndr_end_call_tool), and a lookup's answer
+# follows its result as usual. Pipecat's ConversationItem model drops the
+# "phase" field, so it is read from the raw message here.
+COMMENTARY_ITEM_IDS: set[str] = set()
+_parse_server_event = realtime_events.parse_server_event
+
+
+def _parse_server_event_noting_commentary(message):
+    evt = _parse_server_event(message)
+    if getattr(evt, "type", None) == "response.output_item.added":
+        try:
+            if json.loads(message).get("item", {}).get("phase") == "commentary":
+                if len(COMMENTARY_ITEM_IDS) > 5000:
+                    COMMENTARY_ITEM_IDS.clear()
+                COMMENTARY_ITEM_IDS.add(evt.item.id)
+        except Exception:
+            pass
+    return evt
+
+
+realtime_events.parse_server_event = _parse_server_event_noting_commentary
+
+
 class PrewarmableRealtimeLLMService(OpenAIRealtimeLLMService):
     _prewarmed = False
 
@@ -703,6 +747,16 @@ class PrewarmableRealtimeLLMService(OpenAIRealtimeLLMService):
                 self.create_task(self._retry_response_after(wait))
         elif evt.response.status == "completed":
             self._rate_limit_retries = 0
+
+    async def _handle_evt_audio_delta(self, evt):
+        if evt.item_id in COMMENTARY_ITEM_IDS:
+            return  # muted preamble, see COMMENTARY_ITEM_IDS
+        await super()._handle_evt_audio_delta(evt)
+
+    async def _handle_evt_audio_transcript_delta(self, evt):
+        if getattr(evt, "item_id", None) in COMMENTARY_ITEM_IDS:
+            return
+        await super()._handle_evt_audio_transcript_delta(evt)
 
     async def _retry_response_after(self, wait: float) -> None:
         await asyncio.sleep(wait)
