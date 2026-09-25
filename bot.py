@@ -63,6 +63,10 @@ load_dotenv(override=True)
 
 REALTIME_MODEL = os.getenv("OPENAI_REALTIME_MODEL", "gpt-realtime-2")
 REALTIME_VOICE = os.getenv("OPENAI_REALTIME_VOICE", "marin")
+# Speaking speed (OpenAI allows 0.25-1.5, default 1.0). 0.95 since 2026-09-25:
+# a touch slower sounds softer and more relaxed (owner: "speak more softly
+# and sweetly"). Override with OPENAI_REALTIME_SPEED.
+REALTIME_SPEED = float(os.getenv("OPENAI_REALTIME_SPEED", "0.95"))
 # gpt-realtime-2 reasons before speaking, and with the effort unset the
 # server's default let one turn of call 36b00e90 (2026-09-24, customer
 # switching Punjabi -> Hindi) spend 5.97s and ~660 completion tokens
@@ -790,7 +794,7 @@ def build_llm(order: dict) -> "PrewarmableRealtimeLLMService":
             session_properties=SessionProperties(
                 reasoning=Reasoning(effort=REALTIME_REASONING),
                 audio=AudioConfiguration(
-                    output=AudioOutput(voice=REALTIME_VOICE),
+                    output=AudioOutput(voice=REALTIME_VOICE, speed=REALTIME_SPEED),
                     # Default threshold (0.5) let a spurious near-instant
                     # "user started speaking" fire ~86ms after the greeting's
                     # response was created (seen twice in log history, both
