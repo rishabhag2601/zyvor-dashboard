@@ -5,6 +5,7 @@ import { logVoiceAgentEvent } from "./log";
 import { applyCallOutcome, type RawOutcome } from "./callOutcome";
 import { applyAiCallOutcome, flagOrderComment } from "./aiCalling";
 import { transcriptConfirmsCancel } from "./cancelCheck";
+import { transcriptConfirmsConfirm } from "./confirmCheck";
 import type { CallResultEndpoint } from "./callResultEndpoints";
 
 interface RecordCallResultArgs {
@@ -44,6 +45,15 @@ export async function recordCallResult(a: RecordCallResultArgs): Promise<NextRes
     if (!check.confirmed) {
       a = { ...a, rawOutcome: "unclear", mappingNote: [a.mappingNote, `agent reported "cancelled" but ${check.note} — recorded as unclear, NOT cancelled`].filter(Boolean).join("; ") };
       await flagOrderComment(a.order.name, `🤖 AI Call said "cancel" but the transcript doesn't show a clear cancel request — NOT cancelled, please review (${new Date().toISOString()}).`).catch(() => {});
+    }
+  }
+  // Same for "confirmed": a wrong confirm ships an unwanted COD parcel, so it
+  // needs a clear yes in the transcript too (#3454 — see confirmCheck.ts).
+  // No clear yes => "unclear": the order stays in the queue and is called again.
+  if (a.rawOutcome === "confirmed") {
+    const check = await transcriptConfirmsConfirm(a.transcript);
+    if (!check.confirmed) {
+      a = { ...a, rawOutcome: "unclear", mappingNote: [a.mappingNote, `agent reported "confirmed" but ${check.note} — recorded as unclear, NOT confirmed`].filter(Boolean).join("; ") };
     }
   }
   const db = getDb(VOICE_AGENT_BRAND);
