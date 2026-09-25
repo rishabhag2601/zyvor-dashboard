@@ -18,7 +18,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Current password is incorrect" }, { status: 401 });
   }
 
-  const db = getDb("zyvor");
+  const db = getDb(user.brand);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   await (db as any).zyvorUser.update({ where: { id: user.id }, data: { passwordHash: await hashPassword(newPassword) } });
   return NextResponse.json({ ok: true });

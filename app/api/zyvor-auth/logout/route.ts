@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
-import { ZYVOR_COOKIE_NAME } from "@/lib/zyvorAuth";
+import { sessionCookieName } from "@/lib/zyvorAuth";
+import { currentAuthBrand } from "@/lib/zyvorSession";
 
+// Signs out of the active brand's per-user session (Zyvor or Towish) only.
 export async function POST() {
-  const res = NextResponse.json({ ok: true });
-  res.cookies.delete(ZYVOR_COOKIE_NAME);
+  const brand = await currentAuthBrand();
+  const res = NextResponse.json({ ok: true, brand });
+  res.cookies.delete(sessionCookieName(brand));
   return res;
 }

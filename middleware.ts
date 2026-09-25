@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifySessionToken, COOKIE_NAME } from "@/lib/auth";
 import { STORE_COOKIE, isStoreId } from "@/lib/stores";
-import { verifyZyvorSessionToken, ZYVOR_COOKIE_NAME, ADMIN_ONLY_MODULES, parseModules, type ModuleKey } from "@/lib/zyvorAuth";
+import { verifyZyvorSessionToken, sessionCookieName, isAuthBrand, ADMIN_ONLY_MODULES, parseModules, type ModuleKey, type AuthBrand } from "@/lib/zyvorAuth";
 import { resolvePageModule, resolveApiRule, PAGE_MODULE_MAP } from "@/lib/zyvorAccess";
 import { getDb } from "@/lib/db";
 
@@ -28,26 +28,34 @@ function withStoreCookie(res: NextResponse, store: string): NextResponse {
   return res;
 }
 
-// ── Zyvor per-user auth + RBAC ───────────────────────────────────────────
-// Fully separate from the shared-password system below: own cookie, own
-// session verification, own live DB-backed module check on every request.
-// Towish/Shukham never reach this function.
+// ── Per-user auth + RBAC (Zyvor, and Towish since 2026-09-25) ────────────
+// Fully separate from the shared-password system below: own cookie per
+// brand, own session verification, own live DB-backed module check on every
+// request, users read from that brand's own DB. Shukham never reaches this.
 
-function firstAccessiblePath(isAdmin: boolean, modules: ModuleKey[]): string {
-  if (isAdmin) return "/zyvor";
+// Modules a brand doesn't have at all — refused even for admins.
+// Towish: no AI calling (orders are prepaid / partly paid, all confirmed).
+const BRAND_DISABLED_MODULES: Record<AuthBrand, ReadonlySet<ModuleKey>> = {
+  zyvor: new Set(),
+  towish: new Set<ModuleKey>(["ai-calling"]),
+};
+
+function firstAccessiblePath(brand: AuthBrand, isAdmin: boolean, modules: ModuleKey[]): string {
+  if (isAdmin) return `/${brand}`;
   const order: ModuleKey[] = ["today", "pnl", "meta", "shipping", "inventory", "expenses", "content", "prompt", "whatsapp"];
   const hit = order.find((m) => modules.includes(m));
-  if (!hit) return "/zyvor/my-account";
+  if (!hit) return `/${brand}/my-account`;
   const seg = Object.entries(PAGE_MODULE_MAP).find(([, v]) => v === hit)?.[0] ?? "/";
-  return `/zyvor${seg === "/" ? "" : seg}`;
+  return `/${brand}${seg === "/" ? "" : seg}`;
 }
 
-async function handleZyvorRequest(req: NextRequest, pathname: string, cookieStore: string | undefined): Promise<NextResponse> {
+async function handleBrandRequest(req: NextRequest, pathname: string, cookieStore: string | undefined, brand: AuthBrand): Promise<NextResponse> {
   // Public within Zyvor's own system — reachable with no session at all.
   // OTP request/verify happen BEFORE a session exists (that's the point),
   // same as password login.
   if (
     pathname === "/zyvor-login" ||
+    pathname === "/towish-login" ||
     pathname === "/api/zyvor-auth/login" ||
     pathname === "/api/zyvor-auth/otp/request" ||
     pathname === "/api/zyvor-auth/otp/verify"
@@ -63,45 +71,48 @@ async function handleZyvorRequest(req: NextRequest, pathname: string, cookieStor
   // real session+module check below (mirrors the old system's equivalent
   // redirect at the bottom of middleware(), which never fires for zyvor
   // since it requires the OLD session cookie).
-  if (!isApi && pathname.split("/")[1] !== "zyvor") {
+  if (!isApi && pathname.split("/")[1] !== brand) {
     const url = req.nextUrl.clone();
-    url.pathname = `/zyvor${pathname === "/" ? "" : pathname}`;
+    url.pathname = `/${brand}${pathname === "/" ? "" : pathname}`;
     return NextResponse.redirect(url);
   }
 
-  const token = req.cookies.get(ZYVOR_COOKIE_NAME)?.value;
-  const session = token ? await verifyZyvorSessionToken(token) : null;
+  const cookieName = sessionCookieName(brand);
+  const loginPath = `/${brand}-login`;
+  const token = req.cookies.get(cookieName)?.value;
+  const session = token ? await verifyZyvorSessionToken(token, brand) : null;
 
   if (!session) {
     if (isApi) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     const url = req.nextUrl.clone();
-    url.pathname = "/zyvor-login";
+    url.pathname = loginPath;
     return NextResponse.redirect(url);
   }
 
   // Live lookup, not trust-the-token: an admin disabling a user or changing
   // their modules takes effect on this user's very next request.
-  const db = getDb("zyvor");
+  const db = getDb(brand);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const user = await (db as any).zyvorUser.findUnique({ where: { id: session.sub } });
   if (!user || user.status !== "active") {
     if (isApi) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     const url = req.nextUrl.clone();
-    url.pathname = "/zyvor-login";
+    url.pathname = loginPath;
     const res = NextResponse.redirect(url);
-    res.cookies.delete(ZYVOR_COOKIE_NAME);
+    res.cookies.delete(cookieName);
     return res;
   }
 
   const isAdmin = user.role === "admin";
   const modules = parseModules(user.modules);
   const hasModule = (m: ModuleKey): boolean => {
+    if (BRAND_DISABLED_MODULES[brand].has(m)) return false; // not part of this brand at all
     if (isAdmin) return true; // admins bypass the stored list entirely, incl. settings/system-users
     if (ADMIN_ONLY_MODULES.has(m)) return false; // employees can never reach these no matter what's stored
     return modules.includes(m);
   };
 
-  const syncStore = (res: NextResponse) => (cookieStore === "zyvor" ? res : withStoreCookie(res, "zyvor"));
+  const syncStore = (res: NextResponse) => (cookieStore === brand ? res : withStoreCookie(res, brand));
 
   if (isApi) {
     const rule = resolveApiRule(pathname);
@@ -112,7 +123,7 @@ async function handleZyvorRequest(req: NextRequest, pathname: string, cookieStor
   }
 
   // Page routes.
-  const relPath = pathname.slice("/zyvor".length) || "/";
+  const relPath = pathname.slice(`/${brand}`.length) || "/";
   if (relPath === "/my-account") return syncStore(NextResponse.next()); // every user gets this regardless of role/modules
 
   const requiredModule = resolvePageModule(relPath);
@@ -120,7 +131,7 @@ async function handleZyvorRequest(req: NextRequest, pathname: string, cookieStor
 
   if (!hasModule(requiredModule as ModuleKey)) {
     const url = req.nextUrl.clone();
-    url.pathname = firstAccessiblePath(isAdmin, modules);
+    url.pathname = firstAccessiblePath(brand, isAdmin, modules);
     return NextResponse.redirect(url);
   }
   return syncStore(NextResponse.next());
@@ -181,16 +192,16 @@ export async function middleware(req: NextRequest) {
   // paths ("/", "/pnl", …) when zyvor is the active store, so a zyvor user
   // hitting the plain app root never touches the old shared session at all.
   const seg1 = pathname.split("/")[1];
-  const isZyvorBound =
-    seg1 === "zyvor" ||
-    pathname === "/zyvor-login" ||
-    pathname.startsWith("/api/zyvor-auth") ||
-    pathname.startsWith("/api/zyvor-users") ||
-    (pathname.startsWith("/api/") && cookieStore === "zyvor") ||
-    (pathname.startsWith("/content-automation/api") && cookieStore === "zyvor") ||
-    (!isStoreId(seg1) && cookieStore === "zyvor");
-  if (isZyvorBound) {
-    return handleZyvorRequest(req, pathname, cookieStore);
+  const cookieBrand: AuthBrand | null = isAuthBrand(cookieStore) ? cookieStore : null;
+  const perUserBrand: AuthBrand | null =
+    isAuthBrand(seg1) ? seg1 :
+    pathname === "/zyvor-login" ? "zyvor" :
+    pathname === "/towish-login" ? "towish" :
+    (pathname.startsWith("/api/zyvor-auth") || pathname.startsWith("/api/zyvor-users")) ? (cookieBrand ?? "zyvor") :
+    cookieBrand && (pathname.startsWith("/api/") || pathname.startsWith("/content-automation/api") || !isStoreId(seg1)) ? cookieBrand :
+    null;
+  if (perUserBrand) {
+    return handleBrandRequest(req, pathname, cookieStore, perUserBrand);
   }
 
   const token = req.cookies.get(COOKIE_NAME)?.value;

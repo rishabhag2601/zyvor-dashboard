@@ -16,7 +16,7 @@ export async function GET() {
   const admin = await requireAdmin();
   if (!admin) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
-  const db = getDb("zyvor");
+  const db = getDb(admin.brand);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const users = await (db as any).zyvorUser.findMany({ orderBy: { createdAt: "asc" } });
   return NextResponse.json({
@@ -54,7 +54,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Password must be at least 8 characters" }, { status: 400 });
   }
 
-  const db = getDb("zyvor");
+  const db = getDb(admin.brand);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const existing = await (db as any).zyvorUser.findUnique({ where: { email } });
   if (existing) return NextResponse.json({ error: "A user with this email already exists" }, { status: 409 });

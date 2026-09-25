@@ -2,17 +2,30 @@ import { SignJWT, jwtVerify } from "jose";
 import bcrypt from "bcryptjs";
 import { randomInt } from "node:crypto";
 
-// Zyvor's own per-user auth system — fully separate cookie/secret from
-// lib/auth.ts's shared-password session so the two can never be confused
-// with (or piggyback off) one another. Towish/Shukham are untouched.
-export const ZYVOR_COOKIE_NAME = "zyvor_session";
+// Per-user auth — fully separate cookie/secret from lib/auth.ts's
+// shared-password session so the two can never be confused with (or
+// piggyback off) one another. Since 2026-09-25 it serves two brands: Zyvor
+// and Towish. Each has its own users (ZyvorUser table in that brand's DB), its
+// own session cookie and its own signing secret, and a token carries its
+// brand, so a Zyvor session can never open Towish or the other way round.
+// Shukham stays on the old shared-password system.
+export type AuthBrand = "zyvor" | "towish";
+export const PER_USER_BRANDS: readonly AuthBrand[] = ["zyvor", "towish"];
+export function isAuthBrand(v: unknown): v is AuthBrand {
+  return v === "zyvor" || v === "towish";
+}
 
-const ZYVOR_AUTH_SECRET = process.env.ZYVOR_AUTH_SECRET ?? "dev-secret-change-me";
+export const ZYVOR_COOKIE_NAME = "zyvor_session";
+export function sessionCookieName(brand: AuthBrand): string {
+  return `${brand}_session`;
+}
+
 const SESSION_TTL = "7d";
 const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 7;
 
-function getSecret(): Uint8Array {
-  return new TextEncoder().encode(ZYVOR_AUTH_SECRET);
+function getSecret(brand: AuthBrand): Uint8Array {
+  const secret = brand === "towish" ? process.env.TOWISH_AUTH_SECRET : process.env.ZYVOR_AUTH_SECRET;
+  return new TextEncoder().encode(secret ?? `dev-secret-change-me-${brand}`);
 }
 
 export interface ZyvorSessionPayload {
@@ -25,19 +38,21 @@ export interface ZyvorSessionPayload {
 // modules live from the DB (see middleware.ts + lib/zyvorAccess.ts) so an
 // admin revoking access takes effect on the user's very next request, not
 // just their next login.
-export async function createZyvorSessionToken(userId: number, role: "admin" | "employee"): Promise<string> {
-  return new SignJWT({ role })
+export async function createZyvorSessionToken(userId: number, role: "admin" | "employee", brand: AuthBrand = "zyvor"): Promise<string> {
+  return new SignJWT({ role, brand })
     .setProtectedHeader({ alg: "HS256" })
     .setSubject(String(userId))
     .setExpirationTime(SESSION_TTL)
-    .sign(getSecret());
+    .sign(getSecret(brand));
 }
 
-export async function verifyZyvorSessionToken(token: string): Promise<ZyvorSessionPayload | null> {
+export async function verifyZyvorSessionToken(token: string, brand: AuthBrand = "zyvor"): Promise<ZyvorSessionPayload | null> {
   try {
-    const { payload } = await jwtVerify(token, getSecret());
+    const { payload } = await jwtVerify(token, getSecret(brand));
     const sub = Number(payload.sub);
     if (!payload.sub || !Number.isInteger(sub) || (payload.role !== "admin" && payload.role !== "employee")) return null;
+    // Tokens issued before 2026-09-25 carry no brand claim; they were all Zyvor's.
+    if ((payload.brand ?? "zyvor") !== brand) return null;
     return { sub, role: payload.role };
   } catch {
     return null;

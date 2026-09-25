@@ -21,6 +21,13 @@ Durable project context. Kept lean: current facts and rules only. History lives 
 - **Verify, then commit + push, after each feature — mandatory, every time, no exceptions.** Standing workflow after ANY successful verified fix/feature: (1) append a dated entry to `docs/CHANGELOG.md` (and update the current-state summary here only if a fact/rule changed), (2) `git add` changed files, (3) commit with clear message, (4) `git push origin main`, (5) verify the push actually landed (`git fetch` + compare `origin/main` to local `HEAD`, don't trust exit code alone). If push ever fails, surface it immediately — never leave work committed-but-unpushed or uncommitted.
 - **Git auth fixed 2026-09-14 — push now unattended, no excuse to skip it.** `credential.helper store` + saved token + username-embedded remote URL (`https://rishabhag2601@github.com/...`). Previously (same day, earlier) push failed with a stale `GIT_ASKPASS` env var pointing at a dead VS Code IPC socket (leftover from a disconnected Remote session) — that's resolved now; don't reintroduce it by unsetting/overriding `GIT_ASKPASS` per-push, just run `git push` directly.
 
+## Per-user login (Zyvor + Towish)
+
+- Zyvor and Towish (since 2026-09-25) use the per-user auth system (`lib/zyvorAuth.ts`, `lib/zyvorSession.ts`, `middleware.ts` `handleBrandRequest`). Each brand has its own users (`ZyvorUser` table in its own DB), its own cookie (`zyvor_session` / `towish_session`) and its own secret (`ZYVOR_AUTH_SECRET` / `TOWISH_AUTH_SECRET`), and tokens carry a `brand` claim (pre-2026-09-25 tokens without one count as Zyvor). Shukham stays on the old shared-password `/login`.
+- Login pages `/zyvor-login` and `/towish-login` share `app/components/BrandLogin.tsx`. The `/api/zyvor-auth/*` login/OTP routes take `brand` in the body; the `me` / `logout` / `change-password` / `/api/zyvor-users/*` routes use the active store cookie (`currentAuthBrand()`).
+- `BRAND_DISABLED_MODULES` in `middleware.ts`: Towish has no `ai-calling` (orders are prepaid / partly paid, so all count as confirmed). This is refused even for admins.
+- Towish's first admins are copies of the 3 Zyvor admins (same emails and passwords, stored separately in towish.db).
+
 ## Infra (current — DigitalOcean, migrated from OCI 2026-09)
 
 - Host: DigitalOcean droplet (previous OCI instance was disabled by the provider; this is a fresh box, not a resize of the old one).

@@ -9,6 +9,7 @@ import {
   markOtpSent,
   isRateLimited,
   recordLoginFailure,
+  isAuthBrand,
 } from "@/lib/zyvorAuth";
 
 function clientIp(req: NextRequest): string {
@@ -27,6 +28,8 @@ function clientIp(req: NextRequest): string {
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}));
   const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+  const brand = isAuthBrand(body.brand) ? body.brand : "zyvor";
+  const brandName = brand === "towish" ? "ToWish" : "Zyvor";
   if (!email) return NextResponse.json({ error: "Email is required" }, { status: 400 });
 
   const ip = clientIp(req);
@@ -45,7 +48,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, message: "If this is a valid account, a code was sent." });
   }
 
-  const db = getDb("zyvor");
+  const db = getDb(brand);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const user = await (db as any).zyvorUser.findUnique({ where: { email } });
   if (!user || user.status !== "active") {
@@ -67,8 +70,8 @@ export async function POST(req: NextRequest) {
 
   const result = await sendEmail({
     to: email,
-    subject: "Your Zyvor Dashboard login code",
-    html: `<p>Your Zyvor Dashboard login code is:</p><p style="font-size:28px;font-weight:700;letter-spacing:4px;">${code}</p><p>This code expires in 5 minutes. If you didn't request this, you can ignore this email.</p>`,
+    subject: `Your ${brandName} Dashboard login code`,
+    html: `<p>Your ${brandName} Dashboard login code is:</p><p style="font-size:28px;font-weight:700;letter-spacing:4px;">${code}</p><p>This code expires in 5 minutes. If you didn't request this, you can ignore this email.</p>`,
   });
 
   if (!result.ok) {

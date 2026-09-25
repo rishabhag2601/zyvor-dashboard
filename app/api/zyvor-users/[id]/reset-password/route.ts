@@ -16,7 +16,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: "Password must be at least 8 characters" }, { status: 400 });
   }
 
-  const db = getDb("zyvor");
+  const db = getDb(admin.brand);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const target = await (db as any).zyvorUser.findUnique({ where: { id } });
   if (!target) return NextResponse.json({ error: "User not found" }, { status: 404 });

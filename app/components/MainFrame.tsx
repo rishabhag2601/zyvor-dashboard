@@ -17,7 +17,7 @@ export default function MainFrame({ children }: { children: React.ReactNode }) {
   // gap showing the body's own light background beside the login card. Only
   // this one path is special-cased (not /login or /select-store, out of
   // scope here) to keep the blast radius to exactly the Zyvor login redesign.
-  const isZyvorLogin = pathname === "/zyvor-login";
+  const isZyvorLogin = pathname === "/zyvor-login" || pathname === "/towish-login";
 
   if (isPublicTrack || isPublicTowishTrack || isZyvorLogin) {
     // body (app/layout.tsx) is display:flex — without flex:1/width, a flex

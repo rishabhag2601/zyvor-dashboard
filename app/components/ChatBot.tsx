@@ -148,7 +148,7 @@ export default function ChatBot() {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
   };
 
-  if (pathname === "/login" || pathname === "/select-store" || pathname === "/track" || pathname === "/towish-track" || pathname === "/zyvor-login" || isTrackHost() || isTowishTrackHost()) return null;
+  if (pathname === "/login" || pathname === "/select-store" || pathname === "/track" || pathname === "/towish-track" || pathname === "/zyvor-login" || pathname === "/towish-login" || isTrackHost() || isTowishTrackHost()) return null;
 
   return (
     <>

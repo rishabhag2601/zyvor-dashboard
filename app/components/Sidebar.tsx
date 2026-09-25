@@ -189,7 +189,9 @@ export default function Sidebar() {
     setCookieStore(getClientStore());
   }, [pathname]);
 
-  const isZyvorStore = pathname.split("/")[1] === "zyvor";
+  // Per-user stores (own logins + module permissions): Zyvor, and Towish since
+  // 2026-09-25. Named isZyvorStore for history; true for either.
+  const isZyvorStore = pathname.split("/")[1] === "zyvor" || pathname.split("/")[1] === "towish";
   useEffect(() => {
     if (!isZyvorStore) { setZyvorAccess(null); return; }
     let cancelled = false;
@@ -219,15 +221,16 @@ export default function Sidebar() {
 
   async function handleLogout() {
     if (isZyvorStore) {
+      const brand = pathname.split("/")[1];
       await fetch("/api/zyvor-auth/logout", { method: "POST" });
-      router.push("/zyvor-login");
+      router.push(`/${brand}-login`);
       return;
     }
     await fetch("/api/auth/logout", { method: "POST" });
     router.push("/login");
   }
 
-  if (pathname === "/login" || pathname === "/select-store" || pathname === "/track" || pathname === "/towish-track" || pathname === "/zyvor-login" || isTrackHost() || isTowishTrackHost()) return null;
+  if (pathname === "/login" || pathname === "/select-store" || pathname === "/track" || pathname === "/towish-track" || pathname === "/zyvor-login" || pathname === "/towish-login" || isTrackHost() || isTowishTrackHost()) return null;
 
   // The URL segment is the source of truth; the cookie covers first paint.
   const seg1 = pathname.split("/")[1];

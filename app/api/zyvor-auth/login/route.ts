@@ -4,7 +4,8 @@ import {
   verifyPassword,
   createZyvorSessionToken,
   zyvorSessionCookieOptions,
-  ZYVOR_COOKIE_NAME,
+  sessionCookieName,
+  isAuthBrand,
   isRateLimited,
   recordLoginFailure,
   clearLoginFailures,
@@ -20,6 +21,8 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}));
   const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
   const password = typeof body.password === "string" ? body.password : "";
+  // Which brand's user system (Zyvor or Towish, 2026-09-25); login page sends it.
+  const brand = isAuthBrand(body.brand) ? body.brand : "zyvor";
 
   if (!email || !password) {
     return NextResponse.json({ error: "Email and password are required" }, { status: 400 });
@@ -30,7 +33,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Too many failed attempts. Try again in a few minutes." }, { status: 429 });
   }
 
-  const db = getDb("zyvor");
+  const db = getDb(brand);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const user = await (db as any).zyvorUser.findUnique({ where: { email } });
 
@@ -44,8 +47,8 @@ export async function POST(req: NextRequest) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   await (db as any).zyvorUser.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
 
-  const token = await createZyvorSessionToken(user.id, user.role as "admin" | "employee");
+  const token = await createZyvorSessionToken(user.id, user.role as "admin" | "employee", brand);
   const res = NextResponse.json({ ok: true, role: user.role });
-  res.cookies.set(ZYVOR_COOKIE_NAME, token, zyvorSessionCookieOptions());
+  res.cookies.set(sessionCookieName(brand), token, zyvorSessionCookieOptions());
   return res;
 }

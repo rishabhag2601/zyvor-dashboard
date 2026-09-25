@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { getDb } from "./db";
-import { verifyZyvorSessionToken, ZYVOR_COOKIE_NAME } from "./zyvorAuth";
+import { verifyZyvorSessionToken, sessionCookieName, isAuthBrand, type AuthBrand } from "./zyvorAuth";
+import { STORE_COOKIE } from "./stores";
 
 export interface ZyvorAuthedUser {
   id: number;
@@ -9,19 +10,25 @@ export interface ZyvorAuthedUser {
   status: string;
   modules: string;
   passwordHash: string;
+  brand: AuthBrand; // which brand's user table this user came from
 }
 
-// Server-only helper for API route handlers (always Node.js runtime,
-// separate from middleware's own copy of this check) — re-verifies the
-// session and re-reads the user live rather than trusting middleware alone.
-export async function getZyvorSessionUser(): Promise<ZyvorAuthedUser | null> {
-  const token = (await cookies()).get(ZYVOR_COOKIE_NAME)?.value;
+// Brand of the current request's per-user session: the active_store cookie
+// (middleware keeps it in sync with the /{store} URL). Defaults to Zyvor.
+export async function currentAuthBrand(): Promise<AuthBrand> {
+  const v = (await cookies()).get(STORE_COOKIE)?.value;
+  return isAuthBrand(v) ? v : "zyvor";
+}
+
+export async function getZyvorSessionUser(brandArg?: AuthBrand): Promise<ZyvorAuthedUser | null> {
+  const brand = brandArg ?? (await currentAuthBrand());
+  const token = (await cookies()).get(sessionCookieName(brand))?.value;
   if (!token) return null;
-  const session = await verifyZyvorSessionToken(token);
+  const session = await verifyZyvorSessionToken(token, brand);
   if (!session) return null;
-  const db = getDb("zyvor");
+  const db = getDb(brand);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const user = await (db as any).zyvorUser.findUnique({ where: { id: session.sub } });
   if (!user || user.status !== "active") return null;
-  return user;
+  return { ...user, brand };
 }

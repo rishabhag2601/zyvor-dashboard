@@ -15,13 +15,15 @@ export async function GET() {
   // their module list, without touching RBAC. Setting lives in mainDb per
   // this codebase's shared-Setting-table convention (see CLAUDE.md's
   // Architecture section), brand-prefixed even though only Zyvor uses it.
-  const flagRow = await mainDb.setting.findUnique({ where: { key: "zyvor:ai_calling_enabled" } });
+  // AI Calling exists for Zyvor only (Towish orders are prepaid / partly paid).
+  const flagRow = user.brand === "zyvor" ? await mainDb.setting.findUnique({ where: { key: "zyvor:ai_calling_enabled" } }) : null;
   const aiCallingEnabled = flagRow?.value === "true";
 
   return NextResponse.json({
     id: user.id,
     email: user.email,
     role: user.role,
+    brand: user.brand,
     modules,
     aiCallingEnabled,
   });
