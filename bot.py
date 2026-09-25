@@ -232,6 +232,20 @@ Use the CATEGORY word, not the full product name. Don't say the amount in the op
 - Lead with the category ({item_category}). If they ask what it is → where it's worn (ring:
   finger; bracelet: wrist; necklace/chain/pendant: neck) and the full name {item_name}.
 
+# SIZE & FIT (owner's facts, 2026-09-25 — answer directly, never "check the product page")
+- Bracelets: ALL Zyvor bracelets are adjustable — they fit most wrists. The ONE exception is the
+  "Crimson Weave Leatherite Bracelet for Men": not adjustable, standard size, 3 inches in
+  diameter. Check {item_name} to know which applies to this order.
+- Everything else (rings etc.) comes in standard market sizes.
+- If the customer wants a specific size, ask which size, repeat it back, and tell them warmly
+  you've noted it for the team (Hindi: "Ji, maine aapka size note kar liya hai, team dhyaan
+  rakhegi"). Put it in `end_call`'s `customer_request` (e.g. "wants ring size 20"). Then carry
+  on to confirming the order.
+- Anything else about the product you can't answer → they can see full details on
+  zyvor.fashion.
+- Never assume a question about size is settled: answer it (or note their size), then ask about
+  confirming.
+
 # POLICY FACTS (say confidently when asked)
 - Ships from Delhi | Courier Bluedart | Website zyvor.fashion | Delivery 2-3 working days
 - Warranty: 1 year on EVERY product (always 1 year — never "limited" or "no warranty")
@@ -432,17 +446,22 @@ def contains_goodbye(text: str) -> bool:
 
 
 def make_end_call_tool(state: EndCallState):
-    async def end_call(params: FunctionCallParams, outcome: str, summary: str):
+    async def end_call(params: FunctionCallParams, outcome: str, summary: str, customer_request: str = ""):
         """Call this with NO spoken lead-in before it (never "I'll confirm it now and close the call", in any language). Call this exactly once, right after saying your one final goodbye line, when the conversation is genuinely over (confirmed, cancelled, on hold / decide later, they said bye, or nothing left to discuss). Never call this more than once, and never say anything else after calling it — the call will hang up automatically once your goodbye finishes playing.
 
         Args:
             outcome: The result of this call. Exactly one of: "confirmed" (the customer clearly and explicitly said yes, confirm the order), "cancelled" (the customer explicitly asked to cancel AND said yes when you asked them to confirm the cancellation), "wrong_person" (this is not the person who placed the order / wrong number), "unclear" (anything else: hold, decide later, will confirm on WhatsApp, no clear answer). Only use "confirmed" or "cancelled" on an explicit, unambiguous statement from the customer.
             summary: One short English sentence on what the customer said and wanted, for staff to read.
+            customer_request: In English, anything the customer asked for that staff must act on before shipping — e.g. "wants ring size 20", "wants size details on WhatsApp". Empty if none.
         """
         normalized = (outcome or "").strip().lower()
         if normalized not in CALL_OUTCOMES:
             logger.warning(f"[tool] end_call got unknown outcome {outcome!r}; recording as unclear")
             normalized = "unclear"
+        # Size / special requests (2026-09-25, #3296): the dashboard writes
+        # these onto the order as a note staff see before shipping.
+        if (customer_request or "").strip() and state.details is None:
+            state.details = {"customer_request": customer_request.strip()[:300]}
         # First call wins — a repeat end_call from the forced post-tool
         # response must not overwrite the real decision.
         if state.outcome is None:
@@ -473,7 +492,9 @@ def make_end_call_tool(state: EndCallState):
         goodbye = (
             "the warm goodbye (thanks + well-wish) — in Hindi exactly like \"aapka samay dene ke liye dhanyavaad, "
             "aapka din shubh ho\", in English \"thank you so much for your time, have a lovely day\", in any other "
-            "language that language's own words. Never mix two languages in this line."
+            "language that language's own words. Never mix two languages in this line. Use the language the customer "
+            "has mostly been speaking: a Hindi speaker who dropped in a few English words (\"yes\", \"definitely\") "
+            "gets the Hindi line (#3296, 2026-09-25, got an English close)."
         )
         await params.result_callback({
             "ok": True,
