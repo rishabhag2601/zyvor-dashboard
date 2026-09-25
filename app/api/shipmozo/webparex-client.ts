@@ -5,7 +5,31 @@
 // live from the logged-in panel via DevTools, none guessed.
 import { readFileSync, writeFileSync, renameSync } from "node:fs";
 import path from "node:path";
+import { cookies } from "next/headers";
 import { createLimiter, noteRateLimitHeaders, PRIORITY } from "../../../lib/rateLimiter";
+
+// Per-brand panel accounts (2026-09-25). Zyvor uses the original unprefixed
+// WEBPAREX_* credentials; Towish its own TOWISH_WEBPAREX_* login and token
+// cache. Callers don't pass a brand: it comes from the request's active_store
+// cookie (Towish only when that cookie says towish), so every existing Zyvor
+// path — including cookie-less internal/cron requests — keeps Zyvor's account.
+export type PanelBrand = "zyvor" | "towish";
+const PANEL_CREDS: Record<PanelBrand, { user?: string; pass?: string; token?: string; userVar: string; cacheFile: string }> = {
+  zyvor: { user: process.env.WEBPAREX_USERNAME, pass: process.env.WEBPAREX_PASSWORD, token: process.env.WEBPAREX_TOKEN, userVar: "WEBPAREX_USERNAME/WEBPAREX_PASSWORD", cacheFile: "webparex-token.json" },
+  towish: { user: process.env.TOWISH_WEBPAREX_USERNAME, pass: process.env.TOWISH_WEBPAREX_PASSWORD, token: process.env.TOWISH_WEBPAREX_TOKEN, userVar: "TOWISH_WEBPAREX_USERNAME/TOWISH_WEBPAREX_PASSWORD", cacheFile: "webparex-token-towish.json" },
+};
+
+async function requestPanelBrand(): Promise<PanelBrand> {
+  try {
+    return (await cookies()).get("active_store")?.value === "towish" ? "towish" : "zyvor";
+  } catch {
+    return "zyvor"; // outside a request (scripts, background work)
+  }
+}
+
+// Which brand minted each token handed out, so webparexFetch's 401 self-heal
+// and rate-limit bucket use the right account without every caller passing it.
+const tokenBrand = new Map<string, PanelBrand>();
 
 export const WEBPAREX_BASE = "https://webparex.in/public/api";
 // Panel's own referer/origin — the API rejected requests missing these when
@@ -35,16 +59,19 @@ const MINT_FAILURE_COOLDOWN_MS = 5 * 60_000;
 // (scripts/sync-zyvor.mjs, which can't import this .ts module) both see a
 // token minted by either process. Same box, same filesystem (see hosting
 // memory) — no DB round-trip needed. Never git-committed (see .gitignore).
-const TOKEN_CACHE_PATH = path.join(process.cwd(), "prisma", "webparex-token.json");
+function tokenCachePath(brand: PanelBrand): string {
+  return path.join(process.cwd(), "prisma", PANEL_CREDS[brand].cacheFile);
+}
 
-let memToken: string | null = null;
-let mintPromise: Promise<string> | null = null;
-let lastMintFailureAt = 0;
-let lastMintFailureMsg = "";
+interface PanelState { memToken: string | null; mintPromise: Promise<string> | null; lastMintFailureAt: number; lastMintFailureMsg: string }
+const panelState: Record<PanelBrand, PanelState> = {
+  zyvor: { memToken: null, mintPromise: null, lastMintFailureAt: 0, lastMintFailureMsg: "" },
+  towish: { memToken: null, mintPromise: null, lastMintFailureAt: 0, lastMintFailureMsg: "" },
+};
 
-function readTokenCache(): string | null {
+function readTokenCache(brand: PanelBrand): string | null {
   try {
-    const raw = readFileSync(TOKEN_CACHE_PATH, "utf8");
+    const raw = readFileSync(tokenCachePath(brand), "utf8");
     const parsed = JSON.parse(raw) as { token?: string };
     return parsed.token || null;
   } catch {
@@ -54,11 +81,12 @@ function readTokenCache(): string | null {
 
 // Write-then-rename so a concurrent reader (the cron script, or a parallel
 // request in this same process) never observes a half-written file.
-function writeTokenCache(token: string): void {
+function writeTokenCache(brand: PanelBrand, token: string): void {
   try {
-    const tmp = `${TOKEN_CACHE_PATH}.tmp`;
+    const cachePath = tokenCachePath(brand);
+    const tmp = `${cachePath}.tmp`;
     writeFileSync(tmp, JSON.stringify({ token, updatedAt: new Date().toISOString() }));
-    renameSync(tmp, TOKEN_CACHE_PATH);
+    renameSync(tmp, cachePath);
   } catch (err) {
     console.error("[webparex] failed to persist refreshed token to cache file:", err instanceof Error ? err.message : err);
   }
@@ -82,11 +110,10 @@ function decodeJwtExp(token: string): number | null {
 // panel.shipmozo.com's own login form sends (confirmed from its webpack
 // bundle, not guessed): POST /customer/login?from=WEB&_t=<ms>, JSON body
 // {username, password, requested_from:"WEB"}, token at data[0].token.
-async function mintWebparexToken(): Promise<string> {
-  const username = process.env.WEBPAREX_USERNAME;
-  const password = process.env.WEBPAREX_PASSWORD;
+async function mintWebparexToken(brand: PanelBrand): Promise<string> {
+  const { user: username, pass: password, userVar } = PANEL_CREDS[brand];
   if (!username || !password) {
-    throw new Error("WEBPAREX_USERNAME/WEBPAREX_PASSWORD not set — cannot auto-mint token (set both, or supply WEBPAREX_TOKEN manually as an emergency override)");
+    throw new Error(`${userVar} not set — cannot auto-mint the ${brand} panel token`);
   }
   const url = new URL(`${WEBPAREX_BASE}${WEBPAREX_LOGIN_ENDPOINT}`);
   url.searchParams.set("from", "WEB");
@@ -123,28 +150,29 @@ async function mintWebparexToken(): Promise<string> {
 // Dedupes concurrent mint attempts (a burst of parallel requests all hitting
 // 401 at once should trigger exactly one login call, not one each) and backs
 // off after a failure per MINT_FAILURE_COOLDOWN_MS above.
-async function refreshViaLogin(): Promise<string> {
-  if (mintPromise) return mintPromise;
-  if (Date.now() - lastMintFailureAt < MINT_FAILURE_COOLDOWN_MS) {
-    throw new Error(lastMintFailureMsg || "Webparex login recently failed — cooling down before retrying");
+async function refreshViaLogin(brand: PanelBrand): Promise<string> {
+  const st = panelState[brand];
+  if (st.mintPromise) return st.mintPromise;
+  if (Date.now() - st.lastMintFailureAt < MINT_FAILURE_COOLDOWN_MS) {
+    throw new Error(st.lastMintFailureMsg || "Webparex login recently failed — cooling down before retrying");
   }
-  mintPromise = (async () => {
+  st.mintPromise = (async () => {
     try {
-      const token = await mintWebparexToken();
-      memToken = token;
-      writeTokenCache(token);
-      lastMintFailureAt = 0;
-      lastMintFailureMsg = "";
+      const token = await mintWebparexToken(brand);
+      st.memToken = token;
+      writeTokenCache(brand, token);
+      st.lastMintFailureAt = 0;
+      st.lastMintFailureMsg = "";
       return token;
     } catch (err) {
-      lastMintFailureAt = Date.now();
-      lastMintFailureMsg = err instanceof Error ? err.message : String(err);
+      st.lastMintFailureAt = Date.now();
+      st.lastMintFailureMsg = err instanceof Error ? err.message : String(err);
       throw err;
     } finally {
-      mintPromise = null;
+      st.mintPromise = null;
     }
   })();
-  return mintPromise;
+  return st.mintPromise;
 }
 
 // Resolves a usable Bearer token: reuse a cached one if it's not within
@@ -153,31 +181,39 @@ async function refreshViaLogin(): Promise<string> {
 // unexpired, degrade to it and log loudly rather than crash the caller —
 // only throw once there is truly nothing valid left to fall back on. Pass
 // forceRefresh to skip the cache entirely (used by the 401 self-heal path).
-export async function getWebparexToken(opts?: { forceRefresh?: boolean }): Promise<string> {
-  const forceRefresh = opts?.forceRefresh ?? false;
+export async function getWebparexToken(opts?: { forceRefresh?: boolean; brand?: PanelBrand }): Promise<string> {
+  const brand = opts?.brand ?? (await requestPanelBrand());
+  const token = await getWebparexTokenFor(brand, opts?.forceRefresh ?? false);
+  tokenBrand.set(token, brand);
+  return token;
+}
+
+async function getWebparexTokenFor(brand: PanelBrand, forceRefresh: boolean): Promise<string> {
+  const st = panelState[brand];
+  const envToken = PANEL_CREDS[brand].token ?? null;
 
   if (!forceRefresh) {
-    const candidate = memToken ?? readTokenCache() ?? process.env.WEBPAREX_TOKEN ?? null;
+    const candidate = st.memToken ?? readTokenCache(brand) ?? envToken;
     if (candidate) {
       const exp = decodeJwtExp(candidate);
       const freshEnough = exp === null || exp * 1000 - Date.now() > REFRESH_BUFFER_MS;
       if (freshEnough) {
-        memToken = candidate;
+        st.memToken = candidate;
         return candidate;
       }
     }
   }
 
   try {
-    return await refreshViaLogin();
+    return await refreshViaLogin(brand);
   } catch (mintErr) {
     const mintMsg = mintErr instanceof Error ? mintErr.message : String(mintErr);
-    const fallback = memToken ?? readTokenCache() ?? process.env.WEBPAREX_TOKEN ?? null;
+    const fallback = st.memToken ?? readTokenCache(brand) ?? envToken;
     const exp = fallback ? decodeJwtExp(fallback) : null;
     const stillValid = !!fallback && (exp === null || exp * 1000 > Date.now());
     if (stillValid && fallback) {
-      console.error(`[webparex] auto-refresh failed (${mintMsg}) — falling back to existing token, expires ${exp ? new Date(exp * 1000).toISOString() : "unknown"}`);
-      memToken = fallback;
+      console.error(`[webparex:${brand}] auto-refresh failed (${mintMsg}) — falling back to existing token, expires ${exp ? new Date(exp * 1000).toISOString() : "unknown"}`);
+      st.memToken = fallback;
       return fallback;
     }
     console.error(`[webparex] auto-refresh failed (${mintMsg}) and no valid fallback token available`);
@@ -195,11 +231,9 @@ export async function getWebparexToken(opts?: { forceRefresh?: boolean }): Promi
 // this same logic) both read/write, so a cron passbook burst and an app burst
 // draw from the same coordinated budget instead of two independent estimates
 // that could each look fine locally while summing past webparex's real cap.
-// webparex has no per-brand credential today (single global WEBPAREX_TOKEN),
-// so the shared bucket is keyed to "zyvor" — the only brand this feature is
-// live for.
+// The bucket is per brand (each panel account has its own rate limit):
+// the brand comes from opts.brand or from which brand minted the token.
 export const WEBPAREX_PRIORITY = PRIORITY;
-const WEBPAREX_BRAND = "zyvor" as const;
 const webparexLimiter = createLimiter("webparex", { maxConcurrent: 3 });
 
 function webparexHeaders(token: string, extra?: Record<string, string>): Record<string, string> {
@@ -215,6 +249,7 @@ function webparexHeaders(token: string, extra?: Record<string, string>): Record<
 
 export type WebparexFetchOpts = {
   priority?: number; // see WEBPAREX_PRIORITY — higher runs first when the queue is backed up
+  brand?: PanelBrand; // defaults to whichever brand minted `token`
   _attempt?: number; // internal: 401/INVALID_CREDENTIALS self-heal recursion guard
   _rlAttempt?: number; // internal: 429 retry counter
 };
@@ -234,21 +269,22 @@ export async function webparexFetch<T>(url: string, init: RequestInit, token: st
   const priority = opts.priority ?? WEBPAREX_PRIORITY.NORMAL;
   const attempt = opts._attempt ?? 0;
   const rlAttempt = opts._rlAttempt ?? 0;
+  const brand: PanelBrand = opts.brand ?? tokenBrand.get(token) ?? "zyvor";
 
-  const res = await webparexLimiter.run(WEBPAREX_BRAND, priority, () =>
+  const res = await webparexLimiter.run(brand, priority, () =>
     fetch(url, { ...init, headers: webparexHeaders(token, init.headers as Record<string, string>) })
   );
-  await noteRateLimitHeaders(WEBPAREX_BRAND, "webparex", res.headers);
+  await noteRateLimitHeaders(brand, "webparex", res.headers);
 
   if (res.status === 401) {
     if (attempt === 0) {
       let fresh: string;
       try {
-        fresh = await getWebparexToken({ forceRefresh: true });
+        fresh = await getWebparexToken({ forceRefresh: true, brand });
       } catch (refreshErr) {
         throw new Error(`Webparex token expired and auto-refresh failed: ${refreshErr instanceof Error ? refreshErr.message : refreshErr}`);
       }
-      return webparexFetch<T>(url, init, fresh, { priority, _attempt: attempt + 1, _rlAttempt: rlAttempt });
+      return webparexFetch<T>(url, init, fresh, { priority, brand, _attempt: attempt + 1, _rlAttempt: rlAttempt });
     }
     throw new Error("Webparex token expired — auto-refresh retry also failed (401 again)");
   }
@@ -262,7 +298,7 @@ export async function webparexFetch<T>(url: string, init: RequestInit, token: st
     }
     const backoffMs = Math.min(retryAfter * 1000 * Math.pow(2, rlAttempt), 120_000);
     await new Promise((r) => setTimeout(r, backoffMs));
-    return webparexFetch<T>(url, init, token, { priority, _attempt: attempt, _rlAttempt: rlAttempt + 1 });
+    return webparexFetch<T>(url, init, token, { priority, brand, _attempt: attempt, _rlAttempt: rlAttempt + 1 });
   }
   const text = await res.text();
   let json: T & { status?: string };
@@ -275,11 +311,11 @@ export async function webparexFetch<T>(url: string, init: RequestInit, token: st
     if (attempt === 0) {
       let fresh: string;
       try {
-        fresh = await getWebparexToken({ forceRefresh: true });
+        fresh = await getWebparexToken({ forceRefresh: true, brand });
       } catch (refreshErr) {
         throw new Error(`Webparex token expired and auto-refresh failed: ${refreshErr instanceof Error ? refreshErr.message : refreshErr}`);
       }
-      return webparexFetch<T>(url, init, fresh, { priority, _attempt: attempt + 1, _rlAttempt: rlAttempt });
+      return webparexFetch<T>(url, init, fresh, { priority, brand, _attempt: attempt + 1, _rlAttempt: rlAttempt });
     }
     throw new Error("Webparex token expired — auto-refresh retry also failed (INVALID_CREDENTIALS again)");
   }
