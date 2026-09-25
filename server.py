@@ -30,6 +30,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
 
 import storage
+import telegram_feed
 from recording import start_recording
 
 load_dotenv(override=True)
@@ -189,18 +190,39 @@ async def _report_result(key: str, status: str, outcome: str | None, summary: st
         "metadata": call.get("metadata") or {},
     }
     session: aiohttp.ClientSession = app.state.session
+    dashboard_reply: dict = {}
     for attempt in range(1, 4):
         try:
             async with session.post(call["webhook_url"], json=payload, timeout=aiohttp.ClientTimeout(total=15)) as r:
                 body = await r.text()
                 logger.info(f"[report] {key} status={status} outcome={outcome} -> HTTP {r.status} {body[:300]}")
                 if r.status < 500:
+                    try:
+                        dashboard_reply = json.loads(body) if r.status == 200 else {}
+                    except Exception:
+                        dashboard_reply = {}
                     break
         except Exception as e:
             logger.warning(f"[report] {key} attempt {attempt} failed: {e!r}")
         await asyncio.sleep(2 * attempt)
     else:
         logger.error(f"[report] {key} gave up after 3 attempts — dashboard never got this call's result")
+    # Telegram recording feed: remember what happened, post once the
+    # recording is also in (telegram_feed.py). What the dashboard finally
+    # recorded can differ from the agent's outcome (transcript checks).
+    call_uuid = call.get("call_uuid")
+    if status == "connected" and call_uuid:
+        if dashboard_reply.get("ndr"):
+            final = dashboard_reply.get("outcome")
+        elif dashboard_reply.get("ai_calling"):
+            final = dashboard_reply.get("ai_call_outcome") or "unclear"
+        else:
+            final = None
+        try:
+            storage.save_call_result(call_uuid, outcome, final, summary)
+            asyncio.create_task(telegram_feed.maybe_send(session, call_uuid))
+        except Exception as e:
+            logger.warning(f"[telegram] could not record result for {call_uuid}: {e!r}")
     _calls.pop(key, None)
     if call.get("request_uuid"):
         _request_to_key.pop(call["request_uuid"], None)
@@ -565,6 +587,8 @@ async def recording_callback(request: Request) -> JSONResponse:
             duration_ms = None
 
     storage.save_recording_result(call_uuid, recording_id, url, duration_ms, payload)
+    if call_uuid and telegram_feed.enabled():
+        asyncio.create_task(telegram_feed.send_after_grace(app.state.session, call_uuid))
     return JSONResponse({"ok": True})
 
 

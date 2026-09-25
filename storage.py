@@ -50,6 +50,12 @@ def init_db():
             )
             """
         )
+        # Added 2026-09-25 for the Telegram recording feed (telegram_feed.py).
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(calls)")}
+        for name, typ in (("kind", "TEXT"), ("agent_outcome", "TEXT"), ("final_outcome", "TEXT"),
+                          ("summary", "TEXT"), ("telegram_sent_at", "TEXT")):
+            if name not in cols:
+                conn.execute(f"ALTER TABLE calls ADD COLUMN {name} {typ}")
 
 
 def _now() -> str:
@@ -60,13 +66,14 @@ def save_call_started(call_uuid: str, order: dict) -> None:
     with _conn() as conn:
         conn.execute(
             """
-            INSERT INTO calls (call_uuid, order_id, customer_name, customer_phone, item_category, started_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO calls (call_uuid, order_id, customer_name, customer_phone, item_category, kind, started_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(call_uuid) DO UPDATE SET
                 order_id=excluded.order_id,
                 customer_name=excluded.customer_name,
                 customer_phone=excluded.customer_phone,
                 item_category=excluded.item_category,
+                kind=excluded.kind,
                 updated_at=excluded.updated_at
             """,
             (
@@ -75,6 +82,7 @@ def save_call_started(call_uuid: str, order: dict) -> None:
                 order.get("customer_name"),
                 order.get("customer_phone"),
                 order.get("item_category"),
+                "ndr" if order.get("mode") == "ndr" else "cod",
                 _now(),
                 _now(),
             ),
@@ -134,3 +142,36 @@ def list_calls(limit: int = 50) -> list[dict]:
     with _conn() as conn:
         rows = conn.execute("SELECT * FROM calls ORDER BY updated_at DESC LIMIT ?", (limit,)).fetchall()
         return [dict(r) for r in rows]
+
+
+def save_call_result(call_uuid: str, agent_outcome: str | None, final_outcome: str | None, summary: str | None) -> None:
+    """The call's result as reported to the dashboard (for the Telegram feed)."""
+    with _conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO calls (call_uuid, agent_outcome, final_outcome, summary, started_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(call_uuid) DO UPDATE SET
+                agent_outcome=excluded.agent_outcome,
+                final_outcome=excluded.final_outcome,
+                summary=excluded.summary,
+                updated_at=excluded.updated_at
+            """,
+            (call_uuid, agent_outcome, final_outcome, summary, _now(), _now()),
+        )
+
+
+def claim_telegram_send(call_uuid: str) -> bool:
+    """Marks the call as sent; True only for the first caller (no double posts)."""
+    with _conn() as conn:
+        cur = conn.execute(
+            "UPDATE calls SET telegram_sent_at = ? WHERE call_uuid = ? AND telegram_sent_at IS NULL",
+            (_now(), call_uuid),
+        )
+        return cur.rowcount == 1
+
+
+def release_telegram_send(call_uuid: str) -> None:
+    """Undo a claim after a failed send so a later trigger can retry."""
+    with _conn() as conn:
+        conn.execute("UPDATE calls SET telegram_sent_at = NULL WHERE call_uuid = ?", (call_uuid,))
