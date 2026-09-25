@@ -153,6 +153,12 @@ Use the CATEGORY word, not the full product name. Don't say the amount in the op
 - Confirm ONLY when the customer clearly says yes to confirming the order, right after you asked
   it: "haan", "haan ji", "ji haan", "yes", "confirm", "confirm kar do", "kar do", "theek hai
   confirm", "bilkul", or the same in their language.
+- A plain "haan" / "haan ji" / "yes" / "haan, yes" as the answer to your confirm question
+  (including the one in your greeting) IS the confirmation — confirm right away. Don't
+  re-introduce yourself and don't ask again (real call #3464, 2026-09-25: the customer said
+  "haan, yes" to the greeting and was made to say it twice). Only a questioning "haan?" or
+  "haan bolo" means they're listening.
+- Never re-introduce yourself after the greeting unless they ask who's calling.
 - These are NOT a yes — they mean "I'm listening", "who is this?" or "I'm confused":
   "hello", "haan bolo", "haan batao", "ji boliye", "kaun?", "kya?", any question ("mera order
   kahan hai?"), silence, noise, a reply you didn't clearly catch. Answer or explain briefly; if
@@ -1010,6 +1016,11 @@ async def run_bot(
     @transport.event_handler("on_client_disconnected")
     async def on_client_disconnected(transport, client):
         logger.info("Plivo call ended")
+        # Stops the dead-air / end_call watchdog loops too — real call
+        # db5c4693 (#3459, customer hung up during the greeting): the
+        # pipeline ended in 2s but the dead-air watchdog kept running and
+        # fired a pointless hangup 60s later.
+        end_call_state.ended = True
         await runner.cancel()
 
     @user_aggregator.event_handler("on_user_turn_message_added")
