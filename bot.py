@@ -70,7 +70,11 @@ REALTIME_VOICE = os.getenv("OPENAI_REALTIME_VOICE", "marin")
 # on almost every call despite the prompt forbidding it — its reasoning
 # leaking into speech — which also stretched those turns (a 23s turn on NDR
 # test call 932da3a4).
-REALTIME_REASONING = os.getenv("OPENAI_REALTIME_REASONING", "minimal")
+# Back to "low" later the same day: with "minimal", test calls showed much
+# weaker instruction following — the agent ignored "No Hindi. Malayalam
+# Malayalam", then answered in Tamil, and took "hello" as a yes. The
+# occasional spoken-plan narration "low" brings back is the lesser problem.
+REALTIME_REASONING = os.getenv("OPENAI_REALTIME_REASONING", "low")
 
 # Replaced 2026-09-23 with the user's own updated prompt (verbatim, their
 # exact wording/structure) — supersedes the 2026-09-22 version and everything
