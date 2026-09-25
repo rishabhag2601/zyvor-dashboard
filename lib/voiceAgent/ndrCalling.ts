@@ -41,7 +41,7 @@ export interface TriggerNdrCallResult {
   attemptId?: string;
   error?: string;
   // Machine-readable refusal, so Call All can skip without treating it as a failure.
-  reason?: "not_configured" | "not_in_ndr_list" | "courier_refused" | "already_calling" | "no_phone" | "agent_error" | "agent_busy";
+  reason?: "not_configured" | "not_in_ndr_list" | "courier_refused" | "already_calling" | "no_phone" | "agent_error" | "agent_busy" | "agent_unavailable";
 }
 
 function toE164India(raw: string): string | null {
@@ -222,6 +222,10 @@ export async function triggerNdrCall(orderNameRaw: string, opts: TriggerNdrCallO
   if (!ok && status === 429) {
     // At the voice agent's concurrent-call cap — nothing dialled, nothing to record.
     return { ok: false, reason: "agent_busy", error: "Voice agent is at its concurrent-call limit — retry shortly" };
+  }
+  if (!ok && status === 503) {
+    // Agent refused to dial: OpenAI unusable (credits / key). Nothing dialled.
+    return { ok: false, reason: "agent_unavailable", error: "AI calls are paused: the voice agent reports the OpenAI account is unavailable (out of credits or a bad key). Nothing was dialed." };
   }
   if (!ok) {
     await db.ndrAiCall.upsert({

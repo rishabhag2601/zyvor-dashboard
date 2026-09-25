@@ -4186,6 +4186,13 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
         if (!o) return;
         const name = o.order as string;
         const placed = await placeAiCall(o, true);
+        if (!placed.ok && placed.reason === "agent_unavailable") {
+          // OpenAI unusable (credits / key): stop the whole run — the agent
+          // won't dial anyone until it's fixed.
+          if (!stopCallAllRef.current) window.alert(`AI Call All stopped: ${placed.error}`);
+          stopCallAllRef.current = true;
+          return;
+        }
         if (!placed.ok && placed.reason === "agent_busy") {
           queue.push(o); // nothing was dialled — try again once a slot frees
           await new Promise((res) => setTimeout(res, 8000));

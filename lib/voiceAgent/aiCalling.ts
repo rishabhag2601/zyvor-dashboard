@@ -353,7 +353,7 @@ export interface TriggerAiCallResult {
   ok: boolean;
   attemptId?: string;
   error?: string;
-  reason?: "already_terminal" | "module_disabled" | "agent_busy";
+  reason?: "already_terminal" | "module_disabled" | "agent_busy" | "agent_unavailable";
 }
 
 // Single entry point for both the per-row manual "Call" button and the bulk

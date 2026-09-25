@@ -18,7 +18,9 @@ export interface TriggerCallResult {
   error?: string;
   // "agent_busy": the Plivo voice agent is at its concurrent-call cap
   // (MAX_CONCURRENT_CALLS) — nothing was dialled; retry shortly.
-  reason?: "agent_busy";
+  // "agent_unavailable": the agent refused to dial because OpenAI is unusable
+  // (credits / key — ~/voice-agent/openai_status.py). Bulk runs should stop.
+  reason?: "agent_busy" | "agent_unavailable";
 }
 
 // India-only brand (see CLAUDE.md's Pincode/India Post references) — same
@@ -239,6 +241,7 @@ async function triggerViaPlivoAgent(
 
   if (!ok) {
     if (status === 429) return { ok: false, reason: "agent_busy", error: "Voice agent is at its concurrent-call limit — retry shortly" };
+    if (status === 503) return { ok: false, reason: "agent_unavailable", error: "AI calls are paused: the voice agent reports the OpenAI account is unavailable (out of credits or a bad key). Nothing was dialed." };
     return { ok: false, error: `Plivo voice agent /start returned ${status || "no response"}: ${json ? JSON.stringify(json) : text.slice(0, 300)}` };
   }
   return { ok: true, attemptId: json!.call_uuid, callAttempt };

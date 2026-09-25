@@ -17,7 +17,7 @@ export async function POST(req: NextRequest) {
   const orderName = typeof body?.orderName === "string" ? body.orderName.trim() : "";
   if (!orderName) return NextResponse.json({ ok: false, error: "orderName required" }, { status: 400 });
   const result = await triggerNdrCall(orderName, { skipCourierRefused: body?.bulk === true });
-  const status = result.ok ? 200 : result.reason === "agent_busy" ? 429 : result.reason === "agent_error" || result.reason === "not_configured" ? 502 : 409;
+  const status = result.ok ? 200 : result.reason === "agent_busy" ? 429 : result.reason === "agent_unavailable" ? 503 : result.reason === "agent_error" || result.reason === "not_configured" ? 502 : 409;
   return NextResponse.json(result, { status });
 }
 

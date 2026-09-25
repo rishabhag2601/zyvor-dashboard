@@ -105,6 +105,14 @@ export default function AiCallingPage() {
         await new Promise((res) => setTimeout(res, 10_000));
         result = await callOne(targets[i].orderName);
       }
+      if (!result.ok && result.reason === "agent_unavailable") {
+        // OpenAI unusable (credits / key): stop instead of working through
+        // the list — nothing is dialled while this lasts.
+        setBulk({ running: false, done: i, total: targets.length, skipped });
+        setMsg({ kind: "err", text: `Call All stopped after ${i} call(s): ${result.error}` });
+        load();
+        return;
+      }
       if (!result.ok) skipped++;
       setBulk({ running: true, done: i + 1, total: targets.length, skipped });
     }
