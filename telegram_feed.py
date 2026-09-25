@@ -116,3 +116,14 @@ async def send_after_grace(session: aiohttp.ClientSession, call_uuid: str | None
     await maybe_send(session, call_uuid)
     await asyncio.sleep(RESULT_GRACE_SECS)
     await maybe_send(session, call_uuid, force=True)
+
+
+async def send_text(session: aiohttp.ClientSession, text: str) -> None:
+    """Plain text message to the group (alerts)."""
+    if not enabled():
+        return
+    url = f"https://api.telegram.org/bot{os.environ['TELEGRAM_BOT_TOKEN']}/sendMessage"
+    async with session.post(url, data={"chat_id": os.environ["TELEGRAM_CHAT_ID"], "text": text[:3500]},
+                            timeout=aiohttp.ClientTimeout(total=20)) as r:
+        if r.status != 200:
+            logger.warning(f"[telegram] alert HTTP {r.status}: {(await r.text())[:200]}")

@@ -59,6 +59,7 @@ from tools import call_zyvor_tool
 from ndr import build_ndr_instruction, make_ndr_end_call_tool
 from language import DIFFICULTY_SIGNALS, language_hint_section
 from persona import HUMAN_VOICE
+import openai_status
 
 load_dotenv(override=True)
 
@@ -821,6 +822,19 @@ class PrewarmableRealtimeLLMService(OpenAIRealtimeLLMService):
             return
         await super()._handle_evt_audio_transcript_delta(evt)
 
+    async def _maybe_handle_evt_retrieve_conversation_item_error(self, evt):
+        # Pipecat treats every OpenAI error event as fatal and stops reading
+        # the socket, which ends the call. One is harmless: after a customer
+        # interrupts, pipecat's truncate can ask for slightly more audio than
+        # was generated ("Audio content of 14350ms is already shorter than
+        # 14870ms", NDR #3408, 2026-09-25 — the call died right after the
+        # customer confirmed the address). Swallow that one and carry on.
+        err = getattr(evt, "error", None)
+        if getattr(err, "code", None) == "invalid_value" and "already shorter than" in (getattr(err, "message", "") or ""):
+            logger.warning(f"[realtime] ignoring truncate error: {err.message}")
+            return True
+        return await super()._maybe_handle_evt_retrieve_conversation_item_error(evt)
+
     async def _retry_response_after(self, wait: float) -> None:
         await asyncio.sleep(wait)
         if self._websocket and not self._disconnecting:
@@ -831,6 +845,8 @@ class PrewarmableRealtimeLLMService(OpenAIRealtimeLLMService):
         if self.fatal_error is None and any(m in low for m in self._FATAL_ERROR_MARKERS):
             self.fatal_error = error_msg[:200]
             logger.error(f"[realtime] fatal OpenAI error, ending the call: {self.fatal_error}")
+            if openai_status.is_fatal(error_msg):
+                openai_status.mark_blocked(error_msg)  # also sends the Telegram alert once
         return await super().push_error(error_msg, *args, **kwargs)
 
     async def _receive_task_handler(self):

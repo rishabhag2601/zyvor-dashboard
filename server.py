@@ -31,6 +31,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 
 import storage
 import telegram_feed
+import openai_status
 from recording import start_recording
 
 load_dotenv(override=True)
@@ -162,6 +163,8 @@ async def _transcribe_customer_audio(audio: tuple[bytes, int] | None) -> str | N
             text = (body or {}).get("text")
             if r.status != 200 or not isinstance(text, str):
                 logger.warning(f"[transcribe] HTTP {r.status}: {str(body)[:200]}")
+                if openai_status.is_fatal(str(body)):
+                    openai_status.mark_blocked(str(body))
                 return None
             return text.strip() or None
     except Exception as e:
@@ -270,6 +273,8 @@ async def _claim_prewarm(prewarm_id: str | None):
         return await asyncio.wait_for(asyncio.shield(task), PREWARM_ADOPT_WAIT_SECS)
     except Exception as e:
         logger.warning(f"[prewarm] {prewarm_id} unusable, connecting normally: {e!r}")
+        if openai_status.is_fatal(repr(e)):
+            openai_status.mark_blocked(repr(e))
         return None
 
 
@@ -344,6 +349,11 @@ async def initiate_outbound_call(request: Request) -> JSONResponse:
     active = _active_calls()
     if active >= MAX_CONCURRENT_CALLS:
         raise HTTPException(status_code=429, detail=f"busy: {active} calls in progress (limit {MAX_CONCURRENT_CALLS})")
+    blocked = await openai_status.unavailable_reason(app.state.session)
+    if blocked:
+        # Nothing is dialed: calling customers while OpenAI can't answer
+        # means they pick up to silence (openai_status.py).
+        raise HTTPException(status_code=503, detail=f"openai_unavailable: {blocked[:200]}")
     phone_number = str(data.get("phone_number") or "")
     if not phone_number:
         raise HTTPException(status_code=400, detail="Missing 'phone_number' in the request body")
