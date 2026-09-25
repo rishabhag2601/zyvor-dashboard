@@ -6,6 +6,7 @@ import type { RawOutcome } from "@/lib/voiceAgent/callOutcome";
 import { recordCallResult } from "@/lib/voiceAgent/callResult";
 import { applyNdrCallResult, type NdrCallWebhookBody } from "@/lib/voiceAgent/ndrCalling";
 import { transcriptForChecks, connectedButNotReached } from "@/lib/voiceAgent/checkTranscript";
+import { flagOrderComment } from "@/lib/voiceAgent/aiCalling";
 
 // Result webhook for our own Plivo + OpenAI Realtime voice agent
 // (~/voice-agent, voice.zyvor.fashion) — the replacement for Sarvam, chosen
@@ -24,6 +25,7 @@ interface PlivoAgentWebhookBody {
   transcript?: { role?: string; text?: string }[] | null;
   note?: string | null;
   customer_audio_transcript?: string | null; // one-pass re-transcription of the customer's side
+  details?: { customer_request?: string } | null; // COD: size / special request the agent noted
   metadata?: { kind?: string; order_id?: string; call_attempt?: number } | null;
 }
 
@@ -90,6 +92,14 @@ export async function POST(req: NextRequest) {
   if (status === "connected" && rawOutcome === "unclear" && connectedButNotReached(transcript, body.customer_audio_transcript, body.note)) {
     rawOutcome = "not_reachable";
     mappingNote = [mappingNote, "no person answered (voicemail or no reply after the greeting) — recorded as not reached"].filter(Boolean).join("; ");
+  }
+
+  // Size or other request the agent noted on the call (2026-09-25, #3296: a
+  // customer's size question was only caught by staff by hand). Written on
+  // the order so staff see it before the parcel ships.
+  const customerRequest = typeof body.details?.customer_request === "string" ? body.details.customer_request.trim() : "";
+  if (status === "connected" && customerRequest) {
+    await flagOrderComment(order.name, `🤖 Customer request (AI call, ${new Date().toISOString()}): ${customerRequest.slice(0, 300)}`).catch(() => {});
   }
 
   return recordCallResult({
