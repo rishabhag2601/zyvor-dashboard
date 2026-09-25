@@ -752,7 +752,14 @@ class PrewarmableRealtimeLLMService(OpenAIRealtimeLLMService):
 # "main aapke liye a…"). OPENAI_TURN_DETECTION=server restores the previous
 # server VAD (threshold 0.6) without a code change.
 TURN_DETECTION_MODE = os.getenv("OPENAI_TURN_DETECTION", "semantic")
-SEMANTIC_EAGERNESS = os.getenv("OPENAI_SEMANTIC_EAGERNESS", "low")
+# Eagerness "low" -> "medium" on 2026-09-25: measured on live test call
+# 5a1c5e5f (#3413) against the recording, "low" waited 1.5-4.6s after the
+# customer had actually stopped talking before ending their turn (plus ~1s
+# model reply time = 2.3-5.5s of silence per answer — the owner noticed).
+# "medium" is OpenAI's default (shorter max wait); "low" can be restored
+# with OPENAI_SEMANTIC_EAGERNESS=low if noisy lines start cutting people off
+# again (the #3225 problem that semantic VAD was brought in for).
+SEMANTIC_EAGERNESS = os.getenv("OPENAI_SEMANTIC_EAGERNESS", "medium")
 
 
 def _turn_detection():

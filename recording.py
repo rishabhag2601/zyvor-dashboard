@@ -24,6 +24,9 @@ async def start_recording(call_uuid: str, callback_url: str) -> dict:
     url = PLIVO_RECORD_URL.format(auth_id=auth_id, call_uuid=call_uuid)
     data = {
         "file_format": "mp3",
+        # Plivo's default time_limit is 60s: test call 5a1c5e5f (#3413, 80s
+        # long) got a 59.5s recording with the end of the call missing.
+        "time_limit": 900,
         "callback_url": callback_url,
         "callback_method": "POST",
     }
