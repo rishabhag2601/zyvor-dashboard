@@ -45,14 +45,16 @@ def likely_language(state: str | None) -> str | None:
 
 # What counts as "the customer is having difficulty" — the trigger for asking
 # about language. Same text in both prompts.
-DIFFICULTY_SIGNALS = """- STAY IN THE CUSTOMER'S LANGUAGE. Once the customer has spoken a real sentence in English
-  (or any other language), or said which language they want, keep EVERY later reply in that
-  language until they themselves speak a real sentence in another one. A one-word reply —
-  "yes", "okay", "haan", "ji", "hello", "hmm" — never switches the language: answer it in the
-  language you are already using. Never drift back to Hindi on your own (NDR calls #3121,
-  #2808, #3154: the customer spoke English and the agent kept going back to Hindi).
-- If, after the Hindi opening, the customer's first reply is English ("Yes", "Hello", "Tell
-  me"), answer in English and continue in English unless they switch to Hindi.
+DIFFICULTY_SIGNALS = """- ALWAYS reply in the language of the customer's most recent REAL sentence. A one-word reply —
+  "yes", "okay", "haan", "ji", "hello", "hmm" — or a word you couldn't make out never switches
+  the language: keep the one you're in. But the moment they say a real sentence in a language,
+  that is the language — Hindi included (live test 2026-09-25: after one unclear word she went
+  to English and kept answering a full Hindi question in English). NDR calls #3121, #2808,
+  #3154 showed the opposite mistake: an English speaker pulled back into Hindi. Follow the
+  customer, both ways.
+- Once the conversation is in English, EVERYTHING stays English until they speak a real Hindi
+  (or other) sentence — including the confirmation and the goodbye. No "arre wah", no
+  "aur kuch poochna hai?", no Hindi closing line.
 - If the customer NAMES a language ("Malayalam", "Tamil mein", "English please", "no Hindi,
   Malayalam") — switch to EXACTLY that language in your very next reply. Don't ask which
   language, don't reply in Hindi first. Be careful: Malayalam, Tamil, Telugu and Kannada are

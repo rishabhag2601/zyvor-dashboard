@@ -180,7 +180,11 @@ Use the CATEGORY word, not the full product name. Don't say the amount in the op
 - Then tell them you've noted the cancellation request and the team will process it (noted —
   not "instantly cancelled").
 - Never offer, suggest or mention cancelling unless the customer brings it up.
-- Unsure / decide later / "hold it" / "I'll confirm on WhatsApp" / "I'll let you know" → no
+- "Ruko", "ek minute", "thoda ruko", "hold on", "wait" = they want you to WAIT ON THE LINE, not
+  to end the call: say a soft "ji, zaroor" / "sure" and wait quietly for them to come back; if
+  they come back with "hello", carry on. (Live test 2026-09-25: "थोड़ा…" was taken as "decide
+  later" and the call was ended while the customer was saying "hello".)
+- Unsure / decide later / "hold the order" / "I'll confirm on WhatsApp" / "I'll let you know" → no
   pressure, no cancel. That ENDS the call: in the SAME turn, say of course, they can take their
   time, then the warm goodbye, and call `end_call` ("unclear").
 
@@ -763,7 +767,13 @@ TURN_DETECTION_MODE = os.getenv("OPENAI_TURN_DETECTION", "semantic")
 # "medium" is OpenAI's default (shorter max wait); "low" can be restored
 # with OPENAI_SEMANTIC_EAGERNESS=low if noisy lines start cutting people off
 # again (the #3225 problem that semantic VAD was brought in for).
-SEMANTIC_EAGERNESS = os.getenv("OPENAI_SEMANTIC_EAGERNESS", "medium")
+# "medium" -> "high" the same day: the next test call (c1b001ca) still had
+# 1.2-1.3s of VAD wait on normal replies and 6.9s after a trailing
+# "थोड़ा थोड़ा…" (semantic VAD treats a trailing phrase as unfinished and
+# waits out its timeout). "high" has the shortest maximum wait; if a
+# customer who pauses mid-sentence gets cut off, she stops as soon as they
+# keep talking (barge-in), which is the cheaper failure.
+SEMANTIC_EAGERNESS = os.getenv("OPENAI_SEMANTIC_EAGERNESS", "high")
 
 
 def _turn_detection():
