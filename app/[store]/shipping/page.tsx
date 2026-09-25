@@ -3106,6 +3106,16 @@ const NDR_AI_OUTCOME_LABEL: Record<string, { label: string; color: string }> = {
   not_reachable: { label: "Not answered", color: "#b45309" },
 };
 
+// A "reattempt" whose day/time failed the transcript check posts nothing to
+// the courier (lib/voiceAgent/ndrCalling.ts), so it must not show green.
+function ndrOutcomeInfo(outcome: string | null | undefined, ticketAction: string | null | undefined) {
+  if (!outcome) return undefined;
+  if (outcome === "reattempt" && ticketAction?.replace(/^DRY RUN — /, "").startsWith("Nothing posted")) {
+    return { label: "Agreed — confirm day/time", color: "#b45309" };
+  }
+  return NDR_AI_OUTCOME_LABEL[outcome];
+}
+
 function formatNdrSlot(ai: NdrAiCallInfo): string {
   let date = "";
   if (ai.preferredDate) {
@@ -3119,7 +3129,7 @@ function formatNdrSlot(ai: NdrAiCallInfo): string {
 // result (agreed slot, what was posted on the ticket); full summary on hover.
 function NdrAiCallCell({ ai, busy, disabled, onCall }: { ai: NdrAiCallInfo | null; busy: boolean; disabled: boolean; onCall: () => void }) {
   const calling = ai?.status === "CALLING";
-  const info = ai?.outcome ? NDR_AI_OUTCOME_LABEL[ai.outcome] : undefined;
+  const info = ndrOutcomeInfo(ai?.outcome, ai?.ticketAction);
   const slot = ai ? formatNdrSlot(ai) : "";
   const tooltip = ai
     ? [
@@ -3197,7 +3207,7 @@ function NdrTranscriptModal({ orderName, onClose }: { orderName: string; onClose
           {err && <div style={{ fontSize: "12px", color: "#dc2626" }}>{err}</div>}
           {!loading && !err && calls.length === 0 && <div style={{ fontSize: "12px", color: C.faint }}>No finished AI call for this order yet.</div>}
           {calls.map((c, ci) => {
-            const info = c.outcome ? NDR_AI_OUTCOME_LABEL[c.outcome] : undefined;
+            const info = ndrOutcomeInfo(c.outcome, c.ticketAction);
             return (
               <div key={ci} style={{ borderTop: ci > 0 ? `1px solid ${C.border}` : "none", paddingTop: ci > 0 ? "14px" : 0 }}>
                 <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", marginBottom: "6px" }}>

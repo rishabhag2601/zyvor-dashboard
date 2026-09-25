@@ -10,7 +10,7 @@ import { smGet, smOk, V1_PRIORITY } from "@/app/api/shipmozo/client";
 import { VOICE_AGENT_BRAND, findOrder, parseItemNames, deriveItemCategory, normalizeOrderName } from "./orders";
 import { speakAmountDue } from "./format";
 import { logVoiceAgentEvent } from "./log";
-import { transcriptConfirmsDate } from "./dateCheck";
+import { checkReattempt } from "./reattemptCheck";
 
 // AI re-delivery calls for NDR orders (added 2026-09-24). The NDR tab's
 // per-row "AI Call" button and its "Call All" loop both come through
@@ -336,7 +336,7 @@ export async function applyNdrCallResult(body: NdrCallWebhookBody): Promise<{ ht
 
   const connected = body.status === "connected";
   const rawOutcome = typeof body.outcome === "string" ? body.outcome.trim().toLowerCase() : "";
-  const outcome = connected ? (NDR_AGENT_OUTCOMES.has(rawOutcome) ? rawOutcome : "unclear") : "not_reachable";
+  let outcome = connected ? (NDR_AGENT_OUTCOMES.has(rawOutcome) ? rawOutcome : "unclear") : "not_reachable";
   const noteParts: string[] = [];
   if (body.note) noteParts.push(body.note);
   if (connected && !NDR_AGENT_OUTCOMES.has(rawOutcome)) noteParts.push(`unrecognized outcome "${rawOutcome || "(missing)"}" — recorded as unclear`);
@@ -357,20 +357,30 @@ export async function applyNdrCallResult(body: NdrCallWebhookBody): Promise<{ ht
   });
 
   const dryRun = body.metadata?.dry_run === true;
-  // The agreed date only goes to the courier if a separate transcript check
-  // agrees it's the day actually agreed and said back (#3225: agent said
-  // "Friday", recorded Tuesday — see dateCheck.ts).
-  let dateMismatch: string | null = null;
-  if (outcome === "reattempt" && preferredDate) {
-    const check = await transcriptConfirmsDate(transcript, preferredDate, istDateParts(0).iso);
-    if (!check.confirmed) {
-      dateMismatch = check.note;
-      noteParts.push(check.note);
+  // A "reattempt" is only acted on if a separate transcript check agrees the
+  // customer accepted a re-delivery, and named or accepted the recorded day
+  // and time (#3225, #3344, #2808 — see reattemptCheck.ts). No agreement =>
+  // recorded as unclear. Day/time not confirmed => nothing posted, staff
+  // confirm with the customer.
+  let blockedAction: string | null = null;
+  if (outcome === "reattempt") {
+    const check = await checkReattempt(transcript, { date: preferredDate, time: preferredTime }, istDateParts(0).iso);
+    const failed = [check.agreed, check.date, check.time].filter((c) => c && !c.confirmed);
+    for (const c of failed) noteParts.push(c!.note);
+    if (!check.agreed.confirmed) {
+      outcome = "unclear";
+      blockedAction = "Nothing posted — the transcript doesn't show the customer clearly agreeing to a re-delivery. Please call the customer.";
+    } else if (failed.length) {
+      const what = [
+        check.date && !check.date.confirmed ? `day (${formatTicketDate(preferredDate!)})` : null,
+        check.time && !check.time.confirmed ? `time ("${preferredTime}")` : null,
+      ].filter(Boolean).join(" and ");
+      blockedAction = `Nothing posted — the recorded ${what} doesn't match what the customer said on the call. Please confirm with the customer.`;
     }
   }
   let ticketAction: string;
-  if (dateMismatch) {
-    ticketAction = `${dryRun ? "DRY RUN — " : ""}Nothing posted — the recorded day (${formatTicketDate(preferredDate!)}) doesn't match what was said on the call. Please confirm the day with the customer.`;
+  if (blockedAction) {
+    ticketAction = `${dryRun ? "DRY RUN — " : ""}${blockedAction}`;
   } else if (dryRun) {
     ticketAction = outcome === "reattempt"
       ? `DRY RUN — would post on ${body.metadata?.ticket_id ? `ticket ${body.metadata.ticket_id}` : "a new reattempt ticket"}:\n${comment}`
