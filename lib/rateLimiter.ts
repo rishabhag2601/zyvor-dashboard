@@ -29,8 +29,8 @@
 // the exact same SQL/constants by hand, same pattern already established for
 // the webparex token cache in that file. Keep the two in sync by hand.
 import { createClient, type Client } from "@libsql/client";
-import path from "node:path";
 import type { StoreId } from "./stores";
+import { brandDbPath } from "./dbPaths";
 
 export const PRIORITY = { LOW: -5, NORMAL: 0, HIGH: 10 } as const;
 
@@ -90,9 +90,7 @@ const clientCache = new Map<StoreId, Promise<Client>>();
 function getLibsqlClient(brand: StoreId): Promise<Client> {
   let clientPromise = clientCache.get(brand);
   if (!clientPromise) {
-    const dbPath = brand === "zyvor"
-      ? (process.env.ZYVOR_DATABASE_PATH ?? path.join(process.cwd(), "prisma", "zyvor.db"))
-      : (process.env.DATABASE_PATH ?? path.join(process.cwd(), "prisma", "dev.db"));
+    const dbPath = brandDbPath(brand);
     clientPromise = (async () => {
       const client = createClient({ url: `file:${dbPath}` });
       await client.execute(`PRAGMA busy_timeout=${BUSY_TIMEOUT_MS};`);

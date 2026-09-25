@@ -139,14 +139,16 @@ export async function processEvent(brand: StoreId, id: number): Promise<void> {
 }
 
 // Drain all due pending events (called by the cron worker). Cross-brand: pulls
-// from every brand's DB (mainDb covers towish+shukham, zyvor has its own file).
+// from every brand's DB (mainDb covers shukham; zyvor and towish have their own
+// files since their DB splits).
 export async function processDueEvents(limit = 200): Promise<{ processed: number }> {
   const where = { status: "pending", runAt: { lte: new Date() } };
-  const [mainDue, zyvorDue] = await Promise.all([
+  const [mainDue, zyvorDue, towishDue] = await Promise.all([
     mainDb.waEvent.findMany({ where, orderBy: { runAt: "asc" }, take: limit }),
     getDb("zyvor").waEvent.findMany({ where, orderBy: { runAt: "asc" }, take: limit }),
+    getDb("towish").waEvent.findMany({ where, orderBy: { runAt: "asc" }, take: limit }),
   ]);
-  const due = [...mainDue, ...zyvorDue]
+  const due = [...mainDue, ...zyvorDue, ...towishDue]
     .sort((a, b) => a.runAt.getTime() - b.runAt.getTime())
     .slice(0, limit);
   for (const ev of due) await processEvent(ev.brand as StoreId, ev.id);

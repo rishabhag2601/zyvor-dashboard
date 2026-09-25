@@ -5,10 +5,11 @@ Durable project context. Kept lean: current facts and rules only. History lives 
 ## Architecture
 
 - Next.js 16 / React 19 / Prisma 7, single deployment serving three brands (Towish, Shukham, Zyvor) distinguished only by `active_store` cookie + `/[store]/...` URL segment (`middleware.ts`).
-- Two physical SQLite DBs via `@libsql/client`/Prisma adapter:
-  - `prisma/dev.db` ("mainDb") — Towish + Shukham data, plus the shared `Setting` table used by **all three brands** (including Zyvor's brand-prefixed keys).
+- Three physical SQLite DBs via `@libsql/client`/Prisma adapter:
+  - `prisma/dev.db` ("mainDb") — Shukham data, plus the shared tables used by **all brands**: `Setting` (brand-prefixed keys), `WorkNote`, `RateLimitBucket`.
   - `prisma/zyvor.db` — Zyvor's own Orders/Shipments/WalletTransaction/etc, fully isolated file.
-  - `lib/db.ts`'s `getDb(brand)` is the sole chokepoint for picking the right DB.
+  - `prisma/towish.db` — Towish's own business data, split out 2026-09-25 (`prisma/split-towish-db.js`; 275 orders + 106 daily metrics moved, backup in `backups/`).
+  - `lib/db.ts`'s `getDb(brand)` is the sole chokepoint for picking the right DB; `lib/dbPaths.ts`'s `brandDbPath()` for code that opens the file directly. `npm run db:push:all` pushes the schema to all three.
 - No real Prisma migrations — schema reached via `prisma db push`. Only one migration file exists (`20260601_init`).
 - Credential resolution pattern, repeated everywhere (`app/api/settings/route.ts`, `lib/meta.ts`, `app/api/shipmozo/client.ts`): `{BRAND}_{SERVICE}_*` env var → Towish-only legacy unprefixed env var → `{brand}:{service}_*` row in `Setting` (mainDb, even for Zyvor).
 
@@ -16,7 +17,7 @@ Durable project context. Kept lean: current facts and rules only. History lives 
 
 - **No silent failures.** Don't swallow errors into a default that looks like success — surfaced failures are cheaper than a wrong number in a P&L or shipping status.
 - **`WalletTransaction` = passbook = single source of truth** for money-movement/RTO state. E.g. RTO detection is by `"Order RTO amount Deducted"` `WalletTransaction` row, **not** `Shipment.status` (superseded design).
-- **Brand-separated DBs never cross-written.** `zyvor.db` and `dev.db` (Towish/Shukham) stay isolated; a script/route touching one must never write brand data into the other. Shared `Setting` table is the sole intentional exception (brand-prefixed keys, mainDb only).
+- **Brand-separated DBs never cross-written.** `zyvor.db`, `towish.db` and `dev.db` (Shukham) stay isolated; a script/route touching one must never write brand data into the other. Shared `Setting` table is the sole intentional exception (brand-prefixed keys, mainDb only).
 - **Verify, then commit + push, after each feature — mandatory, every time, no exceptions.** Standing workflow after ANY successful verified fix/feature: (1) append a dated entry to `docs/CHANGELOG.md` (and update the current-state summary here only if a fact/rule changed), (2) `git add` changed files, (3) commit with clear message, (4) `git push origin main`, (5) verify the push actually landed (`git fetch` + compare `origin/main` to local `HEAD`, don't trust exit code alone). If push ever fails, surface it immediately — never leave work committed-but-unpushed or uncommitted.
 - **Git auth fixed 2026-09-14 — push now unattended, no excuse to skip it.** `credential.helper store` + saved token + username-embedded remote URL (`https://rishabhag2601@github.com/...`). Previously (same day, earlier) push failed with a stale `GIT_ASKPASS` env var pointing at a dead VS Code IPC socket (leftover from a disconnected Remote session) — that's resolved now; don't reintroduce it by unsetting/overriding `GIT_ASKPASS` per-push, just run `git push` directly.
 

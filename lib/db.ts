@@ -146,6 +146,7 @@ declare global {
   var __prismaMain: ResilientClient | undefined;
   // eslint-disable-next-line no-var
   var __prismaZyvor: ResilientClient | undefined;
+  var __prismaTowish: ResilientClient | undefined;
 }
 
 // WAL mode + busy_timeout — the fix for SQLITE_BUSY crashes when the app and
@@ -206,21 +207,38 @@ function createZyvorResilientClient(): ResilientClient {
   return new ResilientClient("zyvor", () => createPrismaClient(dbPath));
 }
 
+// Towish's business data gets its own file too (2026-09-25, same isolation as
+// Zyvor — see prisma/split-towish-db.js). dev.db keeps Shukham plus the shared
+// tables (Setting, WorkNote, ...).
+function createTowishResilientClient(): ResilientClient {
+  const dbPath = process.env.TOWISH_DATABASE_PATH ?? path.join(process.cwd(), "prisma", "towish.db");
+  return new ResilientClient("towish", () => createPrismaClient(dbPath));
+}
+
 const mainResilient: ResilientClient =
   globalThis.__prismaMain ?? (globalThis.__prismaMain = createMainResilientClient());
 
 const zyvorResilient: ResilientClient =
   globalThis.__prismaZyvor ?? (globalThis.__prismaZyvor = createZyvorResilientClient());
 
-// Shared DB — towish, shukham, and brand-agnostic tables (Setting, MetaAdvisorMessage)
+const towishResilient: ResilientClient =
+  globalThis.__prismaTowish ?? (globalThis.__prismaTowish = createTowishResilientClient());
+
+// Shared DB — shukham, and brand-agnostic tables (Setting, MetaAdvisorMessage, WorkNote)
 // live here regardless of active brand. See lib/settingsServer.ts for why Setting
 // can't be brand-routed: it mixes global keys with "<brand>:key" prefixed rows.
 export const mainDb: PrismaClient = mainResilient.proxy;
 
 const zyvorDb: PrismaClient = zyvorResilient.proxy;
+const towishDb: PrismaClient = towishResilient.proxy;
 
-// Zyvor's business data (orders, shipments, costs, metrics, ...) lives in its own
-// DB file for hard isolation from towish/shukham — see prisma/split-zyvor-db.js.
+// Zyvor's and Towish's business data (orders, shipments, costs, metrics, ...)
+// each live in their own DB file for hard isolation — see
+// prisma/split-zyvor-db.js and prisma/split-towish-db.js. Shukham stays in dev.db.
 export function getDb(brand: StoreId): PrismaClient {
-  return brand === "zyvor" ? zyvorDb : mainDb;
+  if (brand === "zyvor") return zyvorDb;
+  if (brand === "towish") return towishDb;
+  return mainDb;
 }
+
+export { brandDbPath } from "./dbPaths";

@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "db:push:all": "prisma db push && DATABASE_PATH=prisma/zyvor.db prisma db push"
+    "db:push:all": "prisma db push && DATABASE_PATH=prisma/zyvor.db prisma db push && DATABASE_PATH=prisma/towish.db prisma db push"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.104.1",

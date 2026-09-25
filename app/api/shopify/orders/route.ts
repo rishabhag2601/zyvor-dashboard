@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getDb, mainDb } from "@/lib/db";
+import { getDb } from "@/lib/db";
 import { upsertShopifyMetric } from "@/lib/dailyMetric";
 import { MOCK_ORDERS } from "@/lib/data";
 import { toISTDate } from "@/lib/format";
@@ -8,7 +8,7 @@ import { getActiveBrand } from "@/lib/activeStore";
 // Legacy mock-data seed — always towish (gated by brand === "towish" at the call site below).
 async function seedOrders() {
   for (const o of MOCK_ORDERS) {
-    await mainDb.order.upsert({
+    await getDb("towish").order.upsert({
       where: { id: o.id },
       create: {
         id: o.id, name: o.name,
