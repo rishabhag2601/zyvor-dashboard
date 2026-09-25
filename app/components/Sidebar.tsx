@@ -161,6 +161,18 @@ const AI_CALLING_ICON = (
   </svg>
 );
 
+// Menu order (owner's choice, 2026-09-25). Items a user can't see are simply
+// skipped; anything not listed goes to the end in its original order.
+const NAV_ORDER = [
+  "/", "/pnl", "/shipping", "/ai-calling", "/meta", "/comments", "/inventory",
+  "/whatsapp", "/prompt", "/automation-shopify", "/expenses", "/my-account",
+  "/system-users", "/settings",
+];
+function navRank(href: string): number {
+  const i = NAV_ORDER.indexOf(href);
+  return i === -1 ? NAV_ORDER.length : i;
+}
+
 export default function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
@@ -228,7 +240,7 @@ export default function Sidebar() {
   // (server already enforces this regardless — this is just so the menu
   // matches what's actually reachable), plus My Account for everyone and
   // System Users for admins only.
-  const visibleNav = !isZyvorStore
+  const visibleNav = (!isZyvorStore
     ? NAV
     : zyvorAccess
       ? [
@@ -239,7 +251,8 @@ export default function Sidebar() {
           { href: "/my-account", module: "today" as ModuleKey, label: "My Account", icon: ACCOUNT_ICON },
           ...(zyvorAccess.role === "admin" ? [{ href: "/system-users", module: "system-users" as ModuleKey, label: "System Users", icon: USERS_ICON }] : []),
         ]
-      : [];
+      : []
+  ).slice().sort((a, b) => navRank(a.href) - navRank(b.href));
 
   return (
     <>
