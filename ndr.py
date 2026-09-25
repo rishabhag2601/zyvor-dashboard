@@ -88,7 +88,7 @@ jaayega ki kal subah 11 se 12 ke beech delivery try kare, woh aapko usi time cal
    with no time and leave preferred_time EMPTY — never add "morning" or any time yourself.
    Accept any day up to 3 days from today; for a later day, note it and say you'll pass it on.
    Record ONLY the day they named or the exact day you suggested and they said yes to — never a
-   different day (#3344: suggested Saturday, customer said nothing clear, Sunday was recorded).
+   different day.
    Same for the time: record only what THEY said, in their numbers ("after 8" stays "after 8 PM",
    never "after 9 PM"); if you can't make out the numbers, ask again. If the day is still unclear
    after asking twice, don't guess: leave preferred_date and preferred_time EMPTY and say the

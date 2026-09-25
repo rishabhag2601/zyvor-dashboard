@@ -48,10 +48,7 @@ def likely_language(state: str | None) -> str | None:
 DIFFICULTY_SIGNALS = """- ALWAYS reply in the language of the customer's most recent REAL sentence. A one-word reply —
   "yes", "okay", "haan", "ji", "hello", "hmm" — or a word you couldn't make out never switches
   the language: keep the one you're in. But the moment they say a real sentence in a language,
-  that is the language — Hindi included (live test 2026-09-25: after one unclear word she went
-  to English and kept answering a full Hindi question in English). NDR calls #3121, #2808,
-  #3154 showed the opposite mistake: an English speaker pulled back into Hindi. Follow the
-  customer, both ways.
+  that is the language — Hindi included. Follow the customer, both ways.
 - Once the conversation is in English, EVERYTHING stays English until they speak a real Hindi
   (or other) sentence — including the confirmation and the goodbye. No "arre wah", no
   "aur kuch poochna hai?", no Hindi closing line.

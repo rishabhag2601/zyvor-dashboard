@@ -13,6 +13,8 @@
 
 import asyncio
 import base64
+import io
+import wave
 import hmac
 import time
 import json
@@ -120,12 +122,60 @@ _PLIVO_STATUS = {"busy": "busy", "no-answer": "no_answer", "cancel": "no_answer"
 ANSWERED_REPORT_GRACE_SECS = 90.0
 
 
+# One-pass transcription of the customer's side of an answered call (see
+# bot.CustomerAudioRecorder). Much more accurate than the in-call streaming
+# transcript; sent to the dashboard as customer_audio_transcript for its
+# confirm / cancel / NDR checks. None on any failure (the checks then fall
+# back to the in-call transcript alone).
+CUSTOMER_TRANSCRIBE_PROMPT = (
+    "Customer's side of a phone call with an Indian jewellery brand about their order (confirmation or re-delivery). "
+    "The customer may speak Hindi, English, Hinglish or another Indian language and may switch. "
+    "Transcribe exactly what is said in the language spoken; do not translate."
+)
+
+
+async def _transcribe_customer_audio(audio: tuple[bytes, int] | None) -> str | None:
+    if not audio or not audio[0]:
+        return None
+    pcm, rate = audio
+    if len(pcm) < rate * 2 // 2:  # under half a second of audio
+        return None
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(pcm)
+    form = aiohttp.FormData()
+    form.add_field("file", buf.getvalue(), filename="customer.wav", content_type="audio/wav")
+    form.add_field("model", "gpt-4o-transcribe")
+    form.add_field("prompt", CUSTOMER_TRANSCRIBE_PROMPT)
+    try:
+        session: aiohttp.ClientSession = app.state.session
+        async with session.post(
+            "https://api.openai.com/v1/audio/transcriptions",
+            headers={"Authorization": f"Bearer {os.environ['OPENAI_API_KEY']}"},
+            data=form, timeout=aiohttp.ClientTimeout(total=40),
+        ) as r:
+            body = await r.json(content_type=None)
+            text = (body or {}).get("text")
+            if r.status != 200 or not isinstance(text, str):
+                logger.warning(f"[transcribe] HTTP {r.status}: {str(body)[:200]}")
+                return None
+            return text.strip() or None
+    except Exception as e:
+        logger.warning(f"[transcribe] failed: {e!r}")
+        return None
+
+
 async def _report_result(key: str, status: str, outcome: str | None, summary: str | None,
-                         transcript: list | None, note: str | None = None, details: dict | None = None) -> None:
+                         transcript: list | None, note: str | None = None, details: dict | None = None,
+                         customer_audio: tuple[bytes, int] | None = None) -> None:
     call = _calls.get(key)
     if not call or call.get("reported"):
         return
     call["reported"] = True
+    customer_audio_transcript = await _transcribe_customer_audio(customer_audio)
     payload = {
         "attempt_id": call.get("request_uuid"),
         "call_uuid": call.get("call_uuid"),
@@ -135,6 +185,7 @@ async def _report_result(key: str, status: str, outcome: str | None, summary: st
         "transcript": transcript or [],
         "note": note,
         "details": details,
+        "customer_audio_transcript": customer_audio_transcript,
         "metadata": call.get("metadata") or {},
     }
     session: aiohttp.ClientSession = app.state.session
@@ -419,6 +470,7 @@ async def websocket_endpoint(websocket: WebSocket, order: str = Query(None)):
                 result.get("transcript"),
                 note=result.get("note") or (None if result.get("outcome") else "agent did not call end_call; recorded as unclear"),
                 details=result.get("details"),
+                customer_audio=result.get("customer_audio"),
             ))
 
 

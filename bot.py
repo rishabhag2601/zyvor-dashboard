@@ -23,7 +23,7 @@ import aiohttp
 from dotenv import load_dotenv
 from loguru import logger
 
-from pipecat.frames.frames import BotStartedSpeakingFrame, BotStoppedSpeakingFrame, EndFrame, Frame, LLMRunFrame
+from pipecat.frames.frames import BotStartedSpeakingFrame, BotStoppedSpeakingFrame, EndFrame, Frame, InputAudioRawFrame, LLMRunFrame
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
 from pipecat.processors.aggregators.llm_context import LLMContext
@@ -137,9 +137,8 @@ Use the CATEGORY word, not the full product name. Don't say the amount in the op
 - Answer exactly what they ask, warmly and briefly — and then STOP and let them lead. Do NOT
   tack the confirm question onto your answers. Ask about confirming only when they seem done
   with their questions, and at most once every few turns — never twice in a row, never the same
-  words twice (live call #3413, 2026-09-25: "Toh kya main aapka order confirm kar doon?" after
-  every single answer, four times — pushy, and the opposite of a real person). Between, a
-  light "aur kuch jaanna hai?" is enough, and not every time either.
+  words twice — asking after every answer is pushy. Between, a light "aur kuch jaanna hai?" is
+  enough, and not every time either.
 - One question at a time, then wait.
 - If you didn't clearly catch what they said, don't guess and don't answer something else — ask
   once, simply (Hindi: "Sorry, aapne kya kaha?"). See LANGUAGE for what to do if it happens again.
@@ -155,9 +154,11 @@ Use the CATEGORY word, not the full product name. Don't say the amount in the op
   confirm", "bilkul", or the same in their language.
 - A plain "haan" / "haan ji" / "yes" / "haan, yes" as the answer to your confirm question
   (including the one in your greeting) IS the confirmation — confirm right away. Don't
-  re-introduce yourself and don't ask again (real call #3464, 2026-09-25: the customer said
-  "haan, yes" to the greeting and was made to say it twice). Only a questioning "haan?" or
-  "haan bolo" means they're listening.
+  re-introduce yourself and don't ask again. English counts the same: "yes, order confirm",
+  "yes confirm", "okay confirm". Only a questioning "haan?" or "haan bolo" means they're
+  listening.
+- If they already said yes and then ask "order confirm hai?" / "confirm ho gaya?", they're
+  checking it's done: "Ji haan, aapka order confirm ho gaya" — and close as confirmed.
 - Never re-introduce yourself after the greeting unless they ask who's calling.
 - These are NOT a yes — they mean "I'm listening", "who is this?" or "I'm confused":
   "hello", "haan bolo", "haan batao", "ji boliye", "kaun?", "kya?", any question ("mera order
@@ -196,8 +197,7 @@ Use the CATEGORY word, not the full product name. Don't say the amount in the op
   line" right after your greeting, see PHONE ASSISTANTS.) "Ruko", "ek minute", "thoda ruko",
   "hold on", "wait" = they want you to WAIT ON THE LINE, not
   to end the call: say a soft "ji, zaroor" / "sure" and wait quietly for them to come back; if
-  they come back with "hello", carry on. (Live test 2026-09-25: "थोड़ा…" was taken as "decide
-  later" and the call was ended while the customer was saying "hello".)
+  they come back with "hello", carry on.
 - Unsure / decide later / "hold the order" / "I'll confirm on WhatsApp" / "I'll let you know" → no
   pressure, no cancel. That ENDS the call: in the SAME turn, say of course, they can take their
   time, then the warm goodbye, and call `end_call` ("unclear").
@@ -215,7 +215,8 @@ Use the CATEGORY word, not the full product name. Don't say the amount in the op
 # TOOLS (for real data — never invent)
 - Order date / current status / tracking of THEIR order → call order_lookup and answer from its
   real response. (Price, item and delivery time are already known — answer those directly.)
-- Other products, "what else do you have?", more of their category → call product_search and
+- Other products, "what else do you have?", "aur kaun se bracelet hain?", more of their
+  category → call product_search and
   mention a couple of real products (names + prices), warmly and without pushing; you may add
   that more are on the website. Vague asks product_search can't handle ("best-seller", "under
   500") → point them to zyvor.fashion.
@@ -503,6 +504,33 @@ def make_end_call_tool(state: EndCallState):
 GREETING_MUTE_MAX_SECS = 20.0
 
 
+class CustomerAudioRecorder(FrameProcessor):
+    """Keeps a copy of the customer's side of the call (added 2026-09-25).
+
+    The in-call customer transcription (streaming gpt-4o-transcribe on short
+    turns) garbles a lot: real call #3457 "हाँ हाँ, कंफर्म कर दो" came out as
+    "हाँ, माते फ़रक गदो", so the dashboard's confirm check overrode a real
+    confirm. server.py transcribes this audio in one pass when the call ends
+    and sends it with the result; the dashboard's confirm / cancel / NDR
+    checks use it. Sits right after transport.input(): the realtime LLM
+    consumes input audio, so it never reaches the end of the pipeline."""
+
+    MAX_SECS = 900
+
+    def __init__(self):
+        super().__init__()
+        self.audio = bytearray()
+        self.sample_rate: int | None = None
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+        if isinstance(frame, InputAudioRawFrame) and frame.num_channels == 1:
+            self.sample_rate = self.sample_rate or frame.sample_rate
+            if frame.sample_rate == self.sample_rate and len(self.audio) < self.MAX_SECS * self.sample_rate * 2:
+                self.audio.extend(frame.audio)
+        await self.push_frame(frame, direction)
+
+
 class BotSpeakingTracker(FrameProcessor):
     """Sits right after transport.output() and records whether bot audio is
     actually playing, from the transport's own Bot{Started,Stopped}Speaking
@@ -624,7 +652,8 @@ END_CALL_MAX_SPEAKING_WAIT_SECS = 20.0
 
 
 async def _end_call_fallback_watchdog(
-    worker_holder: dict, call_uuid: str | None, state: EndCallState, tracker: BotSpeakingTracker
+    worker_holder: dict, call_uuid: str | None, state: EndCallState, tracker: BotSpeakingTracker,
+    llm: "PrewarmableRealtimeLLMService | None" = None,
 ) -> None:
     """Safety net: if end_call is requested but on_assistant_turn_stopped
     never fires afterward (e.g. a future prompt/model change produces a
@@ -641,7 +670,8 @@ async def _end_call_fallback_watchdog(
             # that is still playing; once it stops, on_assistant_turn_stopped
             # normally finishes the call itself.
             waited = 0.0
-            while tracker.speaking and not state.ended and waited < END_CALL_MAX_SPEAKING_WAIT_SECS:
+            while (tracker.speaking or (llm is not None and llm.retry_pending)) and not state.ended \
+                    and waited < END_CALL_MAX_SPEAKING_WAIT_SECS:
                 await asyncio.sleep(0.2)
                 waited += 0.2
             if not state.ended:
@@ -747,6 +777,10 @@ class PrewarmableRealtimeLLMService(OpenAIRealtimeLLMService):
     # for the reply again, a bounded number of times per failure streak.
     RATE_LIMIT_MAX_RETRIES = 4
     _rate_limit_retries = 0
+    # True while a rate-limited reply is waiting to be retried; the end_call
+    # watchdog must not hang up then (real call #3457: it hung up during the
+    # retry wait, before the customer heard "confirm ho gaya").
+    retry_pending = False
 
     async def _handle_evt_response_done(self, evt):
         await super()._handle_evt_response_done(evt)
@@ -758,9 +792,13 @@ class PrewarmableRealtimeLLMService(OpenAIRealtimeLLMService):
                 wait = (float(m.group(1)) / (1000 if m.group(2) == "ms" else 1)) if m else 2.0
                 wait = min(max(wait, 0.5), 8.0) + 0.3
                 logger.warning(f"[realtime] rate limited, retrying the reply in {wait:.1f}s (retry {self._rate_limit_retries}/{self.RATE_LIMIT_MAX_RETRIES})")
+                self.retry_pending = True
                 self.create_task(self._retry_response_after(wait))
+            else:
+                self.retry_pending = False
         elif evt.response.status == "completed":
             self._rate_limit_retries = 0
+            self.retry_pending = False
 
     async def _handle_evt_audio_delta(self, evt):
         if evt.item_id in COMMENTARY_ITEM_IDS:
@@ -980,9 +1018,11 @@ async def run_bot(
     )
 
     speaking_tracker = BotSpeakingTracker()
+    customer_audio = CustomerAudioRecorder()
     pipeline = Pipeline(
         [
             transport.input(),  # Websocket input from Plivo
+            customer_audio,  # copy of the customer's audio for the post-call transcript
             user_aggregator,
             llm,  # OpenAI Realtime — STT + LLM + TTS in one, server-side VAD
             transport.output(),  # Websocket output to Plivo
@@ -1074,7 +1114,7 @@ async def run_bot(
             await asyncio.sleep(END_CALL_GOODBYE_BUFFER_SECS)
             await _finish_call(worker_holder.get("worker"), call_uuid, end_call_state)
 
-    asyncio.create_task(_end_call_fallback_watchdog(worker_holder, call_uuid, end_call_state, speaking_tracker))
+    asyncio.create_task(_end_call_fallback_watchdog(worker_holder, call_uuid, end_call_state, speaking_tracker, llm))
     asyncio.create_task(_dead_air_watchdog(worker_holder, call_uuid, end_call_state, speaking_tracker, llm))
 
     # A customer turn starting or stopping is activity too — but a turn that
@@ -1095,6 +1135,8 @@ async def run_bot(
         result["summary"] = end_call_state.summary
         result["details"] = end_call_state.details
         result["note"] = end_call_state.note
+        if customer_audio.audio and customer_audio.sample_rate:
+            result["customer_audio"] = (bytes(customer_audio.audio), customer_audio.sample_rate)
 
 
 async def bot(
