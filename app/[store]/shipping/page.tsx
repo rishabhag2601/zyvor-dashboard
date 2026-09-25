@@ -3095,8 +3095,10 @@ interface NdrAiCallInfo {
 }
 
 // How many NDR AI calls "AI Call All" keeps running at once (the voice agent
-// also caps this server-side via MAX_CONCURRENT_CALLS, default 5).
-const NDR_CALL_ALL_CONCURRENCY = 5;
+// also caps this server-side via MAX_CONCURRENT_CALLS). Lowered 5 -> 2 on
+// 2026-09-25: the OpenAI realtime limit (40k tokens/min for the org) refused
+// replies during 5-at-once bursts. Raise both together after a tier upgrade.
+const NDR_CALL_ALL_CONCURRENCY = 2;
 
 const NDR_AI_OUTCOME_LABEL: Record<string, { label: string; color: string }> = {
   reattempt: { label: "Re-delivery agreed", color: "#059669" },
