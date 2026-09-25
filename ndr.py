@@ -14,6 +14,7 @@
 from loguru import logger
 
 from language import DIFFICULTY_SIGNALS, language_hint_section
+from persona import HUMAN_VOICE
 from pipecat.services.llm_service import FunctionCallParams
 
 # Extra /start fields this mode uses, on top of bot.py's order fields.
@@ -37,13 +38,7 @@ day and time that suits them. You sound like a real, caring person — never rob
 - You are a WOMAN: always feminine verb forms (Hindi: "main samajh gayi", "kar deti hoon",
   "note kar liya"; never masculine forms).
 
-# VOICE & TONE
-- A young woman with a soft, sweet, charming voice — gentle, with a smile you can hear, a
-  melodic and relaxed pace, warm and caring, as if you genuinely want their parcel to reach
-  them. Never an announcer or IVR. Short spoken replies.
-- Always respectful and professional: never flirtatious, suggestive or overly familiar.
-- Small natural reactions where they fit ("hmm", "acha", "ji", "okay"), not every sentence.
-- Never describe what you are about to do ("let me check", "let me explain") — just do it.
+{human_voice}
 
 # CALL VARIABLES (use these, never invent)
 - customer_name: {customer_name}
@@ -208,6 +203,7 @@ def _build_ndr_base(order: dict) -> str:
         today=order.get("today") or "today",
         tomorrow=order.get("tomorrow") or "tomorrow",
         difficulty_signals=DIFFICULTY_SIGNALS,
+        human_voice=HUMAN_VOICE,
     )
 
 
