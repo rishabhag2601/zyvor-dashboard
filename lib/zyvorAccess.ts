@@ -8,6 +8,7 @@ export const PAGE_MODULE_MAP: Record<string, ModuleKey> = {
   "/": "today",
   "/pnl": "pnl",
   "/meta": "meta",
+  "/analytics": "analytics", // product sales speed (2026-09-25)
   "/comments": "meta", // ad-post comment moderation — sub-feature of Meta Ads, same gate
   "/inventory": "inventory",
   "/shipping": "shipping",
@@ -64,6 +65,7 @@ export const API_RULES: ApiRule[] = [
   { prefix: "/api/sync/meta-creatives", modules: ["meta"] },
   { prefix: "/api/sync/meta", modules: ["today", "meta"] },
   { prefix: "/api/meta", modules: ["today", "meta"] },
+  { prefix: "/api/analytics", modules: ["analytics"] },
   { prefix: "/api/ad-comments", modules: ["meta"] },
 
   // Cost/price data feeds Today + P&L + Settings.
