@@ -310,7 +310,7 @@ export default function Sidebar() {
             style={{
               width: "7px",
               height: "7px",
-              background: "#059669",
+              background: "#0f9960",
               borderRadius: "50%",
               marginLeft: "auto",
               flexShrink: 0,
@@ -464,7 +464,7 @@ export default function Sidebar() {
           aria-hidden
           style={{
             position: "absolute", top: 0, bottom: 0, left: 0, width: "28px",
-            background: "linear-gradient(to right, var(--sidebar-bg), transparent)",
+            background: "linear-gradient(to right, var(--sidebar-bg-solid), transparent)",
             pointerEvents: "none",
             opacity: atStart ? 0 : 1,
             transition: "opacity 0.15s",
@@ -474,7 +474,7 @@ export default function Sidebar() {
           aria-hidden
           style={{
             position: "absolute", top: 0, bottom: 0, right: 0, width: "28px",
-            background: "linear-gradient(to left, var(--sidebar-bg), transparent)",
+            background: "linear-gradient(to left, var(--sidebar-bg-solid), transparent)",
             pointerEvents: "none",
             opacity: atEnd ? 0 : 1,
             transition: "opacity 0.15s",

@@ -9,8 +9,8 @@ import { formatAiCallLabel, isAiCancelled } from "@/lib/voiceAgent/aiCallingShar
 // enabled/disabled Setting flag (kill switch, separate from RBAC).
 
 const C = {
-  bg: "#ffffff", border: "#e7e9ef", ink: "#1e293b", dim: "#52607a",
-  faint: "#94a0b8", field: "#f8f9fb", fieldBorder: "#d8dbe3", accent: "#4f46e5",
+  bg: "#ffffff", border: "#e6e9f1", ink: "#101a33", dim: "#4a5670",
+  faint: "#8a94aa", field: "#f7f8fc", fieldBorder: "#d6dbe6", accent: "#4a54e1",
 };
 
 interface AiCallableOrder {
@@ -119,7 +119,7 @@ export default function AiCallingPage() {
     <div style={{ padding: "28px", maxWidth: "1200px", margin: "0 auto" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "12px", marginBottom: "8px" }}>
         <div>
-          <h1 style={{ fontSize: "20px", fontWeight: 700, color: C.ink, margin: 0 }}>AI Calling</h1>
+          <h1 style={{ fontSize: "24px", fontWeight: 800, color: C.ink, margin: 0 }}>AI Calling</h1>
           <p style={{ fontSize: "12px", color: C.faint, marginTop: "4px" }}>
             AI voice-confirmation calls for unconfirmed COD orders — unlimited dials, leaves the queue only on a customer confirm/cancel or a manual override.
           </p>
@@ -131,7 +131,7 @@ export default function AiCallingPage() {
             disabled={enabled === null}
             style={{
               width: "38px", height: "20px", borderRadius: "10px", border: "none", cursor: "pointer",
-              background: enabled ? "#059669" : C.fieldBorder, position: "relative", transition: "background 0.15s",
+              background: enabled ? "#0f9960" : C.fieldBorder, position: "relative", transition: "background 0.15s",
             }}
           >
             <span style={{ position: "absolute", top: "2px", left: enabled ? "20px" : "2px", width: "16px", height: "16px", borderRadius: "50%", background: "#fff", transition: "left 0.15s" }} />
@@ -140,7 +140,7 @@ export default function AiCallingPage() {
       </div>
 
       {msg && (
-        <div style={{ padding: "8px 12px", borderRadius: "8px", fontSize: "12px", marginBottom: "12px", background: msg.kind === "ok" ? "rgba(16,185,129,0.12)" : "rgba(239,68,68,0.12)", color: msg.kind === "ok" ? "#059669" : "#dc2626" }}>
+        <div style={{ padding: "8px 12px", borderRadius: "8px", fontSize: "12px", marginBottom: "12px", background: msg.kind === "ok" ? "rgba(15, 153, 96,0.12)" : "rgba(220, 47, 74,0.12)", color: msg.kind === "ok" ? "#0f9960" : "#dc2f4a" }}>
           {msg.text}
         </div>
       )}
@@ -194,7 +194,7 @@ export default function AiCallingPage() {
                   <td style={{ padding: "10px 12px", color: C.dim }}>{o.attempts}</td>
                   <td style={{ padding: "10px 12px" }}>
                     {label ? (
-                      <span style={{ fontSize: "10px", fontWeight: 600, padding: "2px 8px", borderRadius: "10px", background: cancelled ? "rgba(239,68,68,0.15)" : "rgba(148,160,184,0.15)", color: cancelled ? "#dc2626" : C.dim }}>{label}</span>
+                      <span style={{ fontSize: "10px", fontWeight: 600, padding: "2px 8px", borderRadius: "10px", background: cancelled ? "rgba(220, 47, 74,0.15)" : "rgba(148,160,184,0.15)", color: cancelled ? "#dc2f4a" : C.dim }}>{label}</span>
                     ) : <span style={{ color: C.faint }}>—</span>}
                   </td>
                   <td style={{ padding: "10px 12px", color: C.dim, whiteSpace: "nowrap" }}>{fmtWhen(o.lastCalledAt)}</td>
@@ -204,7 +204,7 @@ export default function AiCallingPage() {
                       disabled={!enabled || callingId === o.orderName}
                       style={{
                         padding: "5px 12px", borderRadius: "6px", border: `1px solid ${C.accent}44`, fontSize: "11px", fontWeight: 600,
-                        background: enabled ? "rgba(79, 70, 229,0.12)" : C.field, color: enabled ? C.accent : C.faint,
+                        background: enabled ? "rgba(74, 84, 225,0.12)" : C.field, color: enabled ? C.accent : C.faint,
                         cursor: !enabled || callingId === o.orderName ? "default" : "pointer", whiteSpace: "nowrap",
                       }}
                     >
@@ -275,14 +275,14 @@ function OrderDetailDrawer({ orderName, onClose, onChanged }: { orderName: strin
           <button
             onClick={() => override("confirmed")}
             disabled={saving}
-            style={{ flex: 1, padding: "8px", borderRadius: "8px", border: "1px solid #05966944", background: "rgba(16,185,129,0.12)", color: "#059669", fontSize: "12px", fontWeight: 700, cursor: saving ? "wait" : "pointer" }}
+            style={{ flex: 1, padding: "8px", borderRadius: "8px", border: "1px solid #05966944", background: "rgba(15, 153, 96,0.12)", color: "#0f9960", fontSize: "12px", fontWeight: 700, cursor: saving ? "wait" : "pointer" }}
           >
             Manually Confirm
           </button>
           <button
             onClick={() => override("cancelled")}
             disabled={saving}
-            style={{ flex: 1, padding: "8px", borderRadius: "8px", border: "1px solid #dc262644", background: "rgba(239,68,68,0.12)", color: "#dc2626", fontSize: "12px", fontWeight: 700, cursor: saving ? "wait" : "pointer" }}
+            style={{ flex: 1, padding: "8px", borderRadius: "8px", border: "1px solid #dc262644", background: "rgba(220, 47, 74,0.12)", color: "#dc2f4a", fontSize: "12px", fontWeight: 700, cursor: saving ? "wait" : "pointer" }}
           >
             Manually Cancel
           </button>

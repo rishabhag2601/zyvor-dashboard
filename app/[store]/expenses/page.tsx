@@ -23,10 +23,10 @@ const PM_LABEL: Record<string, string> = {
 
 function Section({ title, sub, children }: { title: string; sub?: string; children: React.ReactNode }) {
   return (
-    <div style={{ background: "#ffffff", border: "1px solid #e7e9ef", borderRadius: "12px", overflow: "hidden" }}>
-      <div style={{ padding: "14px 18px", borderBottom: "1px solid #e7e9ef" }}>
-        <div style={{ fontSize: "14px", fontWeight: 600, color: "#1e293b" }}>{title}</div>
-        {sub && <div style={{ fontSize: "11px", color: "#94a0b8", marginTop: "2px" }}>{sub}</div>}
+    <div style={{ background: "#ffffff", border: "1px solid #e6e9f1", borderRadius: "12px", overflow: "hidden" }}>
+      <div style={{ padding: "14px 18px", borderBottom: "1px solid #e6e9f1" }}>
+        <div style={{ fontSize: "14px", fontWeight: 600, color: "#101a33" }}>{title}</div>
+        {sub && <div style={{ fontSize: "11px", color: "#8a94aa", marginTop: "2px" }}>{sub}</div>}
       </div>
       {children}
     </div>
@@ -36,8 +36,8 @@ function Section({ title, sub, children }: { title: string; sub?: string; childr
 function Input({ label, ...props }: React.InputHTMLAttributes<HTMLInputElement> & { label: string }) {
   return (
     <div>
-      <label style={{ display: "block", fontSize: "11px", color: "#52607a", marginBottom: "5px", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.05em" }}>{label}</label>
-      <input {...props} style={{ width: "100%", background: "#f8f9fb", border: "1px solid #d8dbe3", borderRadius: "8px", padding: "8px 12px", color: "#1e293b", fontSize: "13px", outline: "none", ...props.style }} />
+      <label style={{ display: "block", fontSize: "11px", color: "#4a5670", marginBottom: "5px", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.05em" }}>{label}</label>
+      <input {...props} style={{ width: "100%", background: "#f7f8fc", border: "1px solid #d6dbe6", borderRadius: "8px", padding: "8px 12px", color: "#101a33", fontSize: "13px", outline: "none", ...props.style }} />
     </div>
   );
 }
@@ -45,8 +45,8 @@ function Input({ label, ...props }: React.InputHTMLAttributes<HTMLInputElement> 
 function Select({ label, children, ...props }: React.SelectHTMLAttributes<HTMLSelectElement> & { label: string }) {
   return (
     <div>
-      <label style={{ display: "block", fontSize: "11px", color: "#52607a", marginBottom: "5px", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.05em" }}>{label}</label>
-      <select {...props} style={{ width: "100%", background: "#f8f9fb", border: "1px solid #d8dbe3", borderRadius: "8px", padding: "8px 12px", color: "#1e293b", fontSize: "13px", outline: "none" }}>
+      <label style={{ display: "block", fontSize: "11px", color: "#4a5670", marginBottom: "5px", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.05em" }}>{label}</label>
+      <select {...props} style={{ width: "100%", background: "#f7f8fc", border: "1px solid #d6dbe6", borderRadius: "8px", padding: "8px 12px", color: "#101a33", fontSize: "13px", outline: "none" }}>
         {children}
       </select>
     </div>
@@ -148,8 +148,8 @@ export default function ExpensesPage() {
     <div style={{ padding: "24px 28px", maxWidth: "1400px", margin: "0 auto" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "24px", flexWrap: "wrap", gap: "12px" }}>
         <div>
-          <h1 style={{ fontSize: "20px", fontWeight: 700, color: "#1e293b", margin: 0 }}>Expense Tracker</h1>
-          <p style={{ fontSize: "12px", color: "#94a0b8", marginTop: "3px" }}>Track, categorise, and analyse your business expenses</p>
+          <h1 style={{ fontSize: "24px", fontWeight: 800, color: "#101a33", margin: 0 }}>Expense Tracker</h1>
+          <p style={{ fontSize: "12px", color: "#8a94aa", marginTop: "3px" }}>Track, categorise, and analyse your business expenses</p>
         </div>
         <DateRangePicker defaultPreset="month" onChange={handleRangeChange} />
       </div>
@@ -172,13 +172,13 @@ export default function ExpensesPage() {
               </Select>
 
               <div>
-                <label style={{ display: "block", fontSize: "11px", color: "#52607a", marginBottom: "5px", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.05em" }}>Notes</label>
+                <label style={{ display: "block", fontSize: "11px", color: "#4a5670", marginBottom: "5px", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.05em" }}>Notes</label>
                 <textarea
                   value={form.notes}
                   onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
                   placeholder="Optional notes…"
                   rows={2}
-                  style={{ width: "100%", background: "#f8f9fb", border: "1px solid #d8dbe3", borderRadius: "8px", padding: "8px 12px", color: "#1e293b", fontSize: "13px", outline: "none", resize: "vertical", fontFamily: "inherit" }}
+                  style={{ width: "100%", background: "#f7f8fc", border: "1px solid #d6dbe6", borderRadius: "8px", padding: "8px 12px", color: "#101a33", fontSize: "13px", outline: "none", resize: "vertical", fontFamily: "inherit" }}
                 />
               </div>
 
@@ -190,7 +190,7 @@ export default function ExpensesPage() {
                   onChange={(e) => setForm((f) => ({ ...f, isRecurring: e.target.checked }))}
                   style={{ width: "15px", height: "15px", cursor: "pointer" }}
                 />
-                <label htmlFor="recurring" style={{ fontSize: "13px", color: "#52607a", cursor: "pointer" }}>Recurring expense</label>
+                <label htmlFor="recurring" style={{ fontSize: "13px", color: "#4a5670", cursor: "pointer" }}>Recurring expense</label>
               </div>
 
               {form.isRecurring && (
@@ -203,7 +203,7 @@ export default function ExpensesPage() {
               <button
                 type="submit"
                 disabled={submitting || !form.amount}
-                style={{ padding: "10px", borderRadius: "8px", border: "none", background: submitting ? "#d8dbe3" : "#4f46e5", color: submitting ? "#52607a" : "white", fontSize: "13px", fontWeight: 600, cursor: submitting ? "not-allowed" : "pointer" }}
+                style={{ padding: "10px", borderRadius: "8px", border: "none", background: submitting ? "#d6dbe6" : "#4a54e1", color: submitting ? "#4a5670" : "white", fontSize: "13px", fontWeight: 600, cursor: submitting ? "not-allowed" : "pointer" }}
               >
                 {submitting ? "Adding…" : "Add Expense"}
               </button>
@@ -211,17 +211,17 @@ export default function ExpensesPage() {
           </Section>
 
           {/* Period Summary Card */}
-          <div style={{ background: "#ffffff", border: "1px solid #e7e9ef", borderRadius: "12px", padding: "16px" }}>
+          <div style={{ background: "#ffffff", border: "1px solid #e6e9f1", borderRadius: "12px", padding: "16px" }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
-              <span style={{ fontSize: "13px", fontWeight: 600, color: "#1e293b" }}>Period Total</span>
-              <span style={{ fontSize: "20px", fontWeight: 700, color: "#dc2626" }}>{inr(periodTotal)}</span>
+              <span style={{ fontSize: "13px", fontWeight: 600, color: "#101a33" }}>Period Total</span>
+              <span style={{ fontSize: "20px", fontWeight: 700, color: "#dc2f4a" }}>{inr(periodTotal)}</span>
             </div>
-            <div style={{ fontSize: "11px", color: "#94a0b8", marginBottom: "8px" }}>{rangeDateLabel}</div>
+            <div style={{ fontSize: "11px", color: "#8a94aa", marginBottom: "8px" }}>{rangeDateLabel}</div>
             <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
               {catData.slice(0, 5).map(({ cat, amount }) => (
                 <div key={cat} style={{ display: "flex", justifyContent: "space-between" }}>
-                  <span style={{ fontSize: "12px", color: "#52607a" }}>{cat}</span>
-                  <span style={{ fontSize: "12px", fontWeight: 600, color: "#1e293b" }}>{inrK(amount)}</span>
+                  <span style={{ fontSize: "12px", color: "#4a5670" }}>{cat}</span>
+                  <span style={{ fontSize: "12px", fontWeight: 600, color: "#101a33" }}>{inrK(amount)}</span>
                 </div>
               ))}
             </div>
@@ -232,19 +232,19 @@ export default function ExpensesPage() {
         <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
           {/* Stats row */}
           <div style={{ display: "flex", alignItems: "center" }}>
-            <span style={{ fontSize: "12px", color: "#94a0b8", marginLeft: "auto" }}>{expenses.length} entries · {inr(periodTotal)} total</span>
+            <span style={{ fontSize: "12px", color: "#8a94aa", marginLeft: "auto" }}>{expenses.length} entries · {inr(periodTotal)} total</span>
           </div>
 
           {/* Category chart */}
           {catData.length > 0 && (
-            <div style={{ background: "#ffffff", border: "1px solid #e7e9ef", borderRadius: "12px", padding: "16px" }}>
-              <div style={{ fontSize: "13px", fontWeight: 600, color: "#1e293b", marginBottom: "12px" }}>By Category</div>
+            <div style={{ background: "#ffffff", border: "1px solid #e6e9f1", borderRadius: "12px", padding: "16px" }}>
+              <div style={{ fontSize: "13px", fontWeight: 600, color: "#101a33", marginBottom: "12px" }}>By Category</div>
               <ResponsiveContainer width="100%" height={160}>
                 <BarChart data={catData} layout="vertical" margin={{ top: 0, right: 40, bottom: 0, left: 0 }}>
-                  <XAxis type="number" tick={{ fontSize: 10, fill: "#94a0b8" }} tickLine={false} axisLine={false} tickFormatter={(v) => inrK(v)} />
-                  <YAxis type="category" dataKey="cat" tick={{ fontSize: 11, fill: "#52607a" }} tickLine={false} axisLine={false} width={140} />
-                  <Tooltip contentStyle={{ background: "#ffffff", border: "1px solid #d8dbe3", borderRadius: "8px", fontSize: "12px" }} formatter={(v) => [inr(Number(v)), "Amount"]} />
-                  <Bar dataKey="amount" fill="#4f46e5" radius={[0, 3, 3, 0]} />
+                  <XAxis type="number" tick={{ fontSize: 10, fill: "#8a94aa" }} tickLine={false} axisLine={false} tickFormatter={(v) => inrK(v)} />
+                  <YAxis type="category" dataKey="cat" tick={{ fontSize: 11, fill: "#4a5670" }} tickLine={false} axisLine={false} width={140} />
+                  <Tooltip contentStyle={{ background: "#ffffff", border: "1px solid #d6dbe6", borderRadius: "8px", fontSize: "12px" }} formatter={(v) => [inr(Number(v)), "Amount"]} />
+                  <Bar dataKey="amount" fill="#2a78d6" radius={[0, 4, 4, 0]} maxBarSize={22} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -253,45 +253,45 @@ export default function ExpensesPage() {
           {/* Expense list grouped by week */}
           <Section title={`Expenses — ${rangeDateLabel}`}>
             {loading ? (
-              <div style={{ padding: "24px", textAlign: "center", color: "#94a0b8", fontSize: "13px" }}>Loading…</div>
+              <div style={{ padding: "24px", textAlign: "center", color: "#8a94aa", fontSize: "13px" }}>Loading…</div>
             ) : expenses.length === 0 ? (
-              <div style={{ padding: "32px", textAlign: "center", color: "#94a0b8", fontSize: "13px" }}>No expenses logged for this period</div>
+              <div style={{ padding: "32px", textAlign: "center", color: "#8a94aa", fontSize: "13px" }}>No expenses logged for this period</div>
             ) : (
               <div>
                 {Object.entries(grouped)
                   .sort((a, b) => b[0].localeCompare(a[0]))
                   .map(([weekStart, weekExpenses]) => (
                     <div key={weekStart}>
-                      <div style={{ padding: "8px 16px", background: "rgba(79, 70, 229,0.02)", borderBottom: "1px solid #e7e9ef", borderTop: "1px solid #e7e9ef" }}>
-                        <span style={{ fontSize: "11px", fontWeight: 700, color: "#4f46e5", textTransform: "uppercase", letterSpacing: "0.05em" }}>
+                      <div style={{ padding: "8px 16px", background: "rgba(74, 84, 225,0.02)", borderBottom: "1px solid #e6e9f1", borderTop: "1px solid #e6e9f1" }}>
+                        <span style={{ fontSize: "11px", fontWeight: 700, color: "#4a54e1", textTransform: "uppercase", letterSpacing: "0.05em" }}>
                           Week of {new Date(weekStart).toLocaleDateString("en-IN", { day: "2-digit", month: "short" })}
                         </span>
-                        <span style={{ fontSize: "11px", color: "#94a0b8", marginLeft: "8px" }}>
+                        <span style={{ fontSize: "11px", color: "#8a94aa", marginLeft: "8px" }}>
                           {inrK(weekExpenses.reduce((s, e) => s + e.amount, 0))}
                         </span>
                       </div>
                       {weekExpenses.map((expense) => (
-                        <div key={expense.id} style={{ display: "flex", alignItems: "center", gap: "12px", padding: "10px 16px", borderBottom: "1px solid #e7e9ef" }}>
-                          <div style={{ fontSize: "12px", color: "#94a0b8", whiteSpace: "nowrap", minWidth: "60px" }}>
+                        <div key={expense.id} style={{ display: "flex", alignItems: "center", gap: "12px", padding: "10px 16px", borderBottom: "1px solid #e6e9f1" }}>
+                          <div style={{ fontSize: "12px", color: "#8a94aa", whiteSpace: "nowrap", minWidth: "60px" }}>
                             {new Date(expense.date).toLocaleDateString("en-IN", { day: "2-digit", month: "short" })}
                           </div>
                           <div style={{ flex: 1 }}>
-                            <div style={{ fontSize: "13px", color: "#1e293b", fontWeight: 500 }}>{expense.category}</div>
-                            {expense.notes && <div style={{ fontSize: "11px", color: "#94a0b8", marginTop: "1px" }}>{expense.notes}</div>}
+                            <div style={{ fontSize: "13px", color: "#101a33", fontWeight: 500 }}>{expense.category}</div>
+                            {expense.notes && <div style={{ fontSize: "11px", color: "#8a94aa", marginTop: "1px" }}>{expense.notes}</div>}
                           </div>
                           <div style={{ textAlign: "right" }}>
-                            <div style={{ fontSize: "13px", fontWeight: 700, color: "#1e293b" }}>-{inr(expense.amount)}</div>
-                            <div style={{ fontSize: "11px", color: "#94a0b8" }}>{PM_LABEL[expense.paymentMethod] ?? expense.paymentMethod}</div>
+                            <div style={{ fontSize: "13px", fontWeight: 700, color: "#101a33" }}>-{inr(expense.amount)}</div>
+                            <div style={{ fontSize: "11px", color: "#8a94aa" }}>{PM_LABEL[expense.paymentMethod] ?? expense.paymentMethod}</div>
                           </div>
                           {expense.isRecurring && (
-                            <span style={{ fontSize: "10px", background: "rgba(79, 70, 229,0.15)", color: "#4f46e5", border: "1px solid rgba(79, 70, 229,0.3)", borderRadius: "12px", padding: "1px 7px" }}>
+                            <span style={{ fontSize: "10px", background: "rgba(74, 84, 225,0.15)", color: "#4a54e1", border: "1px solid rgba(74, 84, 225,0.3)", borderRadius: "12px", padding: "1px 7px" }}>
                               {expense.frequency ?? "recurring"}
                             </span>
                           )}
                           <button
                             onClick={() => handleDelete(expense.id)}
                             disabled={deleteId === expense.id}
-                            style={{ background: "transparent", border: "none", color: "#94a0b8", cursor: "pointer", fontSize: "16px", padding: "2px 4px", lineHeight: 1 }}
+                            style={{ background: "transparent", border: "none", color: "#8a94aa", cursor: "pointer", fontSize: "16px", padding: "2px 4px", lineHeight: 1 }}
                           >
                             {deleteId === expense.id ? "…" : "×"}
                           </button>
@@ -308,14 +308,14 @@ export default function ExpensesPage() {
             <Section title="Recurring Expenses" sub="Set up once, tracked every period">
               <div style={{ padding: "4px 0" }}>
                 {recurringExpenses.map((e) => (
-                  <div key={e.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 16px", borderBottom: "1px solid #e7e9ef" }}>
+                  <div key={e.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 16px", borderBottom: "1px solid #e6e9f1" }}>
                     <div>
-                      <div style={{ fontSize: "13px", color: "#1e293b", fontWeight: 500 }}>{e.category}</div>
-                      <div style={{ fontSize: "11px", color: "#94a0b8" }}>{e.frequency} · {PM_LABEL[e.paymentMethod] ?? e.paymentMethod}</div>
+                      <div style={{ fontSize: "13px", color: "#101a33", fontWeight: 500 }}>{e.category}</div>
+                      <div style={{ fontSize: "11px", color: "#8a94aa" }}>{e.frequency} · {PM_LABEL[e.paymentMethod] ?? e.paymentMethod}</div>
                     </div>
                     <div style={{ textAlign: "right" }}>
-                      <div style={{ fontSize: "13px", fontWeight: 700, color: "#1e293b" }}>{inr(e.amount)}</div>
-                      <span style={{ fontSize: "10px", background: "rgba(16,185,129,0.15)", color: "#059669", border: "1px solid rgba(16,185,129,0.3)", borderRadius: "12px", padding: "1px 7px" }}>Active</span>
+                      <div style={{ fontSize: "13px", fontWeight: 700, color: "#101a33" }}>{inr(e.amount)}</div>
+                      <span style={{ fontSize: "10px", background: "rgba(15, 153, 96,0.15)", color: "#0f9960", border: "1px solid rgba(15, 153, 96,0.3)", borderRadius: "12px", padding: "1px 7px" }}>Active</span>
                     </div>
                   </div>
                 ))}

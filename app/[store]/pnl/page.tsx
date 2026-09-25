@@ -51,21 +51,21 @@ function PnLRow({ label, value, indent = 0, bold = false, accent = false, muted 
   label: string; value: string | number; indent?: number; bold?: boolean; accent?: boolean; muted?: boolean; separator?: boolean; pctOfGross?: number | null;
 }) {
   const color = accent
-    ? typeof value === "number" && value >= 0 ? "#059669" : "#dc2626"
-    : muted ? "#52607a" : "#1e293b";
+    ? typeof value === "number" && value >= 0 ? "#0f9960" : "#dc2f4a"
+    : muted ? "#4a5670" : "#101a33";
   const formatted = typeof value === "number" ? inr(value) : value;
   const pctLabel = pctOfGross === undefined ? null : pctOfGross === null ? "—" : `${pctOfGross.toFixed(1)}% of gross`;
   return (
     <div style={{
       display: "flex", justifyContent: "space-between", padding: separator ? "14px 24px" : "8px 24px",
       paddingLeft: `${24 + indent * 20}px`,
-      borderBottom: separator ? "1px solid #e7e9ef" : undefined,
-      background: separator ? "rgba(79, 70, 229,0.02)" : undefined,
+      borderBottom: separator ? "1px solid #e6e9f1" : undefined,
+      background: separator ? "rgba(74, 84, 225,0.02)" : undefined,
     }}>
-      <span style={{ fontSize: "13px", color: muted ? "#52607a" : "#1e293b", fontWeight: bold ? 700 : 400 }}>{label}</span>
+      <span style={{ fontSize: "13px", color: muted ? "#4a5670" : "#101a33", fontWeight: bold ? 700 : 400 }}>{label}</span>
       <span style={{ fontSize: "13px", color, fontWeight: bold ? 700 : 500 }}>
         {formatted}
-        {pctLabel !== null && <span style={{ fontSize: "11px", color: "#94a0b8", fontWeight: 400, marginLeft: "6px" }}>({pctLabel})</span>}
+        {pctLabel !== null && <span style={{ fontSize: "11px", color: "#8a94aa", fontWeight: 400, marginLeft: "6px" }}>({pctLabel})</span>}
       </span>
     </div>
   );
@@ -73,8 +73,8 @@ function PnLRow({ label, value, indent = 0, bold = false, accent = false, muted 
 
 function SectionHeader({ title }: { title: string }) {
   return (
-    <div style={{ padding: "10px 24px 6px", background: "rgba(79, 70, 229,0.05)" }}>
-      <span style={{ fontSize: "11px", fontWeight: 700, letterSpacing: "0.07em", textTransform: "uppercase", color: "#4f46e5" }}>{title}</span>
+    <div style={{ padding: "10px 24px 6px", background: "rgba(74, 84, 225,0.05)" }}>
+      <span style={{ fontSize: "11px", fontWeight: 700, letterSpacing: "0.07em", textTransform: "uppercase", color: "#4a54e1" }}>{title}</span>
     </div>
   );
 }
@@ -94,12 +94,12 @@ function statusLabel(status: string) {
 
 function statusColor(status: string) {
   switch (status) {
-    case "delivered": return "#059669";
-    case "rto": return "#dc2626";
+    case "delivered": return "#0f9960";
+    case "rto": return "#dc2f4a";
     case "in_transit": return "#b45309";
-    case "out_for_delivery": return "#4f46e5";
-    case "cancelled": return "#94a0b8";
-    default: return "#52607a";
+    case "out_for_delivery": return "#4a54e1";
+    case "cancelled": return "#8a94aa";
+    default: return "#4a5670";
   }
 }
 
@@ -612,7 +612,7 @@ export default function PnLPage() {
   const chartInterval = Math.max(0, Math.floor(filteredDaily.length / 7));
 
   if (loading) {
-    return <div style={{ padding: "40px 28px", color: "#94a0b8", fontSize: "14px" }}>Loading P&L data…</div>;
+    return <div style={{ padding: "40px 28px", color: "#8a94aa", fontSize: "14px" }}>Loading P&L data…</div>;
   }
 
   return (
@@ -620,8 +620,8 @@ export default function PnLPage() {
       {/* Header + Range Filter */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "20px", flexWrap: "wrap", gap: "12px" }}>
         <div>
-          <h1 style={{ fontSize: "20px", fontWeight: 700, color: "#1e293b", margin: 0 }}>P&L Statement</h1>
-          <p style={{ fontSize: "12px", color: "#94a0b8", marginTop: "3px" }}>
+          <h1 style={{ fontSize: "24px", fontWeight: 800, color: "#101a33", margin: 0 }}>P&L Statement</h1>
+          <p style={{ fontSize: "12px", color: "#8a94aa", marginTop: "3px" }}>
             {startDate === endDate ? startDate : `${startDate} → ${endDate}`}
           </p>
         </div>
@@ -630,8 +630,8 @@ export default function PnLPage() {
           <button
             onClick={() => fetchData(startDate, endDate)}
             style={{
-              padding: "7px 14px", borderRadius: "8px", border: "1px solid #4f46e5",
-              background: "rgba(79, 70, 229,0.12)", color: "#4f46e5", fontSize: "12px",
+              padding: "7px 14px", borderRadius: "8px", border: "1px solid #4a54e1",
+              background: "rgba(74, 84, 225,0.12)", color: "#4a54e1", fontSize: "12px",
               fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap",
             }}
           >
@@ -643,14 +643,14 @@ export default function PnLPage() {
       <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
         {/* ── Wallet Balance (live, account-level) ── */}
         {walletBalance && (
-          <div className="grid-stack-mobile" style={{ background: "#ffffff", border: "1px solid #e7e9ef", borderRadius: "12px", overflow: "hidden", display: "grid", gridTemplateColumns: "repeat(3, 1fr)" }}>
+          <div className="grid-stack-mobile" style={{ background: "#ffffff", border: "1px solid #e6e9f1", borderRadius: "12px", overflow: "hidden", display: "grid", gridTemplateColumns: "repeat(3, 1fr)" }}>
             {[
-              { label: "Shipmozo Wallet Balance", value: walletBalance.balance, color: "#1e293b" },
-              { label: "Total Credit (lifetime)", value: walletBalance.totalCredit, color: "#059669" },
-              { label: "Total Debit (lifetime)", value: walletBalance.totalDebit, color: "#dc2626" },
+              { label: "Shipmozo Wallet Balance", value: walletBalance.balance, color: "#101a33" },
+              { label: "Total Credit (lifetime)", value: walletBalance.totalCredit, color: "#0f9960" },
+              { label: "Total Debit (lifetime)", value: walletBalance.totalDebit, color: "#dc2f4a" },
             ].map(({ label, value, color }, i) => (
-              <div key={label} style={{ padding: "16px 20px", borderRight: i < 2 ? "1px solid #e7e9ef" : undefined }}>
-                <div style={{ fontSize: "11px", color: "#94a0b8", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em" }}>{label}</div>
+              <div key={label} style={{ padding: "16px 20px", borderRight: i < 2 ? "1px solid #e6e9f1" : undefined }}>
+                <div style={{ fontSize: "11px", color: "#8a94aa", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em" }}>{label}</div>
                 <div style={{ fontSize: "20px", fontWeight: 800, color, marginTop: "6px" }}>{inr(value)}</div>
               </div>
             ))}
@@ -659,32 +659,32 @@ export default function PnLPage() {
 
         {/* ── Missing product-cost warning ── */}
         {unmatchedProductCosts.length > 0 && (
-          <div style={{ background: "rgba(239,68,68,0.08)", border: "1px solid #dc2626", borderRadius: "12px", padding: "14px 18px" }}>
-            <div style={{ fontSize: "13px", fontWeight: 700, color: "#dc2626" }}>
+          <div style={{ background: "rgba(220, 47, 74,0.08)", border: "1px solid #dc2f4a", borderRadius: "12px", padding: "14px 18px" }}>
+            <div style={{ fontSize: "13px", fontWeight: 700, color: "#dc2f4a" }}>
               {unmatchedProductCosts.length} product{unmatchedProductCosts.length > 1 ? "s" : ""} with no saved cost — Product Cost line is undercounted
             </div>
-            <div style={{ fontSize: "11px", color: "#52607a", marginTop: "4px" }}>
+            <div style={{ fontSize: "11px", color: "#4a5670", marginTop: "4px" }}>
               These line items contributed ₹0 to Product Cost (no ProductCost row matched by productId or title). Set costs in Settings → Product Costs.
             </div>
             <div style={{ marginTop: "8px", display: "flex", flexDirection: "column", gap: "3px" }}>
               {unmatchedProductCosts.slice(0, 8).map((u) => (
-                <div key={u.productId ?? u.title} style={{ fontSize: "12px", color: "#1e293b", display: "flex", justifyContent: "space-between" }}>
-                  <span>{u.title} {u.productId ? <span style={{ color: "#94a0b8", fontFamily: "monospace" }}>({u.productId})</span> : <span style={{ color: "#94a0b8" }}>(no productId — pre-fix order)</span>}</span>
-                  <span style={{ color: "#52607a" }}>{u.orderCount} order{u.orderCount > 1 ? "s" : ""}, {inr(u.revenue)} exposure</span>
+                <div key={u.productId ?? u.title} style={{ fontSize: "12px", color: "#101a33", display: "flex", justifyContent: "space-between" }}>
+                  <span>{u.title} {u.productId ? <span style={{ color: "#8a94aa", fontFamily: "monospace" }}>({u.productId})</span> : <span style={{ color: "#8a94aa" }}>(no productId — pre-fix order)</span>}</span>
+                  <span style={{ color: "#4a5670" }}>{u.orderCount} order{u.orderCount > 1 ? "s" : ""}, {inr(u.revenue)} exposure</span>
                 </div>
               ))}
               {unmatchedProductCosts.length > 8 && (
-                <div style={{ fontSize: "11px", color: "#94a0b8" }}>+{unmatchedProductCosts.length - 8} more</div>
+                <div style={{ fontSize: "11px", color: "#8a94aa" }}>+{unmatchedProductCosts.length - 8} more</div>
               )}
             </div>
           </div>
         )}
 
         {/* ── P&L Statement ── */}
-        <div style={{ background: "#ffffff", border: "1px solid #e7e9ef", borderRadius: "12px", overflow: "hidden" }}>
-          <div style={{ padding: "16px 24px", borderBottom: "1px solid #e7e9ef" }}>
-            <div style={{ fontSize: "14px", fontWeight: 600, color: "#1e293b" }}>Income Statement</div>
-            <div style={{ fontSize: "11px", color: "#94a0b8", marginTop: "2px" }}>
+        <div style={{ background: "#ffffff", border: "1px solid #e6e9f1", borderRadius: "12px", overflow: "hidden" }}>
+          <div style={{ padding: "16px 24px", borderBottom: "1px solid #e6e9f1" }}>
+            <div style={{ fontSize: "14px", fontWeight: 600, color: "#101a33" }}>Income Statement</div>
+            <div style={{ fontSize: "11px", color: "#8a94aa", marginTop: "2px" }}>
               Revenue: Shopify Analytics (Gross Sales, ex-GST) · COGS: accrual, order-dated · Shipping/RTO/Refunds: actual wallet ledger, event-dated (txnDate) · other variable costs use SKU defaults
             </div>
           </div>
@@ -721,7 +721,7 @@ export default function PnLPage() {
           <PnLRow label="Profit after Fees" value={profitAfterFees} bold separator />
 
           <SectionHeader title="RTO Deductions" />
-          <div style={{ padding: "0 24px 6px", fontSize: "10px", color: "#94a0b8" }}>
+          <div style={{ padding: "0 24px 6px", fontSize: "10px", color: "#8a94aa" }}>
             100% passbook-event-dated ("Order RTO amount Deducted" txnDate) — delivered vs in-transit is not a factor. {rtoRefundedOrderCount} order{rtoRefundedOrderCount === 1 ? "" : "s"} had an RTO refund ({rtoDroppedByNettingCount} dropped, fully netted to zero); {rtoDuplicateOrderCount} order{rtoDuplicateOrderCount === 1 ? "" : "s"} had duplicate deduction rows (deduped, earliest date used).
           </div>
           <PnLRow label={`RTO Packaging (+₹${RTO_PACKAGING_COST}/order × ${rtoOrderCount} orders, passbook-dated)`} value={rtoPackagingInRange} indent={1} muted />
@@ -753,14 +753,14 @@ export default function PnLPage() {
           <PnLRow label="ChatGPT" value={-(aiModels.chatgpt / daysInMonth * totalDays)} indent={1} muted />
           <PnLRow label="Total AI Models (pro-rated)" value={-aiModelsProrated} bold separator />
 
-          <div style={{ padding: "16px 24px", background: netProfit >= 0 ? "rgba(16,185,129,0.05)" : "rgba(239,68,68,0.05)", borderTop: "2px solid " + (netProfit >= 0 ? "#059669" : "#dc2626") }}>
+          <div style={{ padding: "16px 24px", background: netProfit >= 0 ? "rgba(15, 153, 96,0.05)" : "rgba(220, 47, 74,0.05)", borderTop: "2px solid " + (netProfit >= 0 ? "#0f9960" : "#dc2f4a") }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <span style={{ fontSize: "15px", fontWeight: 700, color: "#1e293b" }}>NET PROFIT</span>
+              <span style={{ fontSize: "15px", fontWeight: 700, color: "#101a33" }}>NET PROFIT</span>
               <div style={{ textAlign: "right" }}>
-                <span style={{ fontSize: "22px", fontWeight: 800, color: netProfit >= 0 ? "#059669" : "#dc2626" }}>
+                <span style={{ fontSize: "22px", fontWeight: 800, color: netProfit >= 0 ? "#0f9960" : "#dc2f4a" }}>
                   {netProfit >= 0 ? "+" : ""}{inr(netProfit)}
                 </span>
-                <span style={{ fontSize: "13px", color: "#52607a", marginLeft: "8px" }}>({pct(netMargin)} margin)</span>
+                <span style={{ fontSize: "13px", color: "#4a5670", marginLeft: "8px" }}>({pct(netMargin)} margin)</span>
               </div>
             </div>
           </div>
@@ -779,18 +779,18 @@ export default function PnLPage() {
             <div style={{ fontSize: "13px", fontWeight: 700, color: "#b45309" }}>
               {rtoRevenueReversalWarnings.length} RTO order{rtoRevenueReversalWarnings.length > 1 ? "s" : ""} using fallback ₹{RTO_FALLBACK_SELLING_PRICE} selling price (no linked order / no saved price)
             </div>
-            <div style={{ fontSize: "11px", color: "#52607a", marginTop: "4px" }}>
+            <div style={{ fontSize: "11px", color: "#4a5670", marginTop: "4px" }}>
               No linked Order row or Order.totalPrice is null/0 (typically Shimozo Custom-channel orders with no Shopify order behind them) — RTO Revenue Reversal uses a flat ₹{RTO_FALLBACK_SELLING_PRICE} estimate for these instead of ₹0. Listed so any new case can be checked.
             </div>
             <div style={{ marginTop: "8px", display: "flex", flexDirection: "column", gap: "3px" }}>
               {rtoRevenueReversalWarnings.slice(0, 8).map((w, i) => (
-                <div key={`${w.shopifyOrderName}-${i}`} style={{ fontSize: "12px", color: "#1e293b", display: "flex", justifyContent: "space-between" }}>
-                  <span>{w.shopifyOrderName} {w.awb ? <span style={{ color: "#94a0b8", fontFamily: "monospace" }}>(AWB {w.awb})</span> : null}</span>
-                  <span style={{ color: "#52607a" }}>{w.reason}</span>
+                <div key={`${w.shopifyOrderName}-${i}`} style={{ fontSize: "12px", color: "#101a33", display: "flex", justifyContent: "space-between" }}>
+                  <span>{w.shopifyOrderName} {w.awb ? <span style={{ color: "#8a94aa", fontFamily: "monospace" }}>(AWB {w.awb})</span> : null}</span>
+                  <span style={{ color: "#4a5670" }}>{w.reason}</span>
                 </div>
               ))}
               {rtoRevenueReversalWarnings.length > 8 && (
-                <div style={{ fontSize: "11px", color: "#94a0b8" }}>+{rtoRevenueReversalWarnings.length - 8} more</div>
+                <div style={{ fontSize: "11px", color: "#8a94aa" }}>+{rtoRevenueReversalWarnings.length - 8} more</div>
               )}
             </div>
           </div>
@@ -802,43 +802,43 @@ export default function PnLPage() {
             <div style={{ fontSize: "13px", fontWeight: 700, color: "#b45309" }}>
               {rtoProductCostWarnings.length} RTO order{rtoProductCostWarnings.length > 1 ? "s" : ""} using fallback ₹{RTO_FALLBACK_PRODUCT_COST} product cost (no linked order / no saved cost)
             </div>
-            <div style={{ fontSize: "11px", color: "#52607a", marginTop: "4px" }}>
+            <div style={{ fontSize: "11px", color: "#4a5670", marginTop: "4px" }}>
               No ProductCost row matched by productId/title (or a matched row has product=₹0) — RTO Product Cost Received uses a flat ₹{RTO_FALLBACK_PRODUCT_COST} estimate for these instead of ₹0. If one of these is still an ACTIVE product (not discontinued), set its real cost in Settings → Product Costs.
             </div>
             <div style={{ marginTop: "8px", display: "flex", flexDirection: "column", gap: "3px" }}>
               {rtoProductCostWarnings.slice(0, 8).map((w, i) => (
-                <div key={`${w.shopifyOrderName}-${i}`} style={{ fontSize: "12px", color: "#1e293b", display: "flex", justifyContent: "space-between" }}>
-                  <span>{w.shopifyOrderName} {w.awb ? <span style={{ color: "#94a0b8", fontFamily: "monospace" }}>(AWB {w.awb})</span> : null}</span>
-                  <span style={{ color: "#52607a" }}>{w.reason}</span>
+                <div key={`${w.shopifyOrderName}-${i}`} style={{ fontSize: "12px", color: "#101a33", display: "flex", justifyContent: "space-between" }}>
+                  <span>{w.shopifyOrderName} {w.awb ? <span style={{ color: "#8a94aa", fontFamily: "monospace" }}>(AWB {w.awb})</span> : null}</span>
+                  <span style={{ color: "#4a5670" }}>{w.reason}</span>
                 </div>
               ))}
               {rtoProductCostWarnings.length > 8 && (
-                <div style={{ fontSize: "11px", color: "#94a0b8" }}>+{rtoProductCostWarnings.length - 8} more</div>
+                <div style={{ fontSize: "11px", color: "#8a94aa" }}>+{rtoProductCostWarnings.length - 8} more</div>
               )}
             </div>
           </div>
         )}
 
         {/* ── Daily Profit Chart ── */}
-        <div style={{ background: "#ffffff", border: "1px solid #e7e9ef", borderRadius: "12px", overflow: "hidden" }}>
-          <div style={{ padding: "14px 18px", borderBottom: "1px solid #e7e9ef" }}>
-            <div style={{ fontSize: "14px", fontWeight: 600, color: "#1e293b" }}>Daily Net Profit / Loss</div>
-            <div style={{ fontSize: "11px", color: "#94a0b8", marginTop: "2px" }}>After all costs including fixed cost daily share</div>
+        <div style={{ background: "#ffffff", border: "1px solid #e6e9f1", borderRadius: "12px", overflow: "hidden" }}>
+          <div style={{ padding: "14px 18px", borderBottom: "1px solid #e6e9f1" }}>
+            <div style={{ fontSize: "14px", fontWeight: 600, color: "#101a33" }}>Daily Net Profit / Loss</div>
+            <div style={{ fontSize: "11px", color: "#8a94aa", marginTop: "2px" }}>After all costs including fixed cost daily share</div>
           </div>
           <div style={{ padding: "16px" }}>
             <ResponsiveContainer width="100%" height={220}>
               <BarChart data={chartData} margin={{ top: 4, right: 4, bottom: 4, left: 10 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e7e9ef" vertical={false} />
-                <XAxis dataKey="label" tick={{ fontSize: 10, fill: "#94a0b8" }} tickLine={false} axisLine={false} interval={chartInterval} />
-                <YAxis tick={{ fontSize: 10, fill: "#94a0b8" }} tickLine={false} axisLine={false} tickFormatter={(v) => inrK(v)} width={55} />
+                <CartesianGrid stroke="#eef0f5" vertical={false} />
+                <XAxis dataKey="label" tick={{ fontSize: 10, fill: "#8a94aa" }} tickLine={false} axisLine={false} interval={chartInterval} />
+                <YAxis tick={{ fontSize: 10, fill: "#8a94aa" }} tickLine={false} axisLine={false} tickFormatter={(v) => inrK(v)} width={55} />
                 <Tooltip
-                  contentStyle={{ background: "#ffffff", border: "1px solid #d8dbe3", borderRadius: "8px", fontSize: "12px" }}
+                  contentStyle={{ background: "#ffffff", border: "1px solid #d6dbe6", borderRadius: "8px", fontSize: "12px" }}
                   formatter={(v) => [inr(Number(v)), "Profit"]}
                 />
-                <ReferenceLine y={0} stroke="#d8dbe3" strokeWidth={1.5} />
-                <Bar dataKey="profit" name="Daily Profit" radius={[3, 3, 0, 0]}>
+                <ReferenceLine y={0} stroke="#d6dbe6" strokeWidth={1.5} />
+                <Bar dataKey="profit" name="Daily Profit" radius={[4, 4, 0, 0]}>
                   {chartData.map((entry, index) => (
-                    <Cell key={index} fill={entry.profit >= 0 ? "#059669" : "#dc2626"} />
+                    <Cell key={index} fill={entry.profit >= 0 ? "#0f9960" : "#dc2f4a"} />
                   ))}
                 </Bar>
               </BarChart>
@@ -847,16 +847,16 @@ export default function PnLPage() {
         </div>
 
         {/* ── Daily Breakdown Table ── */}
-        <div style={{ background: "#ffffff", border: "1px solid #e7e9ef", borderRadius: "12px", overflow: "hidden" }}>
-          <div style={{ padding: "14px 18px", borderBottom: "1px solid #e7e9ef" }}>
-            <div style={{ fontSize: "14px", fontWeight: 600, color: "#1e293b" }}>Daily Breakdown</div>
+        <div style={{ background: "#ffffff", border: "1px solid #e6e9f1", borderRadius: "12px", overflow: "hidden" }}>
+          <div style={{ padding: "14px 18px", borderBottom: "1px solid #e6e9f1" }}>
+            <div style={{ fontSize: "14px", fontWeight: 600, color: "#101a33" }}>Daily Breakdown</div>
           </div>
           <div style={{ overflowX: "auto", maxHeight: "400px", overflowY: "auto" }}>
             <table style={{ width: "100%", borderCollapse: "collapse" }}>
               <thead style={{ position: "sticky", top: 0, background: "#ffffff", zIndex: 10 }}>
                 <tr>
                   {["Date", "Orders", "Revenue", "Ad Spend", "Var. Costs", "ROAS", "Day Profit"].map((h) => (
-                    <th key={h} style={{ textAlign: "left", padding: "10px 14px", fontSize: "11px", fontWeight: 600, letterSpacing: "0.05em", textTransform: "uppercase", color: "#94a0b8", borderBottom: "1px solid #e7e9ef", whiteSpace: "nowrap" }}>
+                    <th key={h} style={{ textAlign: "left", padding: "10px 14px", fontSize: "11px", fontWeight: 600, letterSpacing: "0.05em", textTransform: "uppercase", color: "#8a94aa", borderBottom: "1px solid #e6e9f1", whiteSpace: "nowrap" }}>
                       {h}
                     </th>
                   ))}
@@ -881,18 +881,18 @@ export default function PnLPage() {
                   const dayROAS = dayAdSpend > 0 ? dayRevenue / dayAdSpend : 0;
                   const dayVarCosts = dayCOGS + dayRtoShipping - dayRtoPackaging - dayCancelRefund;
                   return (
-                    <tr key={d.date} style={{ borderBottom: "1px solid #e7e9ef" }}>
-                      <td style={{ padding: "11px 14px", fontSize: "13px", fontWeight: 500, color: "#1e293b", whiteSpace: "nowrap" }}>
+                    <tr key={d.date} style={{ borderBottom: "1px solid #e6e9f1" }}>
+                      <td style={{ padding: "11px 14px", fontSize: "13px", fontWeight: 500, color: "#101a33", whiteSpace: "nowrap" }}>
                         {fmtDate(d.date, { day: "2-digit", month: "short" })}
                       </td>
-                      <td style={{ padding: "11px 14px", fontSize: "13px", color: "#52607a" }}>{dayOrders.length}</td>
-                      <td style={{ padding: "11px 14px", fontSize: "13px", fontWeight: 600, color: "#1e293b" }}>{dayRevenue > 0 ? inr(dayRevenue) : "—"}</td>
+                      <td style={{ padding: "11px 14px", fontSize: "13px", color: "#4a5670" }}>{dayOrders.length}</td>
+                      <td style={{ padding: "11px 14px", fontSize: "13px", fontWeight: 600, color: "#101a33" }}>{dayRevenue > 0 ? inr(dayRevenue) : "—"}</td>
                       <td style={{ padding: "11px 14px", fontSize: "13px", color: "#b45309" }}>{dayAdSpend > 0 ? inr(dayAdSpend) : "—"}</td>
-                      <td style={{ padding: "11px 14px", fontSize: "13px", color: "#52607a" }}>{dayVarCosts > 0 ? inr(dayVarCosts) : "—"}</td>
-                      <td style={{ padding: "11px 14px", fontSize: "13px", color: dayROAS >= 3 ? "#059669" : "#52607a" }}>
+                      <td style={{ padding: "11px 14px", fontSize: "13px", color: "#4a5670" }}>{dayVarCosts > 0 ? inr(dayVarCosts) : "—"}</td>
+                      <td style={{ padding: "11px 14px", fontSize: "13px", color: dayROAS >= 3 ? "#0f9960" : "#4a5670" }}>
                         {dayROAS > 0 ? `${dayROAS.toFixed(2)}x` : "—"}
                       </td>
-                      <td style={{ padding: "11px 14px", fontSize: "13px", fontWeight: 700, color: dayProfit >= 0 ? "#059669" : "#dc2626", whiteSpace: "nowrap" }}>
+                      <td style={{ padding: "11px 14px", fontSize: "13px", fontWeight: 700, color: dayProfit >= 0 ? "#0f9960" : "#dc2f4a", whiteSpace: "nowrap" }}>
                         {dayRevenue > 0 || dayAdSpend > 0 ? `${dayProfit >= 0 ? "+" : ""}${inr(dayProfit)}` : "—"}
                       </td>
                     </tr>
@@ -904,11 +904,11 @@ export default function PnLPage() {
         </div>
 
         {/* ── Delivery Metrics ── */}
-        <div style={{ background: "#ffffff", border: "1px solid #e7e9ef", borderRadius: "12px", overflow: "hidden" }}>
-          <div style={{ padding: "14px 18px", borderBottom: "1px solid #e7e9ef", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        <div style={{ background: "#ffffff", border: "1px solid #e6e9f1", borderRadius: "12px", overflow: "hidden" }}>
+          <div style={{ padding: "14px 18px", borderBottom: "1px solid #e6e9f1", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
             <div>
-              <div style={{ fontSize: "14px", fontWeight: 600, color: "#1e293b" }}>Delivery Status (Shipmozo)</div>
-              <div style={{ fontSize: "11px", color: "#94a0b8", marginTop: "2px" }}>
+              <div style={{ fontSize: "14px", fontWeight: 600, color: "#101a33" }}>Delivery Status (Shipmozo)</div>
+              <div style={{ fontSize: "11px", color: "#8a94aa", marginTop: "2px" }}>
                 {totalTracked > 0 ? `${totalTracked} shipments tracked` : "No shipments tracked yet — add order IDs below"}
               </div>
             </div>
@@ -916,8 +916,8 @@ export default function PnLPage() {
               onClick={handleSync}
               disabled={syncing || totalTracked === 0}
               style={{
-                padding: "7px 14px", borderRadius: "8px", border: "1px solid #d8dbe3",
-                background: syncing ? "#ffffff" : "#e7e9ef", color: syncing ? "#94a0b8" : "#1e293b",
+                padding: "7px 14px", borderRadius: "8px", border: "1px solid #d6dbe6",
+                background: syncing ? "#ffffff" : "#e6e9f1", color: syncing ? "#8a94aa" : "#101a33",
                 fontSize: "12px", cursor: syncing || totalTracked === 0 ? "not-allowed" : "pointer",
               }}
             >
@@ -926,24 +926,24 @@ export default function PnLPage() {
           </div>
 
           {totalTracked > 0 && (
-            <div className="grid-stack-mobile" style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "0", borderBottom: "1px solid #e7e9ef" }}>
+            <div className="grid-stack-mobile" style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "0", borderBottom: "1px solid #e6e9f1" }}>
               {[
-                { label: "Delivered", value: deliveredCount, color: "#059669", rate: deliveryRate, sub: null },
-                { label: "RTO", value: rtoCount, color: "#dc2626", rate: rtoRate, sub: null },
+                { label: "Delivered", value: deliveredCount, color: "#0f9960", rate: deliveryRate, sub: null },
+                { label: "RTO", value: rtoCount, color: "#dc2f4a", rate: rtoRate, sub: null },
                 { label: "In Transit", value: inTransitCount, color: "#b45309", rate: null, sub: null },
-                { label: "Avg Ship Cost", value: avgShippingCost !== null ? inr(avgShippingCost) : "—", color: avgShippingCost !== null ? "#1e293b" : "#94a0b8", rate: null, sub: `${shipmentsWithCost.length} orders` },
+                { label: "Avg Ship Cost", value: avgShippingCost !== null ? inr(avgShippingCost) : "—", color: avgShippingCost !== null ? "#101a33" : "#8a94aa", rate: null, sub: `${shipmentsWithCost.length} orders` },
               ].map(({ label, value, color, rate, sub }, i) => (
                 <div key={label} style={{
                   padding: "18px 20px",
-                  borderRight: i < 3 ? "1px solid #e7e9ef" : undefined,
+                  borderRight: i < 3 ? "1px solid #e6e9f1" : undefined,
                 }}>
-                  <div style={{ fontSize: "11px", color: "#94a0b8", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em" }}>{label}</div>
+                  <div style={{ fontSize: "11px", color: "#8a94aa", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em" }}>{label}</div>
                   <div style={{ fontSize: "24px", fontWeight: 800, color, marginTop: "6px" }}>{value}</div>
                   {rate !== null && (
-                    <div style={{ fontSize: "11px", color: "#94a0b8", marginTop: "3px" }}>{pct(rate)} of total</div>
+                    <div style={{ fontSize: "11px", color: "#8a94aa", marginTop: "3px" }}>{pct(rate)} of total</div>
                   )}
                   {sub !== null && (
-                    <div style={{ fontSize: "11px", color: "#94a0b8", marginTop: "3px" }}>{sub}</div>
+                    <div style={{ fontSize: "11px", color: "#8a94aa", marginTop: "3px" }}>{sub}</div>
                   )}
                 </div>
               ))}
@@ -957,7 +957,7 @@ export default function PnLPage() {
                 <thead style={{ position: "sticky", top: 0, background: "#ffffff", zIndex: 10 }}>
                   <tr>
                     {["Shopify Order", "Order ID", "AWB", "Courier", "Ship Cost", "Status", "Last Synced", ""].map((h) => (
-                      <th key={h} style={{ textAlign: "left", padding: "10px 14px", fontSize: "11px", fontWeight: 600, letterSpacing: "0.05em", textTransform: "uppercase", color: "#94a0b8", borderBottom: "1px solid #e7e9ef", whiteSpace: "nowrap" }}>
+                      <th key={h} style={{ textAlign: "left", padding: "10px 14px", fontSize: "11px", fontWeight: 600, letterSpacing: "0.05em", textTransform: "uppercase", color: "#8a94aa", borderBottom: "1px solid #e6e9f1", whiteSpace: "nowrap" }}>
                         {h}
                       </th>
                     ))}
@@ -965,12 +965,12 @@ export default function PnLPage() {
                 </thead>
                 <tbody>
                   {shipments.map((s) => (
-                    <tr key={s.id} style={{ borderBottom: "1px solid #e7e9ef" }}>
-                      <td style={{ padding: "10px 14px", fontSize: "13px", color: "#1e293b" }}>{s.shopifyOrderName ?? "—"}</td>
-                      <td style={{ padding: "10px 14px", fontSize: "12px", color: "#52607a", fontFamily: "monospace" }}>{s.trackingId}</td>
-                      <td style={{ padding: "10px 14px", fontSize: "12px", color: "#52607a", fontFamily: "monospace" }}>{s.awbNumber ?? "—"}</td>
-                      <td style={{ padding: "10px 14px", fontSize: "12px", color: "#52607a" }}>{s.courier ?? "—"}</td>
-                      <td style={{ padding: "10px 14px", fontSize: "12px", color: s.shippingCost ? "#1e293b" : "#94a0b8" }}>
+                    <tr key={s.id} style={{ borderBottom: "1px solid #e6e9f1" }}>
+                      <td style={{ padding: "10px 14px", fontSize: "13px", color: "#101a33" }}>{s.shopifyOrderName ?? "—"}</td>
+                      <td style={{ padding: "10px 14px", fontSize: "12px", color: "#4a5670", fontFamily: "monospace" }}>{s.trackingId}</td>
+                      <td style={{ padding: "10px 14px", fontSize: "12px", color: "#4a5670", fontFamily: "monospace" }}>{s.awbNumber ?? "—"}</td>
+                      <td style={{ padding: "10px 14px", fontSize: "12px", color: "#4a5670" }}>{s.courier ?? "—"}</td>
+                      <td style={{ padding: "10px 14px", fontSize: "12px", color: s.shippingCost ? "#101a33" : "#8a94aa" }}>
                         {s.shippingCost ? inr(s.shippingCost) : "—"}
                       </td>
                       <td style={{ padding: "10px 14px" }}>
@@ -978,13 +978,13 @@ export default function PnLPage() {
                           {statusLabel(s.status)}
                         </span>
                       </td>
-                      <td style={{ padding: "10px 14px", fontSize: "11px", color: "#94a0b8", whiteSpace: "nowrap" }}>
+                      <td style={{ padding: "10px 14px", fontSize: "11px", color: "#8a94aa", whiteSpace: "nowrap" }}>
                         {s.lastSynced ? new Date(s.lastSynced).toLocaleDateString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "Never"}
                       </td>
                       <td style={{ padding: "10px 14px" }}>
                         <button
                           onClick={() => handleDeleteShipment(s.id)}
-                          style={{ padding: "3px 8px", borderRadius: "4px", border: "1px solid #d8dbe3", background: "transparent", color: "#94a0b8", fontSize: "11px", cursor: "pointer" }}
+                          style={{ padding: "3px 8px", borderRadius: "4px", border: "1px solid #d6dbe6", background: "transparent", color: "#8a94aa", fontSize: "11px", cursor: "pointer" }}
                         >
                           Remove
                         </button>
@@ -997,26 +997,26 @@ export default function PnLPage() {
           )}
 
           {/* Add new shipment */}
-          <div style={{ padding: "14px 18px", borderTop: "1px solid #e7e9ef", display: "flex", gap: "8px", alignItems: "center" }}>
+          <div style={{ padding: "14px 18px", borderTop: "1px solid #e6e9f1", display: "flex", gap: "8px", alignItems: "center" }}>
             <input
               value={newOrderId}
               onChange={(e) => setNewOrderId(e.target.value)}
               placeholder="Shipmozo Order ID"
-              style={{ flex: 2, padding: "7px 12px", borderRadius: "6px", border: "1px solid #d8dbe3", background: "#ffffff", color: "#1e293b", fontSize: "12px" }}
+              style={{ flex: 2, padding: "7px 12px", borderRadius: "6px", border: "1px solid #d6dbe6", background: "#ffffff", color: "#101a33", fontSize: "12px" }}
             />
             <input
               value={newOrderName}
               onChange={(e) => setNewOrderName(e.target.value)}
               placeholder="Shopify Order # (optional, e.g. #1001)"
-              style={{ flex: 1, padding: "7px 12px", borderRadius: "6px", border: "1px solid #d8dbe3", background: "#ffffff", color: "#1e293b", fontSize: "12px" }}
+              style={{ flex: 1, padding: "7px 12px", borderRadius: "6px", border: "1px solid #d6dbe6", background: "#ffffff", color: "#101a33", fontSize: "12px" }}
             />
             <button
               onClick={handleAddShipment}
               disabled={!newOrderId.trim()}
               style={{
                 padding: "7px 16px", borderRadius: "6px", border: "none",
-                background: newOrderId.trim() ? "#4f46e5" : "#d8dbe3",
-                color: newOrderId.trim() ? "#ffffff" : "#94a0b8",
+                background: newOrderId.trim() ? "#4a54e1" : "#d6dbe6",
+                color: newOrderId.trim() ? "#ffffff" : "#8a94aa",
                 fontSize: "12px", fontWeight: 600, cursor: newOrderId.trim() ? "pointer" : "not-allowed",
               }}
             >
@@ -1026,16 +1026,16 @@ export default function PnLPage() {
         </div>
 
         {/* ── Product breakdown ── */}
-        <div style={{ background: "#ffffff", border: "1px solid #e7e9ef", borderRadius: "12px", overflow: "hidden" }}>
-          <div style={{ padding: "14px 18px", borderBottom: "1px solid #e7e9ef" }}>
-            <div style={{ fontSize: "14px", fontWeight: 600, color: "#1e293b" }}>Product Type Breakdown</div>
+        <div style={{ background: "#ffffff", border: "1px solid #e6e9f1", borderRadius: "12px", overflow: "hidden" }}>
+          <div style={{ padding: "14px 18px", borderBottom: "1px solid #e6e9f1" }}>
+            <div style={{ fontSize: "14px", fontWeight: 600, color: "#101a33" }}>Product Type Breakdown</div>
           </div>
           <div style={{ overflowX: "auto" }}>
             <table style={{ width: "100%", borderCollapse: "collapse" }}>
               <thead>
                 <tr>
                   {["Product Type", "Units", "Revenue", "Var. Cost", "Contribution", "Margin"].map((h) => (
-                    <th key={h} style={{ textAlign: "left", padding: "10px 14px", fontSize: "11px", fontWeight: 600, letterSpacing: "0.05em", textTransform: "uppercase", color: "#94a0b8", borderBottom: "1px solid #e7e9ef" }}>
+                    <th key={h} style={{ textAlign: "left", padding: "10px 14px", fontSize: "11px", fontWeight: 600, letterSpacing: "0.05em", textTransform: "uppercase", color: "#8a94aa", borderBottom: "1px solid #e6e9f1" }}>
                       {h}
                     </th>
                   ))}
@@ -1061,15 +1061,15 @@ export default function PnLPage() {
                   const contribution = revenue - varCost;
                   const margin = revenue > 0 ? (contribution / revenue) * 100 : 0;
                   return (
-                    <tr key={name} style={{ borderBottom: "1px solid #e7e9ef" }}>
-                      <td style={{ padding: "12px 14px", fontSize: "13px", fontWeight: 600, color: "#1e293b" }}>{name}</td>
-                      <td style={{ padding: "12px 14px", fontSize: "13px", color: "#52607a" }}>{units}</td>
-                      <td style={{ padding: "12px 14px", fontSize: "13px", fontWeight: 600, color: "#1e293b" }}>{inr(revenue)}</td>
-                      <td style={{ padding: "12px 14px", fontSize: "13px", color: "#dc2626" }}>-{inr(varCost)}</td>
-                      <td style={{ padding: "12px 14px", fontSize: "13px", fontWeight: 600, color: contribution >= 0 ? "#059669" : "#dc2626" }}>
+                    <tr key={name} style={{ borderBottom: "1px solid #e6e9f1" }}>
+                      <td style={{ padding: "12px 14px", fontSize: "13px", fontWeight: 600, color: "#101a33" }}>{name}</td>
+                      <td style={{ padding: "12px 14px", fontSize: "13px", color: "#4a5670" }}>{units}</td>
+                      <td style={{ padding: "12px 14px", fontSize: "13px", fontWeight: 600, color: "#101a33" }}>{inr(revenue)}</td>
+                      <td style={{ padding: "12px 14px", fontSize: "13px", color: "#dc2f4a" }}>-{inr(varCost)}</td>
+                      <td style={{ padding: "12px 14px", fontSize: "13px", fontWeight: 600, color: contribution >= 0 ? "#0f9960" : "#dc2f4a" }}>
                         {inr(contribution)}
                       </td>
-                      <td style={{ padding: "12px 14px", fontSize: "13px", color: margin >= 30 ? "#059669" : margin >= 20 ? "#b45309" : "#dc2626" }}>
+                      <td style={{ padding: "12px 14px", fontSize: "13px", color: margin >= 30 ? "#0f9960" : margin >= 20 ? "#b45309" : "#dc2f4a" }}>
                         {pct(margin)}
                       </td>
                     </tr>

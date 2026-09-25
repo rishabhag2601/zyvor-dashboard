@@ -1,16 +1,16 @@
 "use client";
 import { useState, useEffect, useCallback, useMemo } from "react";
 
-const card = { background: "#ffffff", border: "1px solid #e7e9ef", borderRadius: "12px" } as const;
-const input = { background: "#f8f9fb", border: "1px solid #d8dbe3", borderRadius: "6px", padding: "7px 10px", color: "#1e293b", fontSize: "13px", outline: "none" } as const;
+const card = { background: "#ffffff", border: "1px solid #e6e9f1", borderRadius: "12px" } as const;
+const input = { background: "#f7f8fc", border: "1px solid #d6dbe6", borderRadius: "6px", padding: "7px 10px", color: "#101a33", fontSize: "13px", outline: "none" } as const;
 const btn = (bg: string, color = "#fff") => ({ padding: "6px 14px", borderRadius: "7px", border: "none", background: bg, color, fontSize: "12px", fontWeight: 700, cursor: "pointer" } as const);
-const btnGhost = { padding: "6px 14px", borderRadius: "7px", border: "1px solid #d8dbe3", background: "#fff", color: "#52607a", fontSize: "12px", fontWeight: 700, cursor: "pointer" } as const;
+const btnGhost = { padding: "6px 14px", borderRadius: "7px", border: "1px solid #d6dbe6", background: "#fff", color: "#4a5670", fontSize: "12px", fontWeight: 700, cursor: "pointer" } as const;
 
 const CLASS_COLOR: Record<string, { bg: string; border: string; text: string }> = {
-  GOOD: { bg: "rgba(16,185,129,0.12)", border: "rgba(16,185,129,0.3)", text: "#059669" },
+  GOOD: { bg: "rgba(15, 153, 96,0.12)", border: "rgba(15, 153, 96,0.3)", text: "#0f9960" },
   SPAM: { bg: "rgba(245,158,11,0.12)", border: "rgba(245,158,11,0.3)", text: "#b45309" },
-  NEGATIVE: { bg: "rgba(239,68,68,0.12)", border: "rgba(239,68,68,0.3)", text: "#dc2626" },
-  "": { bg: "rgba(148,160,184,0.12)", border: "rgba(148,160,184,0.3)", text: "#52607a" },
+  NEGATIVE: { bg: "rgba(220, 47, 74,0.12)", border: "rgba(220, 47, 74,0.3)", text: "#dc2f4a" },
+  "": { bg: "rgba(148,160,184,0.12)", border: "rgba(148,160,184,0.3)", text: "#4a5670" },
 };
 
 interface AdComment {
@@ -181,15 +181,15 @@ export default function CommentsPage() {
   return (
     <div style={{ maxWidth: "980px", margin: "0 auto", padding: "16px", display: "flex", flexDirection: "column", gap: "16px" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
-        <h1 style={{ fontSize: "20px", fontWeight: 800, color: "#1e293b", margin: 0 }}>Ad Comments</h1>
+        <h1 style={{ fontSize: "20px", fontWeight: 800, color: "#101a33", margin: 0 }}>Ad Comments</h1>
         <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
           {status && (
             <span
               style={{
                 fontSize: "11px", fontWeight: 700, padding: "4px 10px", borderRadius: "20px",
-                background: canModerate ? "rgba(16,185,129,0.12)" : "rgba(245,158,11,0.12)",
-                color: canModerate ? "#059669" : "#b45309",
-                border: `1px solid ${canModerate ? "rgba(16,185,129,0.3)" : "rgba(245,158,11,0.3)"}`,
+                background: canModerate ? "rgba(15, 153, 96,0.12)" : "rgba(245,158,11,0.12)",
+                color: canModerate ? "#0f9960" : "#b45309",
+                border: `1px solid ${canModerate ? "rgba(15, 153, 96,0.3)" : "rgba(245,158,11,0.3)"}`,
               }}
             >
               ● {canModerate ? "Live" : canRead ? "Read-only (moderate pending)" : "Pending Meta approval"}
@@ -218,22 +218,22 @@ export default function CommentsPage() {
         </div>
       )}
       {syncMsg && (
-        <div style={{ fontSize: "12.5px", color: "#52607a" }}>{syncMsg}</div>
+        <div style={{ fontSize: "12.5px", color: "#4a5670" }}>{syncMsg}</div>
       )}
 
       {status && (
-        <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", fontSize: "12px", color: "#52607a" }}>
-          <span>Total: <b style={{ color: "#1e293b" }}>{status.counts.total}</b></span>
-          <span>Needs action: <b style={{ color: "#1e293b" }}>{status.counts.needsAction}</b></span>
-          <span>Spam: <b style={{ color: "#1e293b" }}>{status.counts.spam}</b></span>
-          <span>Negative: <b style={{ color: "#1e293b" }}>{status.counts.negative}</b></span>
-          <span>Hidden: <b style={{ color: "#1e293b" }}>{status.counts.hidden}</b></span>
+        <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", fontSize: "12px", color: "#4a5670" }}>
+          <span>Total: <b style={{ color: "#101a33" }}>{status.counts.total}</b></span>
+          <span>Needs action: <b style={{ color: "#101a33" }}>{status.counts.needsAction}</b></span>
+          <span>Spam: <b style={{ color: "#101a33" }}>{status.counts.spam}</b></span>
+          <span>Negative: <b style={{ color: "#101a33" }}>{status.counts.negative}</b></span>
+          <span>Hidden: <b style={{ color: "#101a33" }}>{status.counts.hidden}</b></span>
           {status.lastSyncedAt && <span>Last synced: {timeAgo(status.lastSyncedAt)}</span>}
         </div>
       )}
 
       <div style={{ ...card, padding: "14px 16px", display: "flex", flexDirection: "column", gap: "10px" }}>
-        <div style={{ fontWeight: 700, fontSize: "13px", color: "#1e293b" }}>Auto-modes (default OFF — suggest + approve until enabled)</div>
+        <div style={{ fontWeight: 700, fontSize: "13px", color: "#101a33" }}>Auto-modes (default OFF — suggest + approve until enabled)</div>
         <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12.5px", color: "#374151" }}>
           <input type="checkbox" checked={!!settings?.autoReplyGood} onChange={(e) => toggleSetting("autoReplyGood", e.target.checked)} />
           Auto-reply to GOOD comments with the suggested reply
@@ -268,10 +268,10 @@ export default function CommentsPage() {
         </label>
       </div>
 
-      {loading && <div style={{ color: "#94a0b8", fontSize: "13px" }}>Loading…</div>}
+      {loading && <div style={{ color: "#8a94aa", fontSize: "13px" }}>Loading…</div>}
 
       {!loading && comments.length === 0 && (
-        <div style={{ ...card, padding: "24px", textAlign: "center", color: "#94a0b8", fontSize: "13px" }}>
+        <div style={{ ...card, padding: "24px", textAlign: "center", color: "#8a94aa", fontSize: "13px" }}>
           {canRead
             ? "No comments match these filters."
             : "No comments to show yet — this is a permissions gap, not confirmation of zero comments. See the banner above."}
@@ -280,7 +280,7 @@ export default function CommentsPage() {
 
       {grouped.map(([adName, list]) => (
         <div key={adName} style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-          <div style={{ fontSize: "12px", fontWeight: 700, color: "#94a0b8", textTransform: "uppercase", letterSpacing: "0.4px" }}>{adName}</div>
+          <div style={{ fontSize: "12px", fontWeight: 700, color: "#8a94aa", textTransform: "uppercase", letterSpacing: "0.4px" }}>{adName}</div>
           {list.map((c) => {
             const cls = CLASS_COLOR[c.classification] ?? CLASS_COLOR[""];
             const busy = busyId === c.id;
@@ -288,21 +288,21 @@ export default function CommentsPage() {
               <div key={c.id} style={{ ...card, padding: "12px 14px", marginLeft: c.parentId ? "20px" : 0, opacity: c.status === "deleted" ? 0.5 : 1 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "8px", marginBottom: "6px" }}>
                   <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                    {c.parentId && <span style={{ color: "#94a0b8", fontSize: "12px" }}>↳ reply</span>}
-                    <span style={{ fontWeight: 700, fontSize: "13px", color: "#1e293b" }}>{c.fromName}</span>
-                    <span style={{ fontSize: "11px", color: "#94a0b8" }}>{timeAgo(c.createdTime)}</span>
+                    {c.parentId && <span style={{ color: "#8a94aa", fontSize: "12px" }}>↳ reply</span>}
+                    <span style={{ fontWeight: 700, fontSize: "13px", color: "#101a33" }}>{c.fromName}</span>
+                    <span style={{ fontSize: "11px", color: "#8a94aa" }}>{timeAgo(c.createdTime)}</span>
                     <span style={{ fontSize: "11px", padding: "2px 8px", borderRadius: "20px", background: cls.bg, border: `1px solid ${cls.border}`, color: cls.text, fontWeight: 700 }}>
                       {c.classification || "unclassified"}
                     </span>
                     {c.isHidden && <span style={{ fontSize: "11px", color: "#b45309" }}>hidden</span>}
-                    {c.status === "replied" && <span style={{ fontSize: "11px", color: "#059669" }}>replied ✓</span>}
-                    {c.status === "dismissed" && <span style={{ fontSize: "11px", color: "#94a0b8" }}>dismissed</span>}
-                    {c.status === "deleted" && <span style={{ fontSize: "11px", color: "#dc2626" }}>deleted</span>}
+                    {c.status === "replied" && <span style={{ fontSize: "11px", color: "#0f9960" }}>replied ✓</span>}
+                    {c.status === "dismissed" && <span style={{ fontSize: "11px", color: "#8a94aa" }}>dismissed</span>}
+                    {c.status === "deleted" && <span style={{ fontSize: "11px", color: "#dc2f4a" }}>deleted</span>}
                   </div>
-                  <span style={{ fontSize: "11px", color: "#94a0b8" }}>👍 {c.likeCount}</span>
+                  <span style={{ fontSize: "11px", color: "#8a94aa" }}>👍 {c.likeCount}</span>
                 </div>
                 <div style={{ fontSize: "13.5px", color: "#374151", marginBottom: "8px", whiteSpace: "pre-wrap" }}>{c.message}</div>
-                {c.classifiedReason && <div style={{ fontSize: "11px", color: "#94a0b8", marginBottom: "8px" }}>{c.classifiedReason}</div>}
+                {c.classifiedReason && <div style={{ fontSize: "11px", color: "#8a94aa", marginBottom: "8px" }}>{c.classifiedReason}</div>}
 
                 {c.classification === "GOOD" && c.status === "new" && (
                   <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
@@ -326,7 +326,7 @@ export default function CommentsPage() {
                       {busy ? "…" : "Hide (reversible)"}
                     </button>
                     <button style={btnGhost} disabled={busy} onClick={() => doDismiss(c)}>Dismiss</button>
-                    <button style={{ ...btnGhost, color: "#dc2626", borderColor: "rgba(220,38,38,0.4)" }} disabled={busy} onClick={() => setConfirmDeleteId(c.id)}>
+                    <button style={{ ...btnGhost, color: "#dc2f4a", borderColor: "rgba(220,38,38,0.4)" }} disabled={busy} onClick={() => setConfirmDeleteId(c.id)}>
                       Delete…
                     </button>
                   </div>
@@ -337,7 +337,7 @@ export default function CommentsPage() {
                     <button style={btnGhost} disabled={busy || !canModerate} onClick={() => doHide(c, false)}>
                       {busy ? "…" : "Unhide"}
                     </button>
-                    <button style={{ ...btnGhost, color: "#dc2626", borderColor: "rgba(220,38,38,0.4)" }} disabled={busy} onClick={() => setConfirmDeleteId(c.id)}>
+                    <button style={{ ...btnGhost, color: "#dc2f4a", borderColor: "rgba(220,38,38,0.4)" }} disabled={busy} onClick={() => setConfirmDeleteId(c.id)}>
                       Delete…
                     </button>
                   </div>
@@ -349,7 +349,7 @@ export default function CommentsPage() {
                       This permanently deletes the comment from Meta — cannot be undone. Hiding is reversible; this is not.
                     </div>
                     <div style={{ display: "flex", gap: "8px" }}>
-                      <button style={btn("#dc2626")} disabled={busy || !canModerate} onClick={() => doDelete(c)}>
+                      <button style={btn("#dc2f4a")} disabled={busy || !canModerate} onClick={() => doDelete(c)}>
                         {busy ? "…" : "Yes, permanently delete"}
                       </button>
                       <button style={btnGhost} onClick={() => setConfirmDeleteId(null)}>Cancel</button>

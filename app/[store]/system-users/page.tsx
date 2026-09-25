@@ -15,10 +15,10 @@ interface UserRow {
   lastLoginAt: string | null;
 }
 
-const card: React.CSSProperties = { background: "#ffffff", border: "1px solid #e7e9ef", borderRadius: "12px" };
-const inputStyle: React.CSSProperties = { width: "100%", background: "#f8f9fb", border: "1px solid #d8dbe3", borderRadius: "8px", padding: "9px 11px", color: "#1e293b", fontSize: "13px", outline: "none", boxSizing: "border-box" };
-const btnPrimary: React.CSSProperties = { padding: "9px 16px", borderRadius: "8px", border: "none", background: "#4f46e5", color: "white", fontSize: "13px", fontWeight: 600, cursor: "pointer" };
-const btnGhost: React.CSSProperties = { padding: "8px 14px", borderRadius: "8px", border: "1px solid #d8dbe3", background: "transparent", color: "#52607a", fontSize: "12px", fontWeight: 600, cursor: "pointer" };
+const card: React.CSSProperties = { background: "#ffffff", border: "1px solid #e6e9f1", borderRadius: "12px" };
+const inputStyle: React.CSSProperties = { width: "100%", background: "#f7f8fc", border: "1px solid #d6dbe6", borderRadius: "8px", padding: "9px 11px", color: "#101a33", fontSize: "13px", outline: "none", boxSizing: "border-box" };
+const btnPrimary: React.CSSProperties = { padding: "9px 16px", borderRadius: "8px", border: "none", background: "#4a54e1", color: "white", fontSize: "13px", fontWeight: 600, cursor: "pointer" };
+const btnGhost: React.CSSProperties = { padding: "8px 14px", borderRadius: "8px", border: "1px solid #d6dbe6", background: "transparent", color: "#4a5670", fontSize: "12px", fontWeight: 600, cursor: "pointer" };
 
 function ModuleChecklist({ role, selected, onChange }: { role: "admin" | "employee"; selected: ModuleKey[]; onChange: (m: ModuleKey[]) => void }) {
   const list = role === "admin" ? ALL_MODULES : EMPLOYEE_ASSIGNABLE_MODULES;
@@ -27,7 +27,7 @@ function ModuleChecklist({ role, selected, onChange }: { role: "admin" | "employ
       {list.map((m) => {
         const checked = role === "admin" ? true : selected.includes(m.key);
         return (
-          <label key={m.key} style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13px", color: role === "admin" ? "#94a0b8" : "#1e293b", cursor: role === "admin" ? "default" : "pointer" }}>
+          <label key={m.key} style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "13px", color: role === "admin" ? "#8a94aa" : "#101a33", cursor: role === "admin" ? "default" : "pointer" }}>
             <input
               type="checkbox"
               checked={checked}
@@ -50,8 +50,8 @@ function Modal({ title, onClose, children, width = "460px" }: { title: string; o
     <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 100, padding: "20px" }}>
       <div onClick={(e) => e.stopPropagation()} style={{ background: "#ffffff", borderRadius: "12px", padding: "22px", width, maxWidth: "95vw", maxHeight: "88vh", overflowY: "auto", boxSizing: "border-box" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
-          <div style={{ fontSize: "15px", fontWeight: 700, color: "#1e293b" }}>{title}</div>
-          <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", fontSize: "18px", color: "#94a0b8" }}>×</button>
+          <div style={{ fontSize: "15px", fontWeight: 700, color: "#101a33" }}>{title}</div>
+          <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", fontSize: "18px", color: "#8a94aa" }}>×</button>
         </div>
         {children}
       </div>
@@ -194,52 +194,52 @@ export default function SystemUsersPage() {
   }
 
   if (store !== "zyvor") {
-    return <div style={{ padding: "40px", color: "#94a0b8" }}>System Users is only available on the Zyvor dashboard.</div>;
+    return <div style={{ padding: "40px", color: "#8a94aa" }}>System Users is only available on the Zyvor dashboard.</div>;
   }
 
   return (
     <div style={{ padding: "24px 20px", maxWidth: "1100px", margin: "0 auto" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "18px", flexWrap: "wrap", gap: "10px" }}>
         <div>
-          <h1 style={{ fontSize: "20px", fontWeight: 700, color: "#1e293b", margin: 0 }}>System Users</h1>
-          <p style={{ fontSize: "12px", color: "#94a0b8", marginTop: "3px" }}>Create accounts and control exactly which modules each person can access.</p>
+          <h1 style={{ fontSize: "24px", fontWeight: 800, color: "#101a33", margin: 0 }}>System Users</h1>
+          <p style={{ fontSize: "12px", color: "#8a94aa", marginTop: "3px" }}>Create accounts and control exactly which modules each person can access.</p>
         </div>
         <button style={btnPrimary} onClick={openCreate}>+ New User</button>
       </div>
 
-      {error && <div style={{ background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.25)", borderRadius: "8px", padding: "10px 12px", fontSize: "13px", color: "#dc2626", marginBottom: "14px" }}>{error}</div>}
+      {error && <div style={{ background: "rgba(220, 47, 74,0.08)", border: "1px solid rgba(220, 47, 74,0.25)", borderRadius: "8px", padding: "10px 12px", fontSize: "13px", color: "#dc2f4a", marginBottom: "14px" }}>{error}</div>}
 
       <div style={{ ...card, overflow: "hidden" }}>
         <div style={{ overflowX: "auto" }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
             <thead>
-              <tr style={{ background: "#f8f9fb", borderBottom: "1px solid #e7e9ef" }}>
+              <tr style={{ background: "#f7f8fc", borderBottom: "1px solid #e6e9f1" }}>
                 {["Email", "Name", "Login", "Role", "Status", "Modules", "Last Login", "Actions"].map((h) => (
-                  <th key={h} style={{ textAlign: "left", padding: "10px 14px", fontWeight: 600, color: "#94a0b8", fontSize: "11px", textTransform: "uppercase" }}>{h}</th>
+                  <th key={h} style={{ textAlign: "left", padding: "10px 14px", fontWeight: 600, color: "#8a94aa", fontSize: "11px", textTransform: "uppercase" }}>{h}</th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {users === null ? (
-                <tr><td colSpan={8} style={{ padding: "20px", textAlign: "center", color: "#94a0b8" }}>Loading…</td></tr>
+                <tr><td colSpan={8} style={{ padding: "20px", textAlign: "center", color: "#8a94aa" }}>Loading…</td></tr>
               ) : users.length === 0 ? (
-                <tr><td colSpan={8} style={{ padding: "20px", textAlign: "center", color: "#94a0b8" }}>No users yet.</td></tr>
+                <tr><td colSpan={8} style={{ padding: "20px", textAlign: "center", color: "#8a94aa" }}>No users yet.</td></tr>
               ) : (
                 users.map((u) => (
-                  <tr key={u.id} style={{ borderBottom: "1px solid #e7e9ef" }}>
-                    <td style={{ padding: "10px 14px", color: "#1e293b", fontWeight: 600, whiteSpace: "nowrap" }}>{u.email}</td>
-                    <td style={{ padding: "10px 14px", color: "#52607a", whiteSpace: "nowrap" }}>{u.name || "—"}</td>
-                    <td style={{ padding: "10px 14px", color: "#52607a", whiteSpace: "nowrap" }}>{u.hasPassword ? "Password + OTP" : "OTP only"}</td>
+                  <tr key={u.id} style={{ borderBottom: "1px solid #e6e9f1" }}>
+                    <td style={{ padding: "10px 14px", color: "#101a33", fontWeight: 600, whiteSpace: "nowrap" }}>{u.email}</td>
+                    <td style={{ padding: "10px 14px", color: "#4a5670", whiteSpace: "nowrap" }}>{u.name || "—"}</td>
+                    <td style={{ padding: "10px 14px", color: "#4a5670", whiteSpace: "nowrap" }}>{u.hasPassword ? "Password + OTP" : "OTP only"}</td>
                     <td style={{ padding: "10px 14px", textTransform: "capitalize" }}>{u.role}</td>
                     <td style={{ padding: "10px 14px" }}>
-                      <span style={{ padding: "2px 8px", borderRadius: "20px", fontSize: "11px", fontWeight: 600, background: u.status === "active" ? "rgba(16,185,129,0.12)" : "rgba(239,68,68,0.08)", color: u.status === "active" ? "#059669" : "#dc2626" }}>
+                      <span style={{ padding: "2px 8px", borderRadius: "20px", fontSize: "11px", fontWeight: 600, background: u.status === "active" ? "rgba(15, 153, 96,0.12)" : "rgba(220, 47, 74,0.08)", color: u.status === "active" ? "#0f9960" : "#dc2f4a" }}>
                         {u.status}
                       </span>
                     </td>
-                    <td style={{ padding: "10px 14px", color: "#52607a", maxWidth: "260px" }}>
+                    <td style={{ padding: "10px 14px", color: "#4a5670", maxWidth: "260px" }}>
                       {u.role === "admin" ? "All modules" : (u.modules ?? []).map((m) => ALL_MODULES.find((x) => x.key === m)?.label ?? m).join(", ") || "—"}
                     </td>
-                    <td style={{ padding: "10px 14px", color: "#94a0b8", whiteSpace: "nowrap" }}>
+                    <td style={{ padding: "10px 14px", color: "#8a94aa", whiteSpace: "nowrap" }}>
                       {u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "2-digit" }) : "Never"}
                     </td>
                     <td style={{ padding: "10px 14px", whiteSpace: "nowrap" }}>
@@ -247,7 +247,7 @@ export default function SystemUsersPage() {
                         <button style={btnGhost} onClick={() => openEdit(u)}>Edit</button>
                         <button style={btnGhost} onClick={() => { setResettingId(u.id); setResetPassword(""); }}>Reset Pwd</button>
                         <button style={btnGhost} onClick={() => toggleStatus(u)}>{u.status === "active" ? "Disable" : "Enable"}</button>
-                        <button style={{ ...btnGhost, color: "#dc2626", borderColor: "rgba(239,68,68,0.3)" }} onClick={() => removeUser(u)}>Delete</button>
+                        <button style={{ ...btnGhost, color: "#dc2f4a", borderColor: "rgba(220, 47, 74,0.3)" }} onClick={() => removeUser(u)}>Delete</button>
                       </div>
                     </td>
                   </tr>
@@ -262,19 +262,19 @@ export default function SystemUsersPage() {
         <Modal title="New User" onClose={() => setCreating(false)}>
           <form onSubmit={submitCreate} style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
             <div>
-              <label style={{ fontSize: "11px", fontWeight: 600, color: "#52607a", display: "block", marginBottom: "4px" }}>EMAIL</label>
+              <label style={{ fontSize: "11px", fontWeight: 600, color: "#4a5670", display: "block", marginBottom: "4px" }}>EMAIL</label>
               <input type="email" required value={formEmail} onChange={(e) => setFormEmail(e.target.value)} style={inputStyle} />
             </div>
             <div>
-              <label style={{ fontSize: "11px", fontWeight: 600, color: "#52607a", display: "block", marginBottom: "4px" }}>NAME</label>
+              <label style={{ fontSize: "11px", fontWeight: 600, color: "#4a5670", display: "block", marginBottom: "4px" }}>NAME</label>
               <input type="text" value={formName} onChange={(e) => setFormName(e.target.value)} style={inputStyle} placeholder="Optional" />
             </div>
             <div>
-              <label style={{ fontSize: "11px", fontWeight: 600, color: "#52607a", display: "block", marginBottom: "4px" }}>INITIAL PASSWORD</label>
+              <label style={{ fontSize: "11px", fontWeight: 600, color: "#4a5670", display: "block", marginBottom: "4px" }}>INITIAL PASSWORD</label>
               <input type="text" minLength={8} value={formPassword} onChange={(e) => setFormPassword(e.target.value)} style={inputStyle} placeholder="Leave blank for OTP-only login" />
             </div>
             <div>
-              <label style={{ fontSize: "11px", fontWeight: 600, color: "#52607a", display: "block", marginBottom: "4px" }}>ROLE</label>
+              <label style={{ fontSize: "11px", fontWeight: 600, color: "#4a5670", display: "block", marginBottom: "4px" }}>ROLE</label>
               <select
                 value={formRole}
                 onChange={(e) => {
@@ -289,7 +289,7 @@ export default function SystemUsersPage() {
               </select>
             </div>
             <div>
-              <label style={{ fontSize: "11px", fontWeight: 600, color: "#52607a", display: "block", marginBottom: "8px" }}>MODULES</label>
+              <label style={{ fontSize: "11px", fontWeight: 600, color: "#4a5670", display: "block", marginBottom: "8px" }}>MODULES</label>
               <ModuleChecklist role={formRole} selected={formModules} onChange={setFormModules} />
             </div>
             <button type="submit" disabled={saving} style={{ ...btnPrimary, marginTop: "4px" }}>{saving ? "Creating…" : "Create User"}</button>
@@ -301,7 +301,7 @@ export default function SystemUsersPage() {
         <Modal title={`Edit — ${formEmail}`} onClose={() => setEditingId(null)}>
           <form onSubmit={submitEdit} style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
             <div>
-              <label style={{ fontSize: "11px", fontWeight: 600, color: "#52607a", display: "block", marginBottom: "4px" }}>ROLE</label>
+              <label style={{ fontSize: "11px", fontWeight: 600, color: "#4a5670", display: "block", marginBottom: "4px" }}>ROLE</label>
               <select
                 value={formRole}
                 onChange={(e) => {
@@ -316,7 +316,7 @@ export default function SystemUsersPage() {
               </select>
             </div>
             <div>
-              <label style={{ fontSize: "11px", fontWeight: 600, color: "#52607a", display: "block", marginBottom: "8px" }}>MODULES</label>
+              <label style={{ fontSize: "11px", fontWeight: 600, color: "#4a5670", display: "block", marginBottom: "8px" }}>MODULES</label>
               <ModuleChecklist role={formRole} selected={formModules} onChange={setFormModules} />
             </div>
             <button type="submit" disabled={saving} style={{ ...btnPrimary, marginTop: "4px" }}>{saving ? "Saving…" : "Save Changes"}</button>
@@ -328,7 +328,7 @@ export default function SystemUsersPage() {
         <Modal title="Reset Password" onClose={() => setResettingId(null)} width="380px">
           <form onSubmit={submitReset} style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
             <div>
-              <label style={{ fontSize: "11px", fontWeight: 600, color: "#52607a", display: "block", marginBottom: "4px" }}>NEW PASSWORD</label>
+              <label style={{ fontSize: "11px", fontWeight: 600, color: "#4a5670", display: "block", marginBottom: "4px" }}>NEW PASSWORD</label>
               <input type="text" required minLength={8} value={resetPassword} onChange={(e) => setResetPassword(e.target.value)} style={inputStyle} placeholder="At least 8 characters" />
             </div>
             <button type="submit" disabled={saving} style={btnPrimary}>{saving ? "Saving…" : "Reset Password"}</button>

@@ -17,7 +17,7 @@ function TypingDots() {
       {[0, 1, 2].map((i) => (
         <span key={i} style={{
           width: "5px", height: "5px", borderRadius: "50%",
-          background: "#4f46e5", display: "inline-block",
+          background: "#4a54e1", display: "inline-block",
           animation: "chatdot 1.2s infinite",
           animationDelay: `${i * 0.2}s`,
         }} />
@@ -37,20 +37,20 @@ function MsgBubble({ msg }: { msg: Msg }) {
       {!isUser && (
         <div style={{
           width: "26px", height: "26px", borderRadius: "50%",
-          background: "linear-gradient(135deg,#4f46e5,#7c3aed)",
+          background: "linear-gradient(135deg,#4a54e1,#7c3aed)",
           display: "flex", alignItems: "center", justifyContent: "center",
           fontSize: "12px", flexShrink: 0, marginRight: "8px", marginTop: "2px",
         }}>✦</div>
       )}
       <div style={{
         maxWidth: "78%",
-        background: isUser ? "#4f46e5" : "#ffffff",
-        border: isUser ? "none" : "1px solid #e7e9ef",
+        background: isUser ? "#4a54e1" : "#ffffff",
+        border: isUser ? "none" : "1px solid #e6e9f1",
         borderRadius: isUser ? "16px 16px 4px 16px" : "4px 16px 16px 16px",
         padding: "9px 13px",
         fontSize: "13px",
         lineHeight: "1.55",
-        color: "#1e293b",
+        color: "#101a33",
         whiteSpace: "pre-wrap",
         wordBreak: "break-word",
       }}>
@@ -157,9 +157,9 @@ export default function ChatBot() {
           0%,80%,100%{opacity:.2;transform:scale(.8)}
           40%{opacity:1;transform:scale(1)}
         }
-        .chat-input:focus{outline:none;border-color:#4f46e5 !important;}
-        .chat-send:hover{background:#4f46e5 !important;}
-        .chat-send:disabled{background:#d8dbe3 !important;cursor:not-allowed;}
+        .chat-input:focus{outline:none;border-color:#4a54e1 !important;}
+        .chat-send:hover{background:#4a54e1 !important;}
+        .chat-send:disabled{background:#d6dbe6 !important;cursor:not-allowed;}
         .chat-fab:hover{transform:scale(1.08);}
         .chat-panel{animation:chatSlideUp .2s ease;}
         @keyframes chatSlideUp{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:translateY(0)}}
@@ -182,10 +182,10 @@ export default function ChatBot() {
         style={{
           position: "fixed", bottom: "24px", right: "24px", zIndex: 9998,
           width: "52px", height: "52px", borderRadius: "50%",
-          background: "linear-gradient(135deg,#4f46e5,#7c3aed)",
+          background: "linear-gradient(135deg,#4a54e1,#7c3aed)",
           border: "none", cursor: "pointer", color: "white",
           fontSize: "22px", display: "flex", alignItems: "center", justifyContent: "center",
-          boxShadow: "0 4px 20px rgba(79, 70, 229,0.5)",
+          boxShadow: "0 4px 20px rgba(74, 84, 225,0.5)",
           transition: "transform .15s",
         }}
       >
@@ -199,7 +199,7 @@ export default function ChatBot() {
           style={{
             position: "fixed", bottom: "88px", right: "24px", zIndex: 9997,
             width: "380px", height: "560px",
-            background: "#f8f9fb", border: "1px solid #d8dbe3",
+            background: "#f7f8fc", border: "1px solid #d6dbe6",
             borderRadius: "16px", display: "flex", flexDirection: "column",
             boxShadow: "0 8px 40px rgba(16, 24, 40, 0.12)",
             overflow: "hidden",
@@ -207,33 +207,33 @@ export default function ChatBot() {
         >
           {/* Header */}
           <div style={{
-            padding: "14px 16px", borderBottom: "1px solid #e7e9ef",
-            background: "#f8f9fb", display: "flex", alignItems: "center", gap: "10px",
+            padding: "14px 16px", borderBottom: "1px solid #e6e9f1",
+            background: "#f7f8fc", display: "flex", alignItems: "center", gap: "10px",
           }}>
             <div style={{
               width: "30px", height: "30px", borderRadius: "50%",
-              background: "linear-gradient(135deg,#4f46e5,#7c3aed)",
+              background: "linear-gradient(135deg,#4a54e1,#7c3aed)",
               display: "flex", alignItems: "center", justifyContent: "center",
               fontSize: "14px", flexShrink: 0,
             }}>✦</div>
             <div>
-              <div style={{ fontSize: "13px", fontWeight: 700, color: "#1e293b" }}>Towish AI</div>
-              <div style={{ fontSize: "11px", color: "#94a0b8" }}>Ops assistant · live DB access</div>
+              <div style={{ fontSize: "13px", fontWeight: 700, color: "#101a33" }}>Towish AI</div>
+              <div style={{ fontSize: "11px", color: "#8a94aa" }}>Ops assistant · live DB access</div>
             </div>
             <div style={{ marginLeft: "auto", display: "flex", gap: "8px", alignItems: "center" }}>
-              <div style={{ width: "7px", height: "7px", borderRadius: "50%", background: "#059669" }} />
-              <span style={{ fontSize: "11px", color: "#059669" }}>Online</span>
+              <div style={{ width: "7px", height: "7px", borderRadius: "50%", background: "#0f9960" }} />
+              <span style={{ fontSize: "11px", color: "#0f9960" }}>Online</span>
             </div>
           </div>
 
           {/* Messages */}
           <div style={{ flex: 1, overflowY: "auto", padding: "14px 12px", scrollbarWidth: "thin" }}>
             {!loaded ? (
-              <div style={{ textAlign: "center", color: "#94a0b8", fontSize: "12px", paddingTop: "40px" }}>
+              <div style={{ textAlign: "center", color: "#8a94aa", fontSize: "12px", paddingTop: "40px" }}>
                 Loading history…
               </div>
             ) : messages.length === 0 && !streamText ? (
-              <div style={{ textAlign: "center", color: "#94a0b8", fontSize: "12px", paddingTop: "40px", lineHeight: 1.8 }}>
+              <div style={{ textAlign: "center", color: "#8a94aa", fontSize: "12px", paddingTop: "40px", lineHeight: 1.8 }}>
                 <div style={{ fontSize: "28px", marginBottom: "10px" }}>✦</div>
                 <div>Ask me anything about Towish.</div>
                 <div>Orders, revenue, ad spend, shipments, P&L…</div>
@@ -245,14 +245,14 @@ export default function ChatBot() {
                   <div style={{ display: "flex", justifyContent: "flex-start", marginBottom: "10px" }}>
                     <div style={{
                       width: "26px", height: "26px", borderRadius: "50%",
-                      background: "linear-gradient(135deg,#4f46e5,#7c3aed)",
+                      background: "linear-gradient(135deg,#4a54e1,#7c3aed)",
                       display: "flex", alignItems: "center", justifyContent: "center",
                       fontSize: "12px", flexShrink: 0, marginRight: "8px", marginTop: "2px",
                     }}>✦</div>
                     <div style={{
-                      maxWidth: "78%", background: "#ffffff", border: "1px solid #e7e9ef",
+                      maxWidth: "78%", background: "#ffffff", border: "1px solid #e6e9f1",
                       borderRadius: "4px 16px 16px 16px", padding: "9px 13px",
-                      fontSize: "13px", lineHeight: "1.55", color: "#1e293b",
+                      fontSize: "13px", lineHeight: "1.55", color: "#101a33",
                       whiteSpace: "pre-wrap", wordBreak: "break-word",
                     }}>
                       {streamText || <TypingDots />}
@@ -265,7 +265,7 @@ export default function ChatBot() {
           </div>
 
           {/* Input */}
-          <div style={{ padding: "10px 12px", borderTop: "1px solid #e7e9ef", background: "#f8f9fb" }}>
+          <div style={{ padding: "10px 12px", borderTop: "1px solid #e6e9f1", background: "#f7f8fc" }}>
             <div style={{ display: "flex", gap: "8px", alignItems: "flex-end" }}>
               <textarea
                 ref={inputRef}
@@ -295,9 +295,9 @@ export default function ChatBot() {
                 rows={1}
                 disabled={streaming}
                 style={{
-                  flex: 1, background: "#ffffff", border: "1px solid #d8dbe3",
+                  flex: 1, background: "#ffffff", border: "1px solid #d6dbe6",
                   borderRadius: "10px", padding: "9px 12px",
-                  color: "#1e293b", fontSize: "13px", resize: "none",
+                  color: "#101a33", fontSize: "13px", resize: "none",
                   fontFamily: "inherit", lineHeight: "1.4", maxHeight: "100px",
                   overflowY: "auto",
                 }}
@@ -308,12 +308,12 @@ export default function ChatBot() {
                 disabled={streaming || !input.trim()}
                 style={{
                   padding: "9px 14px", borderRadius: "10px", border: "none",
-                  background: "#4f46e5", color: "white", fontSize: "16px",
+                  background: "#4a54e1", color: "white", fontSize: "16px",
                   cursor: "pointer", transition: "background .15s", flexShrink: 0,
                 }}
               >↑</button>
             </div>
-            <div style={{ fontSize: "10px", color: "#94a0b8", marginTop: "6px", textAlign: "center" }}>
+            <div style={{ fontSize: "10px", color: "#8a94aa", marginTop: "6px", textAlign: "center" }}>
               Enter to send · Shift+Enter for newline · All history saved
             </div>
           </div>

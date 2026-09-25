@@ -1,7 +1,7 @@
 "use client";
 import { useState, useEffect, useMemo, useCallback } from "react";
 import {
-  LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid,
+  LineChart, Line, Bar, ComposedChart, XAxis, YAxis, CartesianGrid,
   Tooltip, Legend, ResponsiveContainer, ReferenceLine,
 } from "recharts";
 import { inr, inrK, pct, fmtDate, todayIST } from "@/lib/format";
@@ -10,25 +10,26 @@ import DateRangePicker from "@/app/components/DateRangePicker";
 import type { MetaDailyInsight } from "@/lib/meta";
 import type { DailyRow } from "@/lib/data";
 import type { AdvisorAnalysis, AdHealthEntry } from "@/lib/metaAdvisor";
+import StatTile from "@/app/components/StatTile";
 
 function cppColor(cpp: number): string {
-  if (cpp <= 0) return "#94a0b8";
-  if (cpp < 500) return "#059669";
+  if (cpp <= 0) return "#8a94aa";
+  if (cpp < 500) return "#0f9960";
   if (cpp <= 600) return "#b45309";
-  return "#dc2626";
+  return "#dc2f4a";
 }
 
 function roasColor(roas: number): string {
-  if (roas >= 4) return "#059669";
+  if (roas >= 4) return "#0f9960";
   if (roas >= 3) return "#b45309";
-  return "#dc2626";
+  return "#dc2f4a";
 }
 
 const HEALTH_CONFIG = {
-  excellent: { label: "Excellent", color: "#059669", bg: "rgba(16,185,129,0.12)", border: "rgba(16,185,129,0.3)", dot: "●" },
-  good:      { label: "Good",      color: "#4f46e5", bg: "rgba(79, 70, 229,0.12)", border: "rgba(79, 70, 229,0.3)", dot: "●" },
+  excellent: { label: "Excellent", color: "#0f9960", bg: "rgba(15, 153, 96,0.12)", border: "rgba(15, 153, 96,0.3)", dot: "●" },
+  good:      { label: "Good",      color: "#4a54e1", bg: "rgba(74, 84, 225,0.12)", border: "rgba(74, 84, 225,0.3)", dot: "●" },
   warning:   { label: "Warning",   color: "#b45309", bg: "rgba(245,158,11,0.12)", border: "rgba(245,158,11,0.3)", dot: "●" },
-  critical:  { label: "Critical",  color: "#dc2626", bg: "rgba(239,68,68,0.12)",  border: "rgba(239,68,68,0.3)",  dot: "●" },
+  critical:  { label: "Critical",  color: "#dc2f4a", bg: "rgba(220, 47, 74,0.12)",  border: "rgba(220, 47, 74,0.3)",  dot: "●" },
 };
 
 function HealthBadge({ health }: { health: AdHealthEntry["health"] }) {
@@ -49,7 +50,7 @@ function ScoreBar({ score, health }: { score: number; health: AdHealthEntry["hea
   const cfg = HEALTH_CONFIG[health] ?? HEALTH_CONFIG.good;
   return (
     <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-      <div style={{ flex: 1, height: "5px", background: "#e7e9ef", borderRadius: "3px", overflow: "hidden" }}>
+      <div style={{ flex: 1, height: "5px", background: "#e6e9f1", borderRadius: "3px", overflow: "hidden" }}>
         <div style={{ height: "100%", width: `${score}%`, background: cfg.color, borderRadius: "3px", transition: "width 0.6s ease" }} />
       </div>
       <span style={{ fontSize: "11px", color: cfg.color, fontWeight: 700, minWidth: "28px" }}>{score}</span>
@@ -57,23 +58,17 @@ function ScoreBar({ score, health }: { score: number; health: AdHealthEntry["hea
   );
 }
 
-function KPICard({ label, value, sub, accent }: { label: string; value: string; sub?: string; accent: string }) {
-  return (
-    <div style={{ background: "#ffffff", border: "1px solid #e7e9ef", borderRadius: "12px", padding: "18px 20px", borderTop: `2px solid ${accent}` }}>
-      <div style={{ fontSize: "11px", letterSpacing: "0.07em", textTransform: "uppercase", color: "#94a0b8", marginBottom: "7px", fontWeight: 600 }}>{label}</div>
-      <div style={{ fontSize: "26px", fontWeight: 700, color: "#1e293b", letterSpacing: "-0.02em", lineHeight: 1 }}>{value}</div>
-      {sub && <div style={{ fontSize: "12px", color: "#52607a", marginTop: "5px" }}>{sub}</div>}
-    </div>
-  );
+function KPICard(props: { label: string; value: string; sub?: string; accent: string }) {
+  return <StatTile {...props} />;
 }
 
 function Section({ title, sub, children, headerRight }: { title: string; sub?: string; children: React.ReactNode; headerRight?: React.ReactNode }) {
   return (
-    <div style={{ background: "#ffffff", border: "1px solid #e7e9ef", borderRadius: "12px", overflow: "hidden" }}>
-      <div style={{ padding: "14px 18px", borderBottom: "1px solid #e7e9ef", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+    <div style={{ background: "#ffffff", border: "1px solid #e6e9f1", borderRadius: "12px", overflow: "hidden" }}>
+      <div style={{ padding: "14px 18px", borderBottom: "1px solid #e6e9f1", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
         <div>
-          <div style={{ fontSize: "14px", fontWeight: 600, color: "#1e293b" }}>{title}</div>
-          {sub && <div style={{ fontSize: "11px", color: "#94a0b8", marginTop: "2px" }}>{sub}</div>}
+          <div style={{ fontSize: "14px", fontWeight: 600, color: "#101a33" }}>{title}</div>
+          {sub && <div style={{ fontSize: "11px", color: "#8a94aa", marginTop: "2px" }}>{sub}</div>}
         </div>
         {headerRight}
       </div>
@@ -85,11 +80,13 @@ function Section({ title, sub, children, headerRight }: { title: string; sub?: s
 function ChartTooltip({ active, payload, label }: { active?: boolean; payload?: { color: string; name: string; value: number }[]; label?: string }) {
   if (!active || !payload?.length) return null;
   return (
-    <div style={{ background: "#ffffff", border: "1px solid #d8dbe3", borderRadius: "8px", padding: "10px 14px", fontSize: "12px" }}>
-      <p style={{ color: "#52607a", marginBottom: "6px", fontWeight: 600 }}>{label}</p>
+    <div style={{ background: "#ffffff", border: "1px solid #e6e9f1", borderRadius: "12px", padding: "10px 14px", fontSize: "12px", boxShadow: "0 8px 24px rgba(16,26,51,0.12)", minWidth: "150px" }}>
+      <p style={{ color: "#101a33", marginBottom: "6px", fontWeight: 700 }}>{label}</p>
       {payload.map((p, i) => (
-        <p key={i} style={{ color: p.color, margin: "2px 0" }}>
-          {p.name}: <strong>{p.name === "CTR" ? pct(p.value) : p.name.includes("ROAS") ? `${p.value.toFixed(2)}x` : inr(p.value)}</strong>
+        <p key={i} style={{ display: "flex", alignItems: "center", gap: "8px", color: "#4a5670", margin: "3px 0" }}>
+          <span style={{ width: "8px", height: "8px", borderRadius: "2px", background: p.color, flexShrink: 0 }} />
+          <span style={{ flex: 1 }}>{p.name}</span>
+          <strong style={{ color: "#101a33" }}>{p.name === "CTR" ? pct(p.value) : p.name.includes("ROAS") ? `${p.value.toFixed(2)}x` : inr(p.value)}</strong>
         </p>
       ))}
     </div>
@@ -147,12 +144,12 @@ function AdHealthSection() {
             max={today}
             onChange={(e) => { if (e.target.value) setSelectedDate(e.target.value); }}
             style={{
-              background: "#f8f9fb", border: "1px solid #d8dbe3", borderRadius: "7px",
-              padding: "5px 10px", color: "#1e293b", fontSize: "12px", cursor: "pointer",
+              background: "#f7f8fc", border: "1px solid #d6dbe6", borderRadius: "7px",
+              padding: "5px 10px", color: "#101a33", fontSize: "12px", cursor: "pointer",
             }}
           />
           {logExists && (
-            <span style={{ fontSize: "11px", color: "#059669", fontWeight: 600 }}>✓ Log saved</span>
+            <span style={{ fontSize: "11px", color: "#0f9960", fontWeight: 600 }}>✓ Log saved</span>
           )}
           {analysis && overallCfg && (
             <span style={{ fontSize: "12px", color: overallCfg.color, fontWeight: 600 }}>
@@ -163,10 +160,10 @@ function AdHealthSection() {
             onClick={() => loadAnalysis(true, selectedDate)}
             disabled={analyzing}
             style={{
-              background: analyzing ? "#e7e9ef" : "rgba(79, 70, 229,0.15)",
-              border: "1px solid rgba(79, 70, 229,0.4)",
+              background: analyzing ? "#e6e9f1" : "rgba(74, 84, 225,0.15)",
+              border: "1px solid rgba(74, 84, 225,0.4)",
               borderRadius: "8px", padding: "5px 12px",
-              color: analyzing ? "#94a0b8" : "#4f46e5",
+              color: analyzing ? "#8a94aa" : "#4a54e1",
               fontSize: "11px", fontWeight: 600, cursor: analyzing ? "not-allowed" : "pointer",
             }}
           >
@@ -176,13 +173,13 @@ function AdHealthSection() {
       }
     >
       {loading ? (
-        <div style={{ padding: "32px", textAlign: "center", color: "#94a0b8", fontSize: "13px" }}>
+        <div style={{ padding: "32px", textAlign: "center", color: "#8a94aa", fontSize: "13px" }}>
           Fetching AI analysis for {selectedDate}…
         </div>
       ) : err ? (
         <div style={{ padding: "20px" }}>
           <span style={{ color: "#b45309", fontSize: "13px" }}>⚠ {err}</span>
-          <div style={{ fontSize: "12px", color: "#94a0b8", marginTop: "6px" }}>
+          <div style={{ fontSize: "12px", color: "#8a94aa", marginTop: "6px" }}>
             Meta data for {selectedDate} must be synced first (nightly cron runs at midnight IST, or sync manually).
           </div>
         </div>
@@ -194,7 +191,7 @@ function AdHealthSection() {
               <thead>
                 <tr>
                   {["Ad Name", "Campaign → Ad Set", "Brand", "Health", "Score", "Spend", "CTR", "CPM", "CPC", "CPP", "Purchases"].map((h) => (
-                    <th key={h} style={{ textAlign: "left", padding: "10px 14px", fontSize: "11px", fontWeight: 600, letterSpacing: "0.05em", textTransform: "uppercase", color: "#94a0b8", borderBottom: "1px solid #e7e9ef", whiteSpace: "nowrap" }}>
+                    <th key={h} style={{ textAlign: "left", padding: "10px 14px", fontSize: "11px", fontWeight: 600, letterSpacing: "0.05em", textTransform: "uppercase", color: "#8a94aa", borderBottom: "1px solid #e6e9f1", whiteSpace: "nowrap" }}>
                       {h}
                     </th>
                   ))}
@@ -202,21 +199,21 @@ function AdHealthSection() {
               </thead>
               <tbody>
                 {analysis.ads.map((ad) => (
-                  <tr key={ad.id} style={{ borderBottom: "1px solid #e7e9ef" }}>
+                  <tr key={ad.id} style={{ borderBottom: "1px solid #e6e9f1" }}>
                     <td style={{ padding: "12px 14px" }}>
-                      <div style={{ fontSize: "13px", fontWeight: 600, color: "#1e293b" }}>{ad.name}</div>
+                      <div style={{ fontSize: "13px", fontWeight: 600, color: "#101a33" }}>{ad.name}</div>
                       {(ad as any).health_reason && (
-                        <div style={{ fontSize: "11px", color: "#94a0b8", marginTop: "3px" }}>{(ad as any).health_reason}</div>
+                        <div style={{ fontSize: "11px", color: "#8a94aa", marginTop: "3px" }}>{(ad as any).health_reason}</div>
                       )}
                     </td>
                     <td style={{ padding: "12px 14px" }}>
-                      <div style={{ fontSize: "12px", color: "#94a0b8" }}>{ad.campaignName}</div>
+                      <div style={{ fontSize: "12px", color: "#8a94aa" }}>{ad.campaignName}</div>
                       {ad.adSetName && (
-                        <div style={{ fontSize: "11px", color: "#94a0b8", marginTop: "2px" }}>↳ {ad.adSetName}</div>
+                        <div style={{ fontSize: "11px", color: "#8a94aa", marginTop: "2px" }}>↳ {ad.adSetName}</div>
                       )}
                     </td>
                     <td style={{ padding: "12px 14px" }}>
-                      <span style={{ fontSize: "11px", fontWeight: 600, color: ad.brand === "towish" ? "#4f46e5" : "#b45309", background: ad.brand === "towish" ? "rgba(79, 70, 229,0.1)" : "rgba(245,158,11,0.1)", border: `1px solid ${ad.brand === "towish" ? "rgba(79, 70, 229,0.3)" : "rgba(245,158,11,0.3)"}`, borderRadius: "12px", padding: "2px 8px" }}>
+                      <span style={{ fontSize: "11px", fontWeight: 600, color: ad.brand === "towish" ? "#4a54e1" : "#b45309", background: ad.brand === "towish" ? "rgba(74, 84, 225,0.1)" : "rgba(245,158,11,0.1)", border: `1px solid ${ad.brand === "towish" ? "rgba(74, 84, 225,0.3)" : "rgba(245,158,11,0.3)"}`, borderRadius: "12px", padding: "2px 8px" }}>
                         {ad.brand === "towish" ? "Towish" : "Shukham"}
                       </span>
                     </td>
@@ -225,59 +222,59 @@ function AdHealthSection() {
                       <ScoreBar score={ad.score} health={ad.health} />
                     </td>
                     <td style={{ padding: "12px 14px", fontSize: "13px", fontWeight: 600, color: "#b45309" }}>{inr(ad.spend)}</td>
-                    <td style={{ padding: "12px 14px", fontSize: "13px", color: ad.ctr >= 4 ? "#059669" : ad.ctr >= 2 ? "#52607a" : "#dc2626" }}>{ad.ctr.toFixed(2)}%</td>
-                    <td style={{ padding: "12px 14px", fontSize: "13px", color: ad.cpm < 250 ? "#059669" : ad.cpm < 500 ? "#52607a" : "#dc2626" }}>{inr(ad.cpm)}</td>
-                    <td style={{ padding: "12px 14px", fontSize: "13px", color: ad.cpc < 10 ? "#059669" : ad.cpc < 20 ? "#52607a" : "#dc2626" }}>{inr(ad.cpc)}</td>
+                    <td style={{ padding: "12px 14px", fontSize: "13px", color: ad.ctr >= 4 ? "#0f9960" : ad.ctr >= 2 ? "#4a5670" : "#dc2f4a" }}>{ad.ctr.toFixed(2)}%</td>
+                    <td style={{ padding: "12px 14px", fontSize: "13px", color: ad.cpm < 250 ? "#0f9960" : ad.cpm < 500 ? "#4a5670" : "#dc2f4a" }}>{inr(ad.cpm)}</td>
+                    <td style={{ padding: "12px 14px", fontSize: "13px", color: ad.cpc < 10 ? "#0f9960" : ad.cpc < 20 ? "#4a5670" : "#dc2f4a" }}>{inr(ad.cpc)}</td>
                     <td style={{ padding: "12px 14px", fontSize: "13px", fontWeight: 600, color: cppColor(ad.cpp) }}>{ad.cpp > 0 ? inr(ad.cpp) : "—"}</td>
-                    <td style={{ padding: "12px 14px", fontSize: "13px", color: "#1e293b", fontWeight: 600 }}>{ad.purchases}</td>
+                    <td style={{ padding: "12px 14px", fontSize: "13px", color: "#101a33", fontWeight: 600 }}>{ad.purchases}</td>
                   </tr>
                 ))}
                 {analysis.ads.length === 0 && (
-                  <tr><td colSpan={10} style={{ padding: "20px 14px", color: "#94a0b8", fontSize: "13px" }}>No campaign data yet</td></tr>
+                  <tr><td colSpan={10} style={{ padding: "20px 14px", color: "#8a94aa", fontSize: "13px" }}>No campaign data yet</td></tr>
                 )}
               </tbody>
             </table>
           </div>
 
           {/* AI Analysis box */}
-          <div style={{ margin: "0", borderTop: "1px solid #e7e9ef", padding: "20px" }}>
+          <div style={{ margin: "0", borderTop: "1px solid #e6e9f1", padding: "20px" }}>
             {/* Summary */}
-            <div style={{ background: "#f8f9fb", border: "1px solid #e7e9ef", borderRadius: "10px", padding: "16px 18px", marginBottom: "16px" }}>
-              <div style={{ fontSize: "11px", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "#94a0b8", marginBottom: "8px" }}>AI Summary</div>
-              <p style={{ fontSize: "13px", color: "#94a0b8", lineHeight: 1.6, margin: 0 }}>{analysis.summary}</p>
-              <div style={{ fontSize: "11px", color: "#94a0b8", marginTop: "8px" }}>
+            <div style={{ background: "#f7f8fc", border: "1px solid #e6e9f1", borderRadius: "10px", padding: "16px 18px", marginBottom: "16px" }}>
+              <div style={{ fontSize: "11px", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "#8a94aa", marginBottom: "8px" }}>AI Summary</div>
+              <p style={{ fontSize: "13px", color: "#8a94aa", lineHeight: 1.6, margin: 0 }}>{analysis.summary}</p>
+              <div style={{ fontSize: "11px", color: "#8a94aa", marginTop: "8px" }}>
                 Generated {new Date(analysis.generatedAt).toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" })} · Thread-aware analysis
               </div>
             </div>
 
             <div className="grid-stack-mobile" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px", marginBottom: "16px" }}>
               {/* What's working */}
-              <div style={{ background: "rgba(16,185,129,0.05)", border: "1px solid rgba(16,185,129,0.2)", borderRadius: "10px", padding: "14px 16px" }}>
-                <div style={{ fontSize: "11px", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "#059669", marginBottom: "10px" }}>
+              <div style={{ background: "rgba(15, 153, 96,0.05)", border: "1px solid rgba(15, 153, 96,0.2)", borderRadius: "10px", padding: "14px 16px" }}>
+                <div style={{ fontSize: "11px", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "#0f9960", marginBottom: "10px" }}>
                   ✓ What&apos;s Working
                 </div>
                 {analysis.positives.length === 0 ? (
-                  <p style={{ fontSize: "12px", color: "#94a0b8", margin: 0 }}>Not enough data yet</p>
+                  <p style={{ fontSize: "12px", color: "#8a94aa", margin: 0 }}>Not enough data yet</p>
                 ) : (
                   <ul style={{ margin: 0, padding: "0 0 0 16px" }}>
                     {analysis.positives.map((p, i) => (
-                      <li key={i} style={{ fontSize: "12px", color: "#94a0b8", lineHeight: 1.6, marginBottom: "4px" }}>{p}</li>
+                      <li key={i} style={{ fontSize: "12px", color: "#8a94aa", lineHeight: 1.6, marginBottom: "4px" }}>{p}</li>
                     ))}
                   </ul>
                 )}
               </div>
 
               {/* What needs attention */}
-              <div style={{ background: "rgba(239,68,68,0.05)", border: "1px solid rgba(239,68,68,0.2)", borderRadius: "10px", padding: "14px 16px" }}>
-                <div style={{ fontSize: "11px", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "#dc2626", marginBottom: "10px" }}>
+              <div style={{ background: "rgba(220, 47, 74,0.05)", border: "1px solid rgba(220, 47, 74,0.2)", borderRadius: "10px", padding: "14px 16px" }}>
+                <div style={{ fontSize: "11px", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "#dc2f4a", marginBottom: "10px" }}>
                   ⚠ Needs Attention
                 </div>
                 {analysis.negatives.length === 0 ? (
-                  <p style={{ fontSize: "12px", color: "#94a0b8", margin: 0 }}>All clear</p>
+                  <p style={{ fontSize: "12px", color: "#8a94aa", margin: 0 }}>All clear</p>
                 ) : (
                   <ul style={{ margin: 0, padding: "0 0 0 16px" }}>
                     {analysis.negatives.map((n, i) => (
-                      <li key={i} style={{ fontSize: "12px", color: "#94a0b8", lineHeight: 1.6, marginBottom: "4px" }}>{n}</li>
+                      <li key={i} style={{ fontSize: "12px", color: "#8a94aa", lineHeight: 1.6, marginBottom: "4px" }}>{n}</li>
                     ))}
                   </ul>
                 )}
@@ -285,17 +282,17 @@ function AdHealthSection() {
             </div>
 
             {/* Action items */}
-            <div style={{ background: "rgba(79, 70, 229,0.05)", border: "1px solid rgba(79, 70, 229,0.2)", borderRadius: "10px", padding: "14px 16px", marginBottom: "12px" }}>
-              <div style={{ fontSize: "11px", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "#4f46e5", marginBottom: "10px" }}>
+            <div style={{ background: "rgba(74, 84, 225,0.05)", border: "1px solid rgba(74, 84, 225,0.2)", borderRadius: "10px", padding: "14px 16px", marginBottom: "12px" }}>
+              <div style={{ fontSize: "11px", fontWeight: 700, letterSpacing: "0.08em", textTransform: "uppercase", color: "#4a54e1", marginBottom: "10px" }}>
                 → Action Items
               </div>
               {analysis.actions.length === 0 ? (
-                <p style={{ fontSize: "12px", color: "#94a0b8", margin: 0 }}>No actions needed</p>
+                <p style={{ fontSize: "12px", color: "#8a94aa", margin: 0 }}>No actions needed</p>
               ) : (
                 <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
                   {analysis.actions.map((a, i) => {
                     const priority = a.match(/\b(P1|P2|P3)\b/)?.[1];
-                    const priorityColor = priority === "P1" ? "#dc2626" : priority === "P2" ? "#b45309" : "#4f46e5";
+                    const priorityColor = priority === "P1" ? "#dc2f4a" : priority === "P2" ? "#b45309" : "#4a54e1";
                     return (
                       <div key={i} style={{ display: "flex", gap: "10px", alignItems: "flex-start" }}>
                         {priority && (
@@ -303,7 +300,7 @@ function AdHealthSection() {
                             {priority}
                           </span>
                         )}
-                        <span style={{ fontSize: "12px", color: "#94a0b8", lineHeight: 1.6 }}>{a.replace(/\b(P1|P2|P3)\b:?\s*/g, "")}</span>
+                        <span style={{ fontSize: "12px", color: "#8a94aa", lineHeight: 1.6 }}>{a.replace(/\b(P1|P2|P3)\b:?\s*/g, "")}</span>
                       </div>
                     );
                   })}
@@ -319,7 +316,7 @@ function AdHealthSection() {
                 </div>
                 <ul style={{ margin: 0, padding: "0 0 0 16px" }}>
                   {analysis.scaling_suggestions.map((s, i) => (
-                    <li key={i} style={{ fontSize: "12px", color: "#94a0b8", lineHeight: 1.6, marginBottom: "4px" }}>{s}</li>
+                    <li key={i} style={{ fontSize: "12px", color: "#8a94aa", lineHeight: 1.6, marginBottom: "4px" }}>{s}</li>
                   ))}
                 </ul>
               </div>
@@ -339,10 +336,10 @@ const PLATFORM_LABELS: Record<string, string> = {
 };
 
 const PLATFORM_COLORS: Record<string, string> = {
-  facebook: "#4f46e5",
+  facebook: "#4a54e1",
   instagram: "#b45309",
   audience_network: "#2563eb",
-  messenger: "#059669",
+  messenger: "#0f9960",
 };
 
 interface PlatformInsight {
@@ -368,35 +365,35 @@ function PlatformSplitSection({ startDate, endDate }: { startDate: string; endDa
   return (
     <Section title="Sales by Platform" sub="Where purchases come from — Facebook vs Instagram vs other placements">
       {loading ? (
-        <div style={{ padding: "20px 16px", color: "#94a0b8", fontSize: "13px" }}>Loading platform split…</div>
+        <div style={{ padding: "20px 16px", color: "#8a94aa", fontSize: "13px" }}>Loading platform split…</div>
       ) : platforms.length === 0 ? (
         <div style={{ padding: "20px 16px" }}>
-          <span style={{ color: "#94a0b8", fontSize: "13px" }}>No data in range</span>
-          <div style={{ fontSize: "12px", color: "#94a0b8", marginTop: "6px" }}>
+          <span style={{ color: "#8a94aa", fontSize: "13px" }}>No data in range</span>
+          <div style={{ fontSize: "12px", color: "#8a94aa", marginTop: "6px" }}>
             Platform breakdown requires a fresh sync — click ↻ Sync Meta.
           </div>
         </div>
       ) : (
         <div style={{ padding: "4px 0" }}>
           {platforms.map((p) => {
-            const color = PLATFORM_COLORS[p.platform] ?? "#52607a";
+            const color = PLATFORM_COLORS[p.platform] ?? "#4a5670";
             return (
-              <div key={p.platform} style={{ padding: "12px 18px", borderBottom: "1px solid #e7e9ef" }}>
+              <div key={p.platform} style={{ padding: "12px 18px", borderBottom: "1px solid #e6e9f1" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "6px" }}>
-                  <span style={{ fontSize: "13px", fontWeight: 600, color: "#1e293b" }}>{PLATFORM_LABELS[p.platform] ?? p.platform}</span>
+                  <span style={{ fontSize: "13px", fontWeight: 600, color: "#101a33" }}>{PLATFORM_LABELS[p.platform] ?? p.platform}</span>
                   <div style={{ textAlign: "right" }}>
                     <span style={{ fontSize: "13px", fontWeight: 700, color }}>{inrK(p.spend)}</span>
-                    <span style={{ fontSize: "12px", color: "#52607a", marginLeft: "8px" }}>{p.purchases} purchases · {pct(p.ctr)} CTR</span>
+                    <span style={{ fontSize: "12px", color: "#4a5670", marginLeft: "8px" }}>{p.purchases} purchases · {pct(p.ctr)} CTR</span>
                   </div>
                 </div>
-                <div style={{ height: "6px", background: "#e7e9ef", borderRadius: "3px", overflow: "hidden" }}>
+                <div style={{ height: "6px", background: "#e6e9f1", borderRadius: "3px", overflow: "hidden" }}>
                   <div style={{ height: "100%", width: `${(p.spend / maxSpend) * 100}%`, background: color, borderRadius: "3px" }} />
                 </div>
               </div>
             );
           })}
           {totalSpend > 0 && (
-            <div style={{ padding: "10px 18px", fontSize: "11px", color: "#94a0b8" }}>
+            <div style={{ padding: "10px 18px", fontSize: "11px", color: "#8a94aa" }}>
               Total: {inrK(totalSpend)} spend · {totalPurchases} purchases across {platforms.length} platform{platforms.length > 1 ? "s" : ""}
             </div>
           )}
@@ -407,13 +404,13 @@ function PlatformSplitSection({ startDate, endDate }: { startDate: string; endDa
 }
 
 function ctrColor(ctr: number): string {
-  if (ctr >= 4) return "#059669";
-  if (ctr >= 2) return "#52607a";
-  return "#dc2626";
+  if (ctr >= 4) return "#0f9960";
+  if (ctr >= 2) return "#4a5670";
+  return "#dc2f4a";
 }
 
 const CREATIVE_TYPE_LABELS: Record<string, string> = { video: "Video", image: "Image", other: "Other", unknown: "Unlinked" };
-const CREATIVE_TYPE_COLORS: Record<string, string> = { video: "#4f46e5", image: "#2563eb", other: "#b45309", unknown: "#94a0b8" };
+const CREATIVE_TYPE_COLORS: Record<string, string> = { video: "#4a54e1", image: "#2563eb", other: "#b45309", unknown: "#8a94aa" };
 
 interface CreativeSummary { objectType: string; spend: number; purchases: number; ctr: number; cpp: number; adCount: number }
 interface CreativeAd {
@@ -467,7 +464,7 @@ function CreativePerformanceSection({ startDate, endDate }: { startDate: string;
       headerRight={
         <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
           {syncMsg && (
-            <span style={{ fontSize: "12px", color: syncMsg.includes("failed") || syncMsg.includes("error") ? "#dc2626" : "#059669" }}>
+            <span style={{ fontSize: "12px", color: syncMsg.includes("failed") || syncMsg.includes("error") ? "#dc2f4a" : "#0f9960" }}>
               {syncMsg}
             </span>
           )}
@@ -475,10 +472,10 @@ function CreativePerformanceSection({ startDate, endDate }: { startDate: string;
             onClick={handleSyncCreatives}
             disabled={syncing}
             style={{
-              background: syncing ? "#e7e9ef" : "rgba(79, 70, 229,0.15)",
-              border: "1px solid rgba(79, 70, 229,0.4)",
+              background: syncing ? "#e6e9f1" : "rgba(74, 84, 225,0.15)",
+              border: "1px solid rgba(74, 84, 225,0.4)",
               borderRadius: "8px", padding: "5px 12px",
-              color: syncing ? "#94a0b8" : "#4f46e5",
+              color: syncing ? "#8a94aa" : "#4a54e1",
               fontSize: "11px", fontWeight: 600, cursor: syncing ? "not-allowed" : "pointer",
             }}
           >
@@ -488,13 +485,13 @@ function CreativePerformanceSection({ startDate, endDate }: { startDate: string;
       }
     >
       {loading ? (
-        <div style={{ padding: "32px", textAlign: "center", color: "#94a0b8", fontSize: "13px" }}>
+        <div style={{ padding: "32px", textAlign: "center", color: "#8a94aa", fontSize: "13px" }}>
           Loading creative performance…
         </div>
       ) : !hasCreativeData ? (
         <div style={{ padding: "32px", textAlign: "center" }}>
           <span style={{ color: "#b45309", fontSize: "13px" }}>⚠ No creative data synced yet</span>
-          <div style={{ fontSize: "12px", color: "#94a0b8", marginTop: "6px" }}>
+          <div style={{ fontSize: "12px", color: "#8a94aa", marginTop: "6px" }}>
             Click ↻ Sync Creatives to fetch ad thumbnails and creative types from Meta (separate, manual sync — creatives don&apos;t change daily).
           </div>
         </div>
@@ -507,41 +504,41 @@ function CreativePerformanceSection({ startDate, endDate }: { startDate: string;
                 label={`${CREATIVE_TYPE_LABELS[s.objectType] ?? s.objectType} Ads`}
                 value={`${s.purchases} sales`}
                 sub={`${inrK(s.spend)} spend · ${pct(s.ctr)} CTR · ${s.adCount} ad${s.adCount > 1 ? "s" : ""}`}
-                accent={CREATIVE_TYPE_COLORS[s.objectType] ?? "#52607a"}
+                accent={CREATIVE_TYPE_COLORS[s.objectType] ?? "#4a5670"}
               />
             ))}
           </div>
 
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: "14px" }}>
             {topAds.map((ad) => (
-              <div key={ad.adId} style={{ background: "#f8f9fb", border: "1px solid #e7e9ef", borderRadius: "10px", overflow: "hidden" }}>
+              <div key={ad.adId} style={{ background: "#f7f8fc", border: "1px solid #e6e9f1", borderRadius: "10px", overflow: "hidden" }}>
                 {ad.thumbnailUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={ad.thumbnailUrl} alt={ad.adName} style={{ width: "100%", height: "120px", objectFit: "cover", display: "block" }} />
                 ) : (
-                  <div style={{ width: "100%", height: "120px", background: "#e7e9ef", display: "flex", alignItems: "center", justifyContent: "center", color: "#94a0b8", fontSize: "11px" }}>
+                  <div style={{ width: "100%", height: "120px", background: "#e6e9f1", display: "flex", alignItems: "center", justifyContent: "center", color: "#8a94aa", fontSize: "11px" }}>
                     No thumbnail
                   </div>
                 )}
                 <div style={{ padding: "10px 12px" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px", gap: "6px" }}>
-                    <span style={{ fontSize: "12px", fontWeight: 600, color: "#1e293b", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{ad.adName}</span>
+                    <span style={{ fontSize: "12px", fontWeight: 600, color: "#101a33", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{ad.adName}</span>
                     <span style={{
                       fontSize: "10px", fontWeight: 700, whiteSpace: "nowrap",
-                      color: CREATIVE_TYPE_COLORS[ad.objectType] ?? "#52607a",
-                      background: `${CREATIVE_TYPE_COLORS[ad.objectType] ?? "#52607a"}1a`,
-                      border: `1px solid ${CREATIVE_TYPE_COLORS[ad.objectType] ?? "#52607a"}44`,
+                      color: CREATIVE_TYPE_COLORS[ad.objectType] ?? "#4a5670",
+                      background: `${CREATIVE_TYPE_COLORS[ad.objectType] ?? "#4a5670"}1a`,
+                      border: `1px solid ${CREATIVE_TYPE_COLORS[ad.objectType] ?? "#4a5670"}44`,
                       borderRadius: "10px", padding: "1px 7px",
                     }}>
                       {CREATIVE_TYPE_LABELS[ad.objectType] ?? ad.objectType}
                     </span>
                   </div>
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11px", color: "#52607a" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11px", color: "#4a5670" }}>
                     <span>{inr(ad.spend)} spend</span>
                     <span style={{ color: ctrColor(ad.ctr) }}>{ad.ctr.toFixed(2)}% CTR</span>
                   </div>
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11px", color: "#52607a", marginTop: "3px" }}>
-                    <span style={{ color: "#1e293b", fontWeight: 600 }}>{ad.purchases} sales</span>
+                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11px", color: "#4a5670", marginTop: "3px" }}>
+                    <span style={{ color: "#101a33", fontWeight: 600 }}>{ad.purchases} sales</span>
                     <span style={{ color: cppColor(ad.cpp) }}>{ad.cpp > 0 ? `${inr(ad.cpp)} CPP` : "—"}</span>
                   </div>
                 </div>
@@ -659,19 +656,19 @@ export default function MetaPage() {
   const rangeDateLabel = startDate === endDate ? startDate : `${startDate} → ${endDate}`;
 
   if (loading) {
-    return <div style={{ padding: "40px 28px", color: "#94a0b8" }}>Loading Meta data…</div>;
+    return <div style={{ padding: "40px 28px", color: "#8a94aa" }}>Loading Meta data…</div>;
   }
 
   return (
     <div style={{ padding: "24px 28px", maxWidth: "1400px", margin: "0 auto" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "24px", flexWrap: "wrap", gap: "12px" }}>
         <div>
-          <h1 style={{ fontSize: "20px", fontWeight: 700, color: "#1e293b", margin: 0 }}>Meta Ads Deep Dive</h1>
-          <p style={{ fontSize: "12px", color: "#94a0b8", marginTop: "3px" }}>Towish · Shukham · {rangeDateLabel}</p>
+          <h1 style={{ fontSize: "24px", fontWeight: 800, color: "#101a33", margin: 0 }}>Meta Ads Deep Dive</h1>
+          <p style={{ fontSize: "12px", color: "#8a94aa", marginTop: "3px" }}>Towish · Shukham · {rangeDateLabel}</p>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
           {syncMsg && (
-            <span style={{ fontSize: "12px", color: syncMsg.includes("failed") || syncMsg.includes("error") ? "#dc2626" : "#059669" }}>
+            <span style={{ fontSize: "12px", color: syncMsg.includes("failed") || syncMsg.includes("error") ? "#dc2f4a" : "#0f9960" }}>
               {syncMsg}
             </span>
           )}
@@ -679,10 +676,10 @@ export default function MetaPage() {
             onClick={handleSync}
             disabled={syncing}
             style={{
-              background: syncing ? "#e7e9ef" : "rgba(79, 70, 229,0.15)",
-              border: "1px solid rgba(79, 70, 229,0.4)",
+              background: syncing ? "#e6e9f1" : "rgba(74, 84, 225,0.15)",
+              border: "1px solid rgba(74, 84, 225,0.4)",
               borderRadius: "8px", padding: "7px 14px",
-              color: syncing ? "#94a0b8" : "#4f46e5",
+              color: syncing ? "#8a94aa" : "#4a54e1",
               fontSize: "12px", fontWeight: 600, cursor: syncing ? "not-allowed" : "pointer",
             }}
           >
@@ -696,7 +693,7 @@ export default function MetaPage() {
         {/* KPI row */}
         <div className="grid-stack-mobile" style={{ display: "grid", gridTemplateColumns: "repeat(6, 1fr)", gap: "12px" }}>
           <KPICard label="Total Spend" value={inrK(totalSpend)} sub={rangeDateLabel} accent="#b45309" />
-          <KPICard label="Impressions" value={totalImpressions.toLocaleString("en-IN")} sub="Total reach" accent="#4f46e5" />
+          <KPICard label="Impressions" value={totalImpressions.toLocaleString("en-IN")} sub="Total reach" accent="#4a54e1" />
           <KPICard label="Clicks" value={totalClicks.toLocaleString("en-IN")} sub={`CTR ${pct(avgCTR)}`} accent="#2563eb" />
           <KPICard label="Avg CPM" value={inrK(avgCPM)} sub="Cost/1000 imp" accent="#7c3aed" />
           <KPICard label="Real CPP" value={inrK(realCPP)} sub="Spend ÷ Shopify orders" accent={cppColor(realCPP)} />
@@ -704,8 +701,8 @@ export default function MetaPage() {
         </div>
 
         {/* Real CPP note */}
-        <div style={{ background: "rgba(79, 70, 229,0.06)", border: "1px solid rgba(79, 70, 229,0.2)", borderRadius: "10px", padding: "12px 18px", fontSize: "12px", color: "#52607a" }}>
-          <strong style={{ color: "#4f46e5" }}>Real CPP note:</strong> Meta attributes {totalPurchases} purchases, Shopify shows {totalOrders} actual orders. Real CPP = {inr(realCPP)} · Real ROAS = {realROAS.toFixed(2)}x (revenue ex-GST ÷ spend). Meta&apos;s inflated ROAS excluded.
+        <div style={{ background: "rgba(74, 84, 225,0.06)", border: "1px solid rgba(74, 84, 225,0.2)", borderRadius: "10px", padding: "12px 18px", fontSize: "12px", color: "#4a5670" }}>
+          <strong style={{ color: "#4a54e1" }}>Real CPP note:</strong> Meta attributes {totalPurchases} purchases, Shopify shows {totalOrders} actual orders. Real CPP = {inr(realCPP)} · Real ROAS = {realROAS.toFixed(2)}x (revenue ex-GST ÷ spend). Meta&apos;s inflated ROAS excluded.
         </div>
 
         {/* Ad Health + AI Analysis */}
@@ -715,16 +712,19 @@ export default function MetaPage() {
         <Section title="Daily Spend vs Revenue" sub="Meta spend (bar) · Shopify revenue (line)">
           <div style={{ padding: "16px" }}>
             <ResponsiveContainer width="100%" height={240}>
-              <BarChart data={chartData} margin={{ top: 4, right: 4, bottom: 4, left: 10 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e7e9ef" vertical={false} />
-                <XAxis dataKey="label" tick={{ fontSize: 10, fill: "#94a0b8" }} tickLine={false} axisLine={false} interval={chartInterval} />
-                <YAxis yAxisId="left" tick={{ fontSize: 10, fill: "#94a0b8" }} tickLine={false} axisLine={false} tickFormatter={(v) => inrK(v)} width={55} />
-                <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 10, fill: "#94a0b8" }} tickLine={false} axisLine={false} tickFormatter={(v) => inrK(v)} width={55} />
-                <Tooltip content={<ChartTooltip />} />
-                <Legend wrapperStyle={{ fontSize: "12px", paddingTop: "6px" }} />
-                <Bar yAxisId="left" dataKey="spend" name="Ad Spend" fill="#b45309" radius={[3, 3, 0, 0]} />
-                <Line yAxisId="right" type="monotone" dataKey="revenue" name="Revenue" stroke="#4f46e5" strokeWidth={2} dot={false} />
-              </BarChart>
+              {/* One ₹ axis for both (was two identical ₹ axes), and a
+                  ComposedChart: a Line inside a BarChart is never drawn, so
+                  the revenue line was missing. Colours follow the entity
+                  across the dashboard: revenue = blue, ad spend = orange. */}
+              <ComposedChart data={chartData} margin={{ top: 8, right: 8, bottom: 0, left: 4 }} barCategoryGap="24%">
+                <CartesianGrid stroke="#eef0f5" vertical={false} />
+                <XAxis dataKey="label" tick={{ fontSize: 10, fill: "#8a94aa" }} tickLine={false} axisLine={false} interval={chartInterval} dy={6} />
+                <YAxis tick={{ fontSize: 10, fill: "#8a94aa" }} tickLine={false} axisLine={false} tickFormatter={(v) => inrK(v)} width={52} />
+                <Tooltip content={<ChartTooltip />} cursor={{ fill: "rgba(74,84,225,0.06)" }} />
+                <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: "12px", paddingTop: "8px", color: "#4a5670" }} />
+                <Bar dataKey="spend" name="Ad Spend" fill="#eb6834" radius={[4, 4, 0, 0]} maxBarSize={28} />
+                <Line type="monotone" dataKey="revenue" name="Revenue" stroke="#2a78d6" strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
+              </ComposedChart>
             </ResponsiveContainer>
           </div>
         </Section>
@@ -738,13 +738,13 @@ export default function MetaPage() {
             <div style={{ padding: "16px" }}>
               <ResponsiveContainer width="100%" height={180}>
                 <LineChart data={chartData} margin={{ top: 4, right: 4, bottom: 4, left: 10 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e7e9ef" />
-                  <XAxis dataKey="label" tick={{ fontSize: 10, fill: "#94a0b8" }} tickLine={false} axisLine={false} interval={chartInterval} />
-                  <YAxis tick={{ fontSize: 10, fill: "#94a0b8" }} tickLine={false} axisLine={false} tickFormatter={(v) => `${v}x`} width={35} />
-                  <Tooltip contentStyle={{ background: "#ffffff", border: "1px solid #d8dbe3", borderRadius: "8px", fontSize: "12px" }} formatter={(v) => [`${Number(v).toFixed(2)}x`, "ROAS"]} />
-                  <ReferenceLine y={4} stroke="#059669" strokeDasharray="4 2" strokeWidth={1} label={{ value: "4x target", fill: "#059669", fontSize: 10 }} />
+                  <CartesianGrid stroke="#eef0f5" />
+                  <XAxis dataKey="label" tick={{ fontSize: 10, fill: "#8a94aa" }} tickLine={false} axisLine={false} interval={chartInterval} />
+                  <YAxis tick={{ fontSize: 10, fill: "#8a94aa" }} tickLine={false} axisLine={false} tickFormatter={(v) => `${v}x`} width={35} />
+                  <Tooltip contentStyle={{ background: "#ffffff", border: "1px solid #d6dbe6", borderRadius: "8px", fontSize: "12px" }} formatter={(v) => [`${Number(v).toFixed(2)}x`, "ROAS"]} />
+                  <ReferenceLine y={4} stroke="#0f9960" strokeDasharray="4 2" strokeWidth={1} label={{ value: "4x target", fill: "#0f9960", fontSize: 10 }} />
                   <ReferenceLine y={3} stroke="#b45309" strokeDasharray="4 2" strokeWidth={1} />
-                  <Line type="monotone" dataKey="roas" name="ROAS" stroke="#4f46e5" strokeWidth={2} dot={false} />
+                  <Line type="monotone" dataKey="roas" name="ROAS" stroke="#2a78d6" strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
                 </LineChart>
               </ResponsiveContainer>
             </div>
@@ -753,11 +753,11 @@ export default function MetaPage() {
             <div style={{ padding: "16px" }}>
               <ResponsiveContainer width="100%" height={180}>
                 <LineChart data={ctrData} margin={{ top: 4, right: 4, bottom: 4, left: 10 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e7e9ef" />
-                  <XAxis dataKey="label" tick={{ fontSize: 10, fill: "#94a0b8" }} tickLine={false} axisLine={false} interval={chartInterval} />
-                  <YAxis tick={{ fontSize: 10, fill: "#94a0b8" }} tickLine={false} axisLine={false} tickFormatter={(v) => `${v}%`} width={35} domain={[2, 4]} />
-                  <Tooltip contentStyle={{ background: "#ffffff", border: "1px solid #d8dbe3", borderRadius: "8px", fontSize: "12px" }} formatter={(v) => [`${Number(v).toFixed(2)}%`, "CTR"]} />
-                  <Line type="monotone" dataKey="ctr" name="CTR" stroke="#2563eb" strokeWidth={2} dot={false} />
+                  <CartesianGrid stroke="#eef0f5" />
+                  <XAxis dataKey="label" tick={{ fontSize: 10, fill: "#8a94aa" }} tickLine={false} axisLine={false} interval={chartInterval} />
+                  <YAxis tick={{ fontSize: 10, fill: "#8a94aa" }} tickLine={false} axisLine={false} tickFormatter={(v) => `${v}%`} width={35} domain={[2, 4]} />
+                  <Tooltip contentStyle={{ background: "#ffffff", border: "1px solid #d6dbe6", borderRadius: "8px", fontSize: "12px" }} formatter={(v) => [`${Number(v).toFixed(2)}%`, "CTR"]} />
+                  <Line type="monotone" dataKey="ctr" name="CTR" stroke="#2a78d6" strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
                 </LineChart>
               </ResponsiveContainer>
             </div>
@@ -770,30 +770,30 @@ export default function MetaPage() {
             <div style={{ padding: "16px" }}>
               <ResponsiveContainer width="100%" height={180}>
                 <LineChart data={cpmData} margin={{ top: 4, right: 4, bottom: 4, left: 10 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e7e9ef" />
-                  <XAxis dataKey="label" tick={{ fontSize: 10, fill: "#94a0b8" }} tickLine={false} axisLine={false} interval={chartInterval} />
-                  <YAxis tick={{ fontSize: 10, fill: "#94a0b8" }} tickLine={false} axisLine={false} tickFormatter={(v) => inrK(v)} width={45} />
-                  <Tooltip contentStyle={{ background: "#ffffff", border: "1px solid #d8dbe3", borderRadius: "8px", fontSize: "12px" }} formatter={(v) => [inr(Number(v)), "CPM"]} />
-                  <Line type="monotone" dataKey="cpm" name="CPM" stroke="#7c3aed" strokeWidth={2} dot={false} />
+                  <CartesianGrid stroke="#eef0f5" />
+                  <XAxis dataKey="label" tick={{ fontSize: 10, fill: "#8a94aa" }} tickLine={false} axisLine={false} interval={chartInterval} />
+                  <YAxis tick={{ fontSize: 10, fill: "#8a94aa" }} tickLine={false} axisLine={false} tickFormatter={(v) => inrK(v)} width={45} />
+                  <Tooltip contentStyle={{ background: "#ffffff", border: "1px solid #d6dbe6", borderRadius: "8px", fontSize: "12px" }} formatter={(v) => [inr(Number(v)), "CPM"]} />
+                  <Line type="monotone" dataKey="cpm" name="CPM" stroke="#2a78d6" strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
                 </LineChart>
               </ResponsiveContainer>
             </div>
           </Section>
           <Section title="Frequency Trend" sub="Avg times a person saw your ad · 3+ often signals fatigue">
             {!hasReachData ? (
-              <div style={{ padding: "20px 16px", color: "#94a0b8", fontSize: "13px" }}>
+              <div style={{ padding: "20px 16px", color: "#8a94aa", fontSize: "13px" }}>
                 Reach data not yet synced — run ↻ Sync Meta to backfill.
               </div>
             ) : (
               <div style={{ padding: "16px" }}>
                 <ResponsiveContainer width="100%" height={180}>
                   <LineChart data={frequencyData} margin={{ top: 4, right: 4, bottom: 4, left: 10 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e7e9ef" />
-                    <XAxis dataKey="label" tick={{ fontSize: 10, fill: "#94a0b8" }} tickLine={false} axisLine={false} interval={chartInterval} />
-                    <YAxis tick={{ fontSize: 10, fill: "#94a0b8" }} tickLine={false} axisLine={false} tickFormatter={(v) => `${v}x`} width={35} />
-                    <Tooltip contentStyle={{ background: "#ffffff", border: "1px solid #d8dbe3", borderRadius: "8px", fontSize: "12px" }} formatter={(v) => [`${Number(v).toFixed(2)}x`, "Frequency"]} />
+                    <CartesianGrid stroke="#eef0f5" />
+                    <XAxis dataKey="label" tick={{ fontSize: 10, fill: "#8a94aa" }} tickLine={false} axisLine={false} interval={chartInterval} />
+                    <YAxis tick={{ fontSize: 10, fill: "#8a94aa" }} tickLine={false} axisLine={false} tickFormatter={(v) => `${v}x`} width={35} />
+                    <Tooltip contentStyle={{ background: "#ffffff", border: "1px solid #d6dbe6", borderRadius: "8px", fontSize: "12px" }} formatter={(v) => [`${Number(v).toFixed(2)}x`, "Frequency"]} />
                     <ReferenceLine y={3} stroke="#b45309" strokeDasharray="4 2" strokeWidth={1} label={{ value: "fatigue", fill: "#b45309", fontSize: 10 }} />
-                    <Line type="monotone" dataKey="frequency" name="Frequency" stroke="#b45309" strokeWidth={2} dot={false} />
+                    <Line type="monotone" dataKey="frequency" name="Frequency" stroke="#2a78d6" strokeWidth={2} dot={false} activeDot={{ r: 4 }} />
                   </LineChart>
                 </ResponsiveContainer>
               </div>
@@ -812,14 +812,14 @@ export default function MetaPage() {
             // list shows up to 3 days.
             const MIN_DAYS_FOR_SPLIT = 6;
             const row = (d: (typeof sorted)[number], color: string) => (
-              <div key={d.label} style={{ display: "flex", justifyContent: "space-between", padding: "10px 16px", borderBottom: "1px solid #e7e9ef" }}>
+              <div key={d.label} style={{ display: "flex", justifyContent: "space-between", padding: "10px 16px", borderBottom: "1px solid #e6e9f1" }}>
                 <div>
-                  <span style={{ fontSize: "13px", color: "#1e293b", fontWeight: 500 }}>{d.label}</span>
-                  <span style={{ fontSize: "12px", color: "#52607a", marginLeft: "8px" }}>{d.orders} orders</span>
+                  <span style={{ fontSize: "13px", color: "#101a33", fontWeight: 500 }}>{d.label}</span>
+                  <span style={{ fontSize: "12px", color: "#4a5670", marginLeft: "8px" }}>{d.orders} orders</span>
                 </div>
                 <div style={{ textAlign: "right" }}>
                   <span style={{ fontSize: "13px", fontWeight: 700, color }}>{d.roas.toFixed(2)}x ROAS</span>
-                  <span style={{ fontSize: "12px", color: "#94a0b8", marginLeft: "8px" }}>{inrK(d.spend)} spend</span>
+                  <span style={{ fontSize: "12px", color: "#8a94aa", marginLeft: "8px" }}>{inrK(d.spend)} spend</span>
                 </div>
               </div>
             );
@@ -830,8 +830,8 @@ export default function MetaPage() {
                   <Section title="ROAS by Day" sub={`${sorted.length} day${sorted.length !== 1 ? "s" : ""} in range — best to worst`}>
                     <div style={{ padding: "4px 0" }}>
                       {sorted.length === 0 ? (
-                        <div style={{ padding: "20px 16px", color: "#94a0b8", fontSize: "13px" }}>No data in range</div>
-                      ) : sorted.map((d, i) => row(d, i === 0 ? "#059669" : i === sorted.length - 1 ? "#dc2626" : d.roas >= 1 ? "#b45309" : "#dc2626"))}
+                        <div style={{ padding: "20px 16px", color: "#8a94aa", fontSize: "13px" }}>No data in range</div>
+                      ) : sorted.map((d, i) => row(d, i === 0 ? "#0f9960" : i === sorted.length - 1 ? "#dc2f4a" : d.roas >= 1 ? "#b45309" : "#dc2f4a"))}
                     </div>
                   </Section>
                 </div>
@@ -843,10 +843,10 @@ export default function MetaPage() {
             return (
               <>
                 <Section title="Best ROAS Days" sub="Top 3 performing days in range">
-                  <div style={{ padding: "4px 0" }}>{best3.map((d) => row(d, "#059669"))}</div>
+                  <div style={{ padding: "4px 0" }}>{best3.map((d) => row(d, "#0f9960"))}</div>
                 </Section>
                 <Section title="Worst ROAS Days" sub="3 lowest performing days in range">
-                  <div style={{ padding: "4px 0" }}>{worst3.map((d) => row(d, d.roas >= 1 ? "#b45309" : "#dc2626"))}</div>
+                  <div style={{ padding: "4px 0" }}>{worst3.map((d) => row(d, d.roas >= 1 ? "#b45309" : "#dc2f4a"))}</div>
                 </Section>
               </>
             );

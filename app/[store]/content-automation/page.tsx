@@ -55,19 +55,19 @@ const ANALYZE_STEPS = [
 
 const card: React.CSSProperties = {
   background: "#ffffff",
-  border: "1px solid #e7e9ef",
+  border: "1px solid #e6e9f1",
   borderRadius: "12px",
   padding: "20px",
   marginBottom: "20px",
 };
-const label: React.CSSProperties = { fontSize: "12px", color: "#52607a", marginBottom: "6px", display: "block", fontWeight: 600 };
+const label: React.CSSProperties = { fontSize: "12px", color: "#4a5670", marginBottom: "6px", display: "block", fontWeight: 600 };
 const inp: React.CSSProperties = {
-  width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1px solid #d8dbe3",
-  background: "#f8f9fb", color: "#1e293b", fontSize: "14px", fontFamily: "inherit",
+  width: "100%", padding: "10px 12px", borderRadius: "8px", border: "1px solid #d6dbe6",
+  background: "#f7f8fc", color: "#101a33", fontSize: "14px", fontFamily: "inherit",
 };
 
 function Dot({ state }: { state: StepState }) {
-  const colors: Record<StepState, string> = { pending: "#d8dbe3", running: "#b45309", done: "#059669", error: "#dc2626" };
+  const colors: Record<StepState, string> = { pending: "#d6dbe6", running: "#b45309", done: "#0f9960", error: "#dc2f4a" };
   return (
     <span
       style={{
@@ -115,7 +115,7 @@ function ProductCard({ onRemove, isMulti }: { onRemove: () => void; isMulti: boo
   const [igResult, setIgResult] = useState<{ success: boolean } | null>(null);
 
   const fileRef = useRef<HTMLInputElement>(null);
-  const accent = brand ? BRANDS[brand].color : "#4f46e5";
+  const accent = brand ? BRANDS[brand].color : "#4a54e1";
 
   useEffect(() => {
     const s = getClientStore();
@@ -270,25 +270,25 @@ function ProductCard({ onRemove, isMulti }: { onRemove: () => void; isMulti: boo
   const cardLabel = analysis?.product_name || (brand ? BRANDS[brand].name : "New Product");
 
   return (
-    <div style={{ border: "1px solid #e7e9ef", borderRadius: 16, background: "#f8f9fb", overflow: "hidden" }}>
+    <div style={{ border: "1px solid #e6e9f1", borderRadius: 16, background: "#f7f8fc", overflow: "hidden" }}>
       {/* Card header */}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "14px 20px", background: "#ffffff", borderBottom: "1px solid #e7e9ef" }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "14px 20px", background: "#ffffff", borderBottom: "1px solid #e6e9f1" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           {brand && <span style={{ width: 10, height: 10, borderRadius: "50%", background: BRANDS[brand].color, flexShrink: 0 }} />}
-          <span style={{ fontWeight: 700, fontSize: 14, color: "#1e293b" }}>{cardLabel}</span>
+          <span style={{ fontWeight: 700, fontSize: 14, color: "#101a33" }}>{cardLabel}</span>
           {analyzing && <span style={{ fontSize: 11, color: "#b45309" }}>Analyzing…</span>}
-          {genQueued && <span style={{ fontSize: 11, color: "#52607a" }}>⏳ Queued…</span>}
+          {genQueued && <span style={{ fontSize: 11, color: "#4a5670" }}>⏳ Queued…</span>}
           {generating && <span style={{ fontSize: 11, color: accent }}>Generating images…</span>}
-          {pushResult && <span style={{ fontSize: 11, color: "#059669" }}>✓ Published</span>}
+          {pushResult && <span style={{ fontSize: 11, color: "#0f9960" }}>✓ Published</span>}
         </div>
         {isMulti && (
-          <button onClick={onRemove} style={{ background: "none", border: "none", color: "#52607a", fontSize: 18, cursor: "pointer", lineHeight: 1 }} title="Remove">×</button>
+          <button onClick={onRemove} style={{ background: "none", border: "none", color: "#4a5670", fontSize: 18, cursor: "pointer", lineHeight: 1 }} title="Remove">×</button>
         )}
       </div>
 
       <div style={{ padding: 20 }}>
         {error && (
-          <div style={{ ...card, borderColor: "#dc2626", background: "rgba(239,68,68,0.08)", color: "#dc2626", padding: "12px 16px", marginBottom: 16 }}>
+          <div style={{ ...card, borderColor: "#dc2f4a", background: "rgba(220, 47, 74,0.08)", color: "#dc2f4a", padding: "12px 16px", marginBottom: 16 }}>
             ⚠ {error}
           </div>
         )}
@@ -307,13 +307,13 @@ function ProductCard({ onRemove, isMulti }: { onRemove: () => void; isMulti: boo
                   onClick={() => { if (storeLock) return; setBrand(b); setCategoryHint(""); loadCollections(b); }}
                   style={{
                     textAlign: "left", padding: "12px 14px", borderRadius: 10, cursor: storeLock ? "default" : "pointer",
-                    background: sel ? `${BRANDS[b].color}1a` : "#f8f9fb",
-                    border: `2px solid ${sel ? BRANDS[b].color : "#d8dbe3"}`,
-                    color: "#1e293b",
+                    background: sel ? `${BRANDS[b].color}1a` : "#f7f8fc",
+                    border: `2px solid ${sel ? BRANDS[b].color : "#d6dbe6"}`,
+                    color: "#101a33",
                   }}
                 >
                   <div style={{ fontWeight: 700, fontSize: 14, color: BRANDS[b].color }}>{BRANDS[b].name}</div>
-                  <div style={{ fontSize: 11, color: "#52607a" }}>{BRANDS[b].site}</div>
+                  <div style={{ fontSize: 11, color: "#4a5670" }}>{BRANDS[b].site}</div>
                 </button>
               );
             })}
@@ -332,14 +332,14 @@ function ProductCard({ onRemove, isMulti }: { onRemove: () => void; isMulti: boo
                       onClick={() => setPromptTheme(key)}
                       style={{
                         textAlign: "left", padding: "10px 12px", borderRadius: 8, cursor: "pointer",
-                        background: sel ? `${accent}18` : "#f8f9fb",
-                        border: `1.5px solid ${sel ? accent : "#d8dbe3"}`,
-                        color: "#1e293b", transition: "all 0.15s",
+                        background: sel ? `${accent}18` : "#f7f8fc",
+                        border: `1.5px solid ${sel ? accent : "#d6dbe6"}`,
+                        color: "#101a33", transition: "all 0.15s",
                       }}
                     >
                       <div style={{ fontSize: 16, marginBottom: 2 }}>{t.emoji}</div>
-                      <div style={{ fontWeight: 700, fontSize: 11, color: sel ? accent : "#1e293b", lineHeight: 1.3 }}>{t.label}</div>
-                      <div style={{ fontSize: 10, color: "#52607a", marginTop: 2, lineHeight: 1.3 }}>{t.description}</div>
+                      <div style={{ fontWeight: 700, fontSize: 11, color: sel ? accent : "#101a33", lineHeight: 1.3 }}>{t.label}</div>
+                      <div style={{ fontSize: 10, color: "#4a5670", marginTop: 2, lineHeight: 1.3 }}>{t.description}</div>
                     </button>
                   );
                 })}
@@ -360,14 +360,14 @@ function ProductCard({ onRemove, isMulti }: { onRemove: () => void; isMulti: boo
                       onClick={() => setTowishTheme(key)}
                       style={{
                         textAlign: "left", padding: "10px 12px", borderRadius: 8, cursor: "pointer",
-                        background: sel ? `${accent}18` : "#f8f9fb",
-                        border: `1.5px solid ${sel ? accent : "#d8dbe3"}`,
-                        color: "#1e293b", transition: "all 0.15s",
+                        background: sel ? `${accent}18` : "#f7f8fc",
+                        border: `1.5px solid ${sel ? accent : "#d6dbe6"}`,
+                        color: "#101a33", transition: "all 0.15s",
                       }}
                     >
                       <div style={{ fontSize: 16, marginBottom: 2 }}>{t.emoji}</div>
-                      <div style={{ fontWeight: 700, fontSize: 11, color: sel ? accent : "#1e293b", lineHeight: 1.3 }}>{t.label}</div>
-                      <div style={{ fontSize: 10, color: "#52607a", marginTop: 2, lineHeight: 1.3 }}>{t.description}</div>
+                      <div style={{ fontWeight: 700, fontSize: 11, color: sel ? accent : "#101a33", lineHeight: 1.3 }}>{t.label}</div>
+                      <div style={{ fontSize: 10, color: "#4a5670", marginTop: 2, lineHeight: 1.3 }}>{t.description}</div>
                     </button>
                   );
                 })}
@@ -379,13 +379,13 @@ function ProductCard({ onRemove, isMulti }: { onRemove: () => void; isMulti: boo
             onClick={() => fileRef.current?.click()}
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => { e.preventDefault(); if (e.dataTransfer.files[0]) pickImage(e.dataTransfer.files[0]); }}
-            style={{ border: "2px dashed #d8dbe3", borderRadius: 10, padding: 16, textAlign: "center", cursor: "pointer", background: "#f8f9fb" }}
+            style={{ border: "2px dashed #d6dbe6", borderRadius: 10, padding: 16, textAlign: "center", cursor: "pointer", background: "#f7f8fc" }}
           >
             {imagePreview ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={imagePreview} alt="preview" style={{ maxHeight: 180, maxWidth: "100%", borderRadius: 8 }} />
             ) : (
-              <div style={{ color: "#52607a", fontSize: 13 }}>📸 Drag &amp; drop or click to browse</div>
+              <div style={{ color: "#4a5670", fontSize: 13 }}>📸 Drag &amp; drop or click to browse</div>
             )}
             <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => e.target.files?.[0] && pickImage(e.target.files[0])} />
           </div>
@@ -417,7 +417,7 @@ function ProductCard({ onRemove, isMulti }: { onRemove: () => void; isMulti: boo
             {ANALYZE_STEPS.map((s, i) => (
               <div key={i} style={{ display: "flex", alignItems: "center", gap: 10, padding: "5px 0" }}>
                 <Dot state={stepStates[i]} />
-                <span style={{ fontSize: 12, color: stepStates[i] === "pending" ? "#52607a" : "#1e293b" }}>{s}</span>
+                <span style={{ fontSize: 12, color: stepStates[i] === "pending" ? "#4a5670" : "#101a33" }}>{s}</span>
               </div>
             ))}
           </div>
@@ -427,13 +427,13 @@ function ProductCard({ onRemove, isMulti }: { onRemove: () => void; isMulti: boo
         {analysis && (
           <div style={card}>
             <h2 style={{ fontSize: 14, margin: "0 0 12px" }}>3 · Generated Content</h2>
-            <div style={{ display: "flex", gap: 8, marginBottom: 14, borderBottom: "1px solid #e7e9ef" }}>
+            <div style={{ display: "flex", gap: 8, marginBottom: 14, borderBottom: "1px solid #e6e9f1" }}>
               {([["copy", "Product Copy"], ["prompts", "Image Prompts"], ["video", "Video"]] as const).map(([k, lbl]) => (
                 <button
                   key={k} onClick={() => setTab(k)}
                   style={{
                     padding: "7px 12px", border: "none", background: "none", cursor: "pointer", fontSize: 12,
-                    color: tab === k ? accent : "#52607a", fontWeight: tab === k ? 700 : 400,
+                    color: tab === k ? accent : "#4a5670", fontWeight: tab === k ? 700 : 400,
                     borderBottom: `2px solid ${tab === k ? accent : "transparent"}`, marginBottom: -1,
                   }}
                 >
@@ -468,16 +468,16 @@ function ProductCard({ onRemove, isMulti }: { onRemove: () => void; isMulti: boo
                 {analysis.product_dna && (
                   <div style={{ border: `1px solid ${accent}55`, borderRadius: 8, padding: 10, background: `${accent}11` }}>
                     <div style={{ fontSize: 11, fontWeight: 700, color: accent, marginBottom: 4 }}>Product DNA</div>
-                    <div style={{ fontSize: 11, color: "#94a0b8", lineHeight: 1.5 }}>{analysis.product_dna}</div>
+                    <div style={{ fontSize: 11, color: "#8a94aa", lineHeight: 1.5 }}>{analysis.product_dna}</div>
                   </div>
                 )}
                 {analysis.scene_prompts.map((p, i) => (
-                  <div key={i} style={{ border: "1px solid #e7e9ef", borderRadius: 8, padding: 10, background: "#f8f9fb" }}>
+                  <div key={i} style={{ border: "1px solid #e6e9f1", borderRadius: 8, padding: 10, background: "#f7f8fc" }}>
                     <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
                       <span style={{ fontSize: 11, fontWeight: 700, color: accent }}>{analysis.scene_labels[i] || `Scene ${i + 1}`}</span>
-                      <button onClick={() => navigator.clipboard.writeText(p)} style={{ fontSize: 10, color: "#52607a", background: "none", border: "1px solid #d8dbe3", borderRadius: 5, padding: "2px 6px", cursor: "pointer" }}>Copy</button>
+                      <button onClick={() => navigator.clipboard.writeText(p)} style={{ fontSize: 10, color: "#4a5670", background: "none", border: "1px solid #d6dbe6", borderRadius: 5, padding: "2px 6px", cursor: "pointer" }}>Copy</button>
                     </div>
-                    <div style={{ fontSize: 11, color: "#94a0b8", lineHeight: 1.5 }}>{p}</div>
+                    <div style={{ fontSize: 11, color: "#8a94aa", lineHeight: 1.5 }}>{p}</div>
                   </div>
                 ))}
                 <button
@@ -491,10 +491,10 @@ function ProductCard({ onRemove, isMulti }: { onRemove: () => void; isMulti: boo
 
             {tab === "video" && (
               <div>
-                <div style={{ border: "1px solid #e7e9ef", borderRadius: 8, padding: 12, background: "#f8f9fb", fontSize: 12, color: "#94a0b8", lineHeight: 1.6, whiteSpace: "pre-wrap" }}>
+                <div style={{ border: "1px solid #e6e9f1", borderRadius: 8, padding: 12, background: "#f7f8fc", fontSize: 12, color: "#8a94aa", lineHeight: 1.6, whiteSpace: "pre-wrap" }}>
                   {analysis.video_prompt}
                 </div>
-                <button onClick={() => navigator.clipboard.writeText(analysis.video_prompt)} style={{ marginTop: 8, fontSize: 11, color: "#52607a", background: "none", border: "1px solid #d8dbe3", borderRadius: 5, padding: "5px 10px", cursor: "pointer" }}>Copy</button>
+                <button onClick={() => navigator.clipboard.writeText(analysis.video_prompt)} style={{ marginTop: 8, fontSize: 11, color: "#4a5670", background: "none", border: "1px solid #d6dbe6", borderRadius: 5, padding: "5px 10px", cursor: "pointer" }}>Copy</button>
               </div>
             )}
           </div>
@@ -506,12 +506,12 @@ function ProductCard({ onRemove, isMulti }: { onRemove: () => void; isMulti: boo
             <h2 style={{ fontSize: 14, margin: "0 0 12px" }}>4 · Generated Images ({readyImages}/{images.length})</h2>
             <div className="grid-stack-mobile" style={{ display: "grid", gridTemplateColumns: images.length === 6 ? "repeat(3, 1fr)" : "repeat(5, 1fr)", gap: 8 }}>
               {images.map((img, i) => (
-                <div key={i} style={{ aspectRatio: "1/1", borderRadius: 8, border: "1px solid #e7e9ef", background: "#f8f9fb", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
+                <div key={i} style={{ aspectRatio: "1/1", borderRadius: 8, border: "1px solid #e6e9f1", background: "#f7f8fc", display: "flex", alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
                   {img ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={img} alt={`scene ${i + 1}`} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                   ) : (
-                    <span style={{ width: 20, height: 20, border: "3px solid #d8dbe3", borderTopColor: accent, borderRadius: "50%", animation: "ca-spin 0.8s linear infinite" }} />
+                    <span style={{ width: 20, height: 20, border: "3px solid #d6dbe6", borderTopColor: accent, borderRadius: "50%", animation: "ca-spin 0.8s linear infinite" }} />
                   )}
                 </div>
               ))}
@@ -523,16 +523,16 @@ function ProductCard({ onRemove, isMulti }: { onRemove: () => void; isMulti: boo
         {analysis && readyImages > 0 && (
           <div style={card}>
             <h2 style={{ fontSize: 14, margin: "0 0 12px" }}>5 · Push to Shopify</h2>
-            <div style={{ fontSize: 12, color: "#94a0b8", lineHeight: 1.8, marginBottom: 12 }}>
+            <div style={{ fontSize: 12, color: "#8a94aa", lineHeight: 1.8, marginBottom: 12 }}>
               <div><b>Title:</b> {title}</div>
               <div><b>Collection:</b> {collection}</div>
               <div><b>Price:</b> ₹{price}{comparePrice ? ` (Compare at ₹${comparePrice})` : ""}</div>
               <div><b>Images:</b> {readyImages} · <b>Stock:</b> {quantity} · <b>Store:</b> {brand && BRANDS[brand].name}</div>
             </div>
             {pushResult ? (
-              <div style={{ border: "1px solid #059669", background: "rgba(16,185,129,0.08)", borderRadius: 8, padding: 12 }}>
-                <div style={{ color: "#059669", fontWeight: 700, marginBottom: 4 }}>✓ Product published to Shopify</div>
-                <div style={{ fontSize: 11, color: "#94a0b8" }}>Product ID: {pushResult.product_id}</div>
+              <div style={{ border: "1px solid #0f9960", background: "rgba(15, 153, 96,0.08)", borderRadius: 8, padding: 12 }}>
+                <div style={{ color: "#0f9960", fontWeight: 700, marginBottom: 4 }}>✓ Product published to Shopify</div>
+                <div style={{ fontSize: 11, color: "#8a94aa" }}>Product ID: {pushResult.product_id}</div>
                 {pushResult.warning && <div style={{ fontSize: 11, color: "#b45309", marginTop: 4 }}>⚠ {pushResult.warning}</div>}
                 <a href={pushResult.product_url} target="_blank" rel="noreferrer" style={{ display: "inline-block", marginTop: 8, color: accent, fontSize: 12, fontWeight: 600 }}>Open in Shopify Admin →</a>
               </div>
@@ -558,7 +558,7 @@ function ProductCard({ onRemove, isMulti }: { onRemove: () => void; isMulti: boo
                   <div
                     key={i}
                     onClick={() => setIgSelectedIdx(i)}
-                    style={{ width: 64, height: 64, borderRadius: 8, overflow: "hidden", cursor: "pointer", border: `3px solid ${igSelectedIdx === i ? "#E1306C" : "#d8dbe3"}`, flexShrink: 0 }}
+                    style={{ width: 64, height: 64, borderRadius: 8, overflow: "hidden", cursor: "pointer", border: `3px solid ${igSelectedIdx === i ? "#E1306C" : "#d6dbe6"}`, flexShrink: 0 }}
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={img} alt={`scene ${i + 1}`} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
@@ -576,8 +576,8 @@ function ProductCard({ onRemove, isMulti }: { onRemove: () => void; isMulti: boo
               />
             </div>
             {igResult ? (
-              <div style={{ border: "1px solid #059669", background: "rgba(16,185,129,0.08)", borderRadius: 8, padding: 12 }}>
-                <div style={{ color: "#059669", fontWeight: 700 }}>✓ Posted to Instagram</div>
+              <div style={{ border: "1px solid #0f9960", background: "rgba(15, 153, 96,0.08)", borderRadius: 8, padding: 12 }}>
+                <div style={{ color: "#0f9960", fontWeight: 700 }}>✓ Posted to Instagram</div>
               </div>
             ) : (
               <button
@@ -619,15 +619,15 @@ export default function ContentAutomationPage() {
       <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", marginBottom: 28 }}>
         <div>
           <h1 style={{ fontSize: 24, fontWeight: 700, margin: 0 }}>Product Content Automation</h1>
-          <p style={{ color: "#52607a", fontSize: 13, margin: "4px 0 0" }}>
+          <p style={{ color: "#4a5670", fontSize: 13, margin: "4px 0 0" }}>
             ToWish × Shukham · Powered by Claude + gpt-image-1 + Gemini
           </p>
         </div>
         <button
           onClick={addCard}
           style={{
-            padding: "10px 20px", borderRadius: 8, border: "2px solid #4f46e5",
-            background: "none", color: "#4f46e5", fontWeight: 700, fontSize: 14, cursor: "pointer",
+            padding: "10px 20px", borderRadius: 8, border: "2px solid #4a54e1",
+            background: "none", color: "#4a54e1", fontWeight: 700, fontSize: 14, cursor: "pointer",
             flexShrink: 0, marginLeft: 16,
           }}
         >

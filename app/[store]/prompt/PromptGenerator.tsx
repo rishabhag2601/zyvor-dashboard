@@ -97,15 +97,15 @@ export default function PromptGenerator() {
     <div style={{ padding: "28px 28px 60px", maxWidth: "860px", margin: "0 auto" }}>
       {/* Header */}
       <div style={{ marginBottom: "28px" }}>
-        <h1 style={{ fontSize: "20px", fontWeight: 700, color: "#1e293b", margin: 0 }}>Prompt Generator</h1>
-        <p style={{ fontSize: "12px", color: "#94a0b8", marginTop: "4px" }}>
+        <h1 style={{ fontSize: "24px", fontWeight: 800, color: "#101a33", margin: 0 }}>Prompt Generator</h1>
+        <p style={{ fontSize: "12px", color: "#8a94aa", marginTop: "4px" }}>
           Select an AI, describe your goal, generate an optimised prompt ready to paste.
         </p>
       </div>
 
       {/* Agent selector */}
       <div style={{ marginBottom: "24px" }}>
-        <div style={{ fontSize: "11px", fontWeight: 700, letterSpacing: "0.07em", textTransform: "uppercase", color: "#94a0b8", marginBottom: "12px" }}>
+        <div style={{ fontSize: "11px", fontWeight: 700, letterSpacing: "0.07em", textTransform: "uppercase", color: "#8a94aa", marginBottom: "12px" }}>
           1. Select AI Model
         </div>
         <div style={{ display: "flex", gap: "12px", flexWrap: "wrap" }}>
@@ -119,15 +119,15 @@ export default function PromptGenerator() {
                   display: "flex", alignItems: "center", gap: "12px",
                   padding: "14px 20px", borderRadius: "12px", cursor: "pointer",
                   background: active ? `${a.color}18` : "#ffffff",
-                  border: active ? `1.5px solid ${a.color}` : "1.5px solid #e7e9ef",
+                  border: active ? `1.5px solid ${a.color}` : "1.5px solid #e6e9f1",
                   transition: "all 0.15s", minWidth: "160px",
-                  color: active ? a.color : "#52607a",
+                  color: active ? a.color : "#4a5670",
                 }}
               >
-                <span style={{ color: active ? a.color : "#94a0b8" }}>{a.icon}</span>
+                <span style={{ color: active ? a.color : "#8a94aa" }}>{a.icon}</span>
                 <div style={{ textAlign: "left" }}>
-                  <div style={{ fontSize: "14px", fontWeight: 700, color: active ? a.color : "#1e293b" }}>{a.name}</div>
-                  <div style={{ fontSize: "11px", color: "#94a0b8" }}>{a.by}</div>
+                  <div style={{ fontSize: "14px", fontWeight: 700, color: active ? a.color : "#101a33" }}>{a.name}</div>
+                  <div style={{ fontSize: "11px", color: "#8a94aa" }}>{a.by}</div>
                 </div>
                 {active && (
                   <div style={{
@@ -150,7 +150,7 @@ export default function PromptGenerator() {
       {selectedAgent && (
         <>
           <div style={{ marginBottom: "20px" }}>
-            <div style={{ fontSize: "11px", fontWeight: 700, letterSpacing: "0.07em", textTransform: "uppercase", color: "#94a0b8", marginBottom: "12px" }}>
+            <div style={{ fontSize: "11px", fontWeight: 700, letterSpacing: "0.07em", textTransform: "uppercase", color: "#8a94aa", marginBottom: "12px" }}>
               2. Describe Your Goal
             </div>
             <textarea
@@ -159,30 +159,30 @@ export default function PromptGenerator() {
               placeholder={`What do you want ${agent?.name} to do? Be specific — include context, tone, format, audience…`}
               rows={5}
               style={{
-                width: "100%", background: "#ffffff", border: "1.5px solid #e7e9ef",
-                borderRadius: "10px", padding: "14px 16px", color: "#1e293b",
+                width: "100%", background: "#ffffff", border: "1.5px solid #e6e9f1",
+                borderRadius: "10px", padding: "14px 16px", color: "#101a33",
                 fontSize: "13px", lineHeight: "1.6", resize: "vertical",
                 fontFamily: "inherit", outline: "none", boxSizing: "border-box",
               }}
-              onFocus={(e) => (e.target.style.borderColor = agent?.color ?? "#4f46e5")}
-              onBlur={(e) => (e.target.style.borderColor = "#e7e9ef")}
+              onFocus={(e) => (e.target.style.borderColor = agent?.color ?? "#4a54e1")}
+              onBlur={(e) => (e.target.style.borderColor = "#e6e9f1")}
             />
           </div>
 
           {/* Image upload */}
           <div style={{ marginBottom: "24px" }}>
-            <div style={{ fontSize: "11px", fontWeight: 700, letterSpacing: "0.07em", textTransform: "uppercase", color: "#94a0b8", marginBottom: "12px" }}>
-              3. Reference Image <span style={{ color: "#94a0b8", fontWeight: 400, textTransform: "none" }}>(optional)</span>
+            <div style={{ fontSize: "11px", fontWeight: 700, letterSpacing: "0.07em", textTransform: "uppercase", color: "#8a94aa", marginBottom: "12px" }}>
+              3. Reference Image <span style={{ color: "#8a94aa", fontWeight: 400, textTransform: "none" }}>(optional)</span>
             </div>
             <input ref={fileRef} type="file" accept="image/*" style={{ display: "none" }} onChange={handleImageUpload} />
             {image ? (
               <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
-                <img src={image.preview} alt="ref" style={{ width: "80px", height: "80px", objectFit: "cover", borderRadius: "8px", border: "1px solid #e7e9ef" }} />
+                <img src={image.preview} alt="ref" style={{ width: "80px", height: "80px", objectFit: "cover", borderRadius: "8px", border: "1px solid #e6e9f1" }} />
                 <div>
-                  <div style={{ fontSize: "12px", color: "#52607a", marginBottom: "6px" }}>Reference image attached</div>
+                  <div style={{ fontSize: "12px", color: "#4a5670", marginBottom: "6px" }}>Reference image attached</div>
                   <button
                     onClick={() => { setImage(null); if (fileRef.current) fileRef.current.value = ""; }}
-                    style={{ fontSize: "12px", color: "#dc2626", background: "none", border: "none", cursor: "pointer", padding: 0 }}
+                    style={{ fontSize: "12px", color: "#dc2f4a", background: "none", border: "none", cursor: "pointer", padding: 0 }}
                   >
                     Remove
                   </button>
@@ -194,11 +194,11 @@ export default function PromptGenerator() {
                 style={{
                   display: "flex", alignItems: "center", gap: "10px",
                   padding: "12px 18px", borderRadius: "10px", cursor: "pointer",
-                  background: "#ffffff", border: "1.5px dashed #d8dbe3",
-                  color: "#94a0b8", fontSize: "13px", transition: "all 0.15s",
+                  background: "#ffffff", border: "1.5px dashed #d6dbe6",
+                  color: "#8a94aa", fontSize: "13px", transition: "all 0.15s",
                 }}
-                onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.borderColor = "#4f46e5"; (e.currentTarget as HTMLButtonElement).style.color = "#4f46e5"; }}
-                onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.borderColor = "#d8dbe3"; (e.currentTarget as HTMLButtonElement).style.color = "#94a0b8"; }}
+                onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.borderColor = "#4a54e1"; (e.currentTarget as HTMLButtonElement).style.color = "#4a54e1"; }}
+                onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.borderColor = "#d6dbe6"; (e.currentTarget as HTMLButtonElement).style.color = "#8a94aa"; }}
               >
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <rect x="3" y="3" width="18" height="18" rx="2" />
@@ -217,8 +217,8 @@ export default function PromptGenerator() {
             style={{
               display: "flex", alignItems: "center", gap: "10px",
               padding: "13px 28px", borderRadius: "10px", cursor: generating || !direction.trim() ? "not-allowed" : "pointer",
-              background: generating || !direction.trim() ? "#e7e9ef" : (agent?.gradient ?? "#4f46e5"),
-              border: "none", color: generating || !direction.trim() ? "#94a0b8" : "white", fontSize: "14px", fontWeight: 700,
+              background: generating || !direction.trim() ? "#e6e9f1" : (agent?.gradient ?? "#4a54e1"),
+              border: "none", color: generating || !direction.trim() ? "#8a94aa" : "white", fontSize: "14px", fontWeight: 700,
               transition: "all 0.15s",
             }}
           >
@@ -245,15 +245,15 @@ export default function PromptGenerator() {
 
       {/* Result */}
       {result && (
-        <div style={{ marginTop: "28px", background: "#ffffff", border: "1.5px solid #e7e9ef", borderRadius: "12px", overflow: "hidden" }}>
+        <div style={{ marginTop: "28px", background: "#ffffff", border: "1.5px solid #e6e9f1", borderRadius: "12px", overflow: "hidden" }}>
           <div style={{
-            padding: "12px 16px", borderBottom: "1px solid #e7e9ef",
+            padding: "12px 16px", borderBottom: "1px solid #e6e9f1",
             display: "flex", alignItems: "center", justifyContent: "space-between",
-            background: "#f8f9fb",
+            background: "#f7f8fc",
           }}>
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
               <span style={{ color: agent?.color, display: "flex" }}>{agent?.icon && <span style={{ transform: "scale(0.7)", transformOrigin: "left" }}>{agent.icon}</span>}</span>
-              <span style={{ fontSize: "13px", fontWeight: 600, color: "#1e293b" }}>
+              <span style={{ fontSize: "13px", fontWeight: 600, color: "#101a33" }}>
                 Generated prompt for {agent?.name}
               </span>
             </div>
@@ -261,9 +261,9 @@ export default function PromptGenerator() {
               onClick={handleCopy}
               style={{
                 display: "flex", alignItems: "center", gap: "6px",
-                padding: "6px 14px", borderRadius: "8px", border: "1px solid #d8dbe3",
-                background: copied ? "rgba(16,185,129,0.12)" : "#ffffff",
-                color: copied ? "#059669" : "#52607a", fontSize: "12px", fontWeight: 600,
+                padding: "6px 14px", borderRadius: "8px", border: "1px solid #d6dbe6",
+                background: copied ? "rgba(15, 153, 96,0.12)" : "#ffffff",
+                color: copied ? "#0f9960" : "#4a5670", fontSize: "12px", fontWeight: 600,
                 cursor: "pointer", transition: "all 0.15s",
               }}
             >
@@ -287,7 +287,7 @@ export default function PromptGenerator() {
           </div>
           <div style={{ padding: "18px 20px" }}>
             <pre style={{
-              margin: 0, fontSize: "13px", color: "#94a0b8", lineHeight: "1.7",
+              margin: 0, fontSize: "13px", color: "#8a94aa", lineHeight: "1.7",
               whiteSpace: "pre-wrap", wordBreak: "break-word", fontFamily: "inherit",
             }}>
               {result}

@@ -2,7 +2,7 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useParams } from "next/navigation";
 import {
-  BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid,
+  Bar, Line, ComposedChart, XAxis, YAxis, CartesianGrid,
   Tooltip, Legend, ResponsiveContainer,
 } from "recharts";
 import { inr, inrK, todayIST, toISTDate, toISTTime, fmtDate } from "@/lib/format";
@@ -10,47 +10,41 @@ import { GST_RATE } from "@/lib/constants";
 import { makeOrderCostCalc, getFixedCosts, getTargets, type CostBreakdown, type ProductCostEntry } from "@/lib/costs";
 import { isStoreId } from "@/lib/stores";
 import DateRangePicker from "@/app/components/DateRangePicker";
+import StatTile from "@/app/components/StatTile";
 import type { ShopifyOrder } from "@/lib/shopify";
 import type { DailyRow } from "@/lib/data";
 
 const sumCosts = (c: CostBreakdown) =>
   c.productCost + c.transport + c.packaging + c.shipping + c.transactionFee;
 
+// Chart tooltip (redesign 2026-09-25): text stays in ink colours; the series
+// colour only appears as the swatch beside each row.
 function ChartTooltip({ active, payload, label }: { active?: boolean; payload?: { color: string; name: string; value: number }[]; label?: string }) {
   if (!active || !payload?.length) return null;
   return (
-    <div style={{ background: "#ffffff", border: "1px solid #d8dbe3", borderRadius: "8px", padding: "10px 14px", fontSize: "12px" }}>
-      <p style={{ color: "#52607a", marginBottom: "6px", fontWeight: 600 }}>{label}</p>
+    <div style={{ background: "#ffffff", border: "1px solid #e6e9f1", borderRadius: "12px", padding: "10px 14px", fontSize: "12px", boxShadow: "0 8px 24px rgba(16,26,51,0.12)", minWidth: "150px" }}>
+      <p style={{ color: "#101a33", marginBottom: "6px", fontWeight: 700 }}>{label}</p>
       {payload.map((p, i) => (
-        <p key={i} style={{ color: p.color, margin: "2px 0" }}>
-          {p.name}: <strong>{p.name === "Orders" ? p.value : inr(p.value)}</strong>
+        <p key={i} style={{ display: "flex", alignItems: "center", gap: "8px", color: "#4a5670", margin: "3px 0" }}>
+          <span style={{ width: "8px", height: "8px", borderRadius: "2px", background: p.color, flexShrink: 0 }} />
+          <span style={{ flex: 1 }}>{p.name}</span>
+          <strong style={{ color: "#101a33" }}>{p.name === "Orders" ? p.value : inr(p.value)}</strong>
         </p>
       ))}
     </div>
   );
 }
 
-function KPICard({ label, value, sub, accent, trend }: { label: string; value: string; sub?: string; accent: string; trend?: string }) {
-  return (
-    <div style={{ background: "#ffffff", border: "1px solid #e7e9ef", borderRadius: "12px", padding: "18px 20px", borderTop: `2px solid ${accent}`, position: "relative", overflow: "hidden" }}>
-      <div style={{ fontSize: "11px", letterSpacing: "0.07em", textTransform: "uppercase", color: "#94a0b8", marginBottom: "7px", fontWeight: 600 }}>{label}</div>
-      <div style={{ fontSize: "26px", fontWeight: 700, color: "#1e293b", letterSpacing: "-0.02em", lineHeight: 1 }}>{value}</div>
-      {sub && <div style={{ fontSize: "12px", color: "#52607a", marginTop: "5px" }}>{sub}</div>}
-      {trend && (
-        <div style={{ position: "absolute", top: "14px", right: "14px", fontSize: "12px", fontWeight: 600, color: trend.startsWith("+") ? "#059669" : "#dc2626" }}>
-          {trend}
-        </div>
-      )}
-    </div>
-  );
+function KPICard(props: { label: string; value: string; sub?: string; accent: string; trend?: string }) {
+  return <StatTile {...props} />;
 }
 
 function Section({ title, sub, children }: { title: string; sub?: string; children: React.ReactNode }) {
   return (
-    <div style={{ background: "#ffffff", border: "1px solid #e7e9ef", borderRadius: "12px", overflow: "hidden" }}>
-      <div style={{ padding: "14px 18px", borderBottom: "1px solid #e7e9ef" }}>
-        <div style={{ fontSize: "14px", fontWeight: 600, color: "#1e293b" }}>{title}</div>
-        {sub && <div style={{ fontSize: "11px", color: "#94a0b8", marginTop: "2px" }}>{sub}</div>}
+    <div style={{ background: "#ffffff", border: "1px solid #e6e9f1", borderRadius: "16px", overflow: "hidden", boxShadow: "0 1px 2px rgba(16,26,51,0.04), 0 1px 3px rgba(16,26,51,0.06)" }}>
+      <div style={{ padding: "16px 20px", borderBottom: "1px solid #eef0f5" }}>
+        <div style={{ fontSize: "14px", fontWeight: 700, color: "#101a33", fontFamily: "var(--font-display), var(--font-sans), sans-serif" }}>{title}</div>
+        {sub && <div style={{ fontSize: "11px", color: "#8a94aa", marginTop: "2px" }}>{sub}</div>}
       </div>
       {children}
     </div>
@@ -59,13 +53,13 @@ function Section({ title, sub, children }: { title: string; sub?: string; childr
 
 function PayBadge({ status }: { status: string }) {
   const m: Record<string, [string, string]> = {
-    PAID: ["#059669", "Prepaid"],
+    PAID: ["#0f9960", "Prepaid"],
     PARTIALLY_PAID: ["#b45309", "COD"],
     PENDING: ["#b45309", "COD"],
-    VOIDED: ["#dc2626", "Cancelled"],
-    REFUNDED: ["#dc2626", "Refunded"],
+    VOIDED: ["#dc2f4a", "Cancelled"],
+    REFUNDED: ["#dc2f4a", "Refunded"],
   };
-  const [color, label] = m[status] ?? ["#94a0b8", status];
+  const [color, label] = m[status] ?? ["#8a94aa", status];
   return (
     <span style={{ background: `${color}18`, color, border: `1px solid ${color}33`, borderRadius: "20px", padding: "2px 8px", fontSize: "11px", fontWeight: 600, whiteSpace: "nowrap" }}>
       {label}
@@ -75,12 +69,12 @@ function PayBadge({ status }: { status: string }) {
 
 function FulfillBadge({ status }: { status: string }) {
   const m: Record<string, [string, string]> = {
-    FULFILLED: ["#059669", "Shipped"],
-    UNFULFILLED: ["#dc2626", "Pending"],
+    FULFILLED: ["#0f9960", "Shipped"],
+    UNFULFILLED: ["#dc2f4a", "Pending"],
     IN_PROGRESS: ["#2563eb", "In Progress"],
     PARTIALLY_FULFILLED: ["#b45309", "Partial"],
   };
-  const [color, label] = m[status] ?? ["#94a0b8", status];
+  const [color, label] = m[status] ?? ["#8a94aa", status];
   return (
     <span style={{ background: `${color}18`, color, border: `1px solid ${color}33`, borderRadius: "20px", padding: "2px 8px", fontSize: "11px", fontWeight: 600, whiteSpace: "nowrap" }}>
       {label}
@@ -89,19 +83,19 @@ function FulfillBadge({ status }: { status: string }) {
 }
 
 const SHIP_STATUS: Record<string, [string, string]> = {
-  delivered:        ["#059669", "Delivered"],
+  delivered:        ["#0f9960", "Delivered"],
   in_transit:       ["#2563eb", "In Transit"],
-  out_for_delivery: ["#4f46e5", "Out for Del."],
+  out_for_delivery: ["#4a54e1", "Out for Del."],
   pickup_scheduled: ["#7c3aed", "Pickup Sched."],
   picked_up:        ["#b45309", "Picked Up"],
-  rto:              ["#dc2626", "RTO"],
-  cancelled:        ["#dc2626", "Cancelled"],
-  pending:          ["#94a0b8", "Pending"],
+  rto:              ["#dc2f4a", "RTO"],
+  cancelled:        ["#dc2f4a", "Cancelled"],
+  pending:          ["#8a94aa", "Pending"],
 };
 
 function ShipBadge({ status }: { status: string | null }) {
-  if (!status) return <span style={{ color: "#94a0b8", fontSize: "11px" }}>—</span>;
-  const [color, label] = SHIP_STATUS[status] ?? ["#52607a", status];
+  if (!status) return <span style={{ color: "#8a94aa", fontSize: "11px" }}>—</span>;
+  const [color, label] = SHIP_STATUS[status] ?? ["#4a5670", status];
   return (
     <span style={{ background: `${color}18`, color, border: `1px solid ${color}33`, borderRadius: "20px", padding: "2px 8px", fontSize: "11px", fontWeight: 600, whiteSpace: "nowrap" }}>
       {label}
@@ -109,11 +103,20 @@ function ShipBadge({ status }: { status: string | null }) {
   );
 }
 
+// Status colours re-stepped for the navy hero card (light-surface hex -> a
+// lighter step that keeps contrast on #0b2a4f).
+const ON_NAVY: Record<string, string> = {
+  "#0f9960": "#5fe0a8",
+  "#b45309": "#f6b35c",
+  "#dc2f4a": "#ff8a9b",
+  "#8a94aa": "rgba(255,255,255,0.6)",
+};
+
 function cppColor(cpp: number): string {
-  if (cpp <= 0) return "#94a0b8";
-  if (cpp < 500) return "#059669";
+  if (cpp <= 0) return "#8a94aa";
+  if (cpp < 500) return "#0f9960";
   if (cpp <= 600) return "#b45309";
-  return "#dc2626";
+  return "#dc2f4a";
 }
 
 export default function DailyCommandCenter() {
@@ -280,8 +283,8 @@ export default function DailyCommandCenter() {
       {/* Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "20px", flexWrap: "wrap", gap: "12px" }}>
         <div>
-          <h1 style={{ fontSize: "20px", fontWeight: 700, color: "#1e293b", margin: 0 }}>Daily Command Center</h1>
-          <p style={{ fontSize: "13px", color: "#94a0b8", marginTop: "3px" }}>
+          <h1 style={{ fontSize: "24px", fontWeight: 800, color: "#101a33", margin: 0 }}>Daily Command Center</h1>
+          <p style={{ fontSize: "13px", color: "#8a94aa", marginTop: "3px" }}>
             {new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" })} · IST
           </p>
         </div>
@@ -290,15 +293,15 @@ export default function DailyCommandCenter() {
           <button
             onClick={fetchRange}
             disabled={loading}
-            style={{ padding: "6px 14px", borderRadius: "7px", border: "none", background: "#4f46e5", color: "white", fontSize: "12px", fontWeight: 600, cursor: loading ? "not-allowed" : "pointer", opacity: loading ? 0.6 : 1 }}
+            style={{ padding: "6px 14px", borderRadius: "7px", border: "none", background: "#4a54e1", color: "white", fontSize: "12px", fontWeight: 600, cursor: loading ? "not-allowed" : "pointer", opacity: loading ? 0.6 : 1 }}
           >
             {loading ? "Loading…" : "Load Range"}
           </button>
-          {lastUpdated && <span style={{ fontSize: "11px", color: "#94a0b8" }}>Updated {lastUpdated}</span>}
+          {lastUpdated && <span style={{ fontSize: "11px", color: "#8a94aa" }}>Updated {lastUpdated}</span>}
           <button
             onClick={() => fetchData()}
             disabled={loading}
-            style={{ padding: "6px 14px", borderRadius: "7px", border: "1px solid #d8dbe3", background: "transparent", color: "#52607a", fontSize: "12px", cursor: "pointer" }}
+            style={{ padding: "6px 14px", borderRadius: "7px", border: "1px solid #d6dbe6", background: "transparent", color: "#4a5670", fontSize: "12px", cursor: "pointer" }}
           >
             {loading ? "..." : "Reload"}
           </button>
@@ -307,7 +310,7 @@ export default function DailyCommandCenter() {
             disabled={syncing || loading}
             style={{
               padding: "6px 14px", borderRadius: "7px", border: "none",
-              background: syncing ? "#d8dbe3" : "#4f46e5",
+              background: syncing ? "#d6dbe6" : "#4a54e1",
               color: "white", fontSize: "12px", fontWeight: 600, cursor: syncing ? "not-allowed" : "pointer",
             }}
           >
@@ -316,9 +319,9 @@ export default function DailyCommandCenter() {
           {syncMsg && (
             <span style={{
               fontSize: "12px", fontWeight: 600, padding: "5px 12px", borderRadius: "7px",
-              background: syncMsg.includes("No tokens") || syncMsg.includes("failed") ? "rgba(245,158,11,0.15)" : "rgba(16,185,129,0.15)",
-              color: syncMsg.includes("No tokens") || syncMsg.includes("failed") ? "#b45309" : "#059669",
-              border: `1px solid ${syncMsg.includes("No tokens") || syncMsg.includes("failed") ? "rgba(245,158,11,0.3)" : "rgba(16,185,129,0.3)"}`,
+              background: syncMsg.includes("No tokens") || syncMsg.includes("failed") ? "rgba(245,158,11,0.15)" : "rgba(15, 153, 96,0.15)",
+              color: syncMsg.includes("No tokens") || syncMsg.includes("failed") ? "#b45309" : "#0f9960",
+              border: `1px solid ${syncMsg.includes("No tokens") || syncMsg.includes("failed") ? "rgba(245,158,11,0.3)" : "rgba(15, 153, 96,0.3)"}`,
             }}>{syncMsg}</span>
           )}
         </div>
@@ -331,14 +334,14 @@ export default function DailyCommandCenter() {
             label="Orders / Units"
             value={`${rangeOrders.length} / ${rangeQuantity}`}
             sub={isToday ? `Yesterday: ${yesterdayOrders.length} orders / ${yesterdayQuantity} units` : rangeDateLabel}
-            accent="#4f46e5"
+            accent="#4a54e1"
             trend={isToday && qtyDiff !== null ? (qtyDiff >= 0 ? `+${qtyDiff} units` : `${qtyDiff} units`) : undefined}
           />
           <KPICard
             label="Revenue (ex-GST)"
             value={inrK(rangeRevenue)}
             sub={isToday ? `Yesterday: ${inrK(yesterdayRevenue)}` : rangeDateLabel}
-            accent="#059669"
+            accent="#0f9960"
             trend={isToday && revDiff !== null ? (revDiff >= 0 ? `+${inrK(revDiff)}` : inrK(revDiff)) : undefined}
           />
           <KPICard
@@ -357,7 +360,7 @@ export default function DailyCommandCenter() {
             label="Gross Profit"
             value={`${rangeGrossProfit >= 0 ? "+" : ""}${inrK(rangeGrossProfit)}`}
             sub="Rev − Costs − Ads"
-            accent={rangeGrossProfit >= 0 ? "#059669" : "#dc2626"}
+            accent={rangeGrossProfit >= 0 ? "#0f9960" : "#dc2f4a"}
           />
         </div>
 
@@ -367,7 +370,7 @@ export default function DailyCommandCenter() {
           sub={`${rangeOrders.length} orders · ${rangeQuantity} units · ${inrK(rangeRevenue)} revenue`}
         >
           {rangeOrders.length === 0 ? (
-            <div style={{ padding: "32px", textAlign: "center", color: "#94a0b8", fontSize: "13px" }}>
+            <div style={{ padding: "32px", textAlign: "center", color: "#8a94aa", fontSize: "13px" }}>
               No orders for selected period
             </div>
           ) : (
@@ -376,7 +379,7 @@ export default function DailyCommandCenter() {
                 <thead>
                   <tr>
                     {(isToday ? ["Time (IST)", "Order #", "Customer", "Items", "Amount", "Payment", "Shopify Status", "Shipping"] : ["Date", "Order #", "Customer", "Items", "Amount", "Payment", "Shopify Status", "Shipping"]).map((h) => (
-                      <th key={h} style={{ textAlign: "left", padding: "10px 14px", fontSize: "11px", fontWeight: 600, letterSpacing: "0.05em", textTransform: "uppercase", color: "#94a0b8", borderBottom: "1px solid #e7e9ef" }}>
+                      <th key={h} style={{ textAlign: "left", padding: "10px 14px", fontSize: "11px", fontWeight: 600, letterSpacing: "0.05em", textTransform: "uppercase", color: "#8a94aa", borderBottom: "1px solid #e6e9f1" }}>
                         {h}
                       </th>
                     ))}
@@ -384,14 +387,14 @@ export default function DailyCommandCenter() {
                 </thead>
                 <tbody>
                   {rangeOrders.map((o) => (
-                    <tr key={o.id} style={{ borderBottom: "1px solid #e7e9ef" }}>
-                      <td style={{ padding: "11px 14px", fontSize: "13px", color: "#52607a", whiteSpace: "nowrap" }}>
+                    <tr key={o.id} style={{ borderBottom: "1px solid #e6e9f1" }}>
+                      <td style={{ padding: "11px 14px", fontSize: "13px", color: "#4a5670", whiteSpace: "nowrap" }}>
                         {isToday ? toISTTime(o.createdAt) : fmtDate(o.createdAt, { day: "2-digit", month: "short" })}
                       </td>
-                      <td style={{ padding: "11px 14px", fontSize: "13px", fontWeight: 600, color: "#4f46e5" }}>{o.name}</td>
-                      <td style={{ padding: "11px 14px", fontSize: "13px", color: "#1e293b" }}>{o.customerName}</td>
-                      <td style={{ padding: "11px 14px", fontSize: "13px", color: "#52607a" }}>{o.lineItemCount}</td>
-                      <td style={{ padding: "11px 14px", fontSize: "13px", fontWeight: 600, color: "#1e293b" }}>{inr(o.totalPrice)}</td>
+                      <td style={{ padding: "11px 14px", fontSize: "13px", fontWeight: 600, color: "#4a54e1" }}>{o.name}</td>
+                      <td style={{ padding: "11px 14px", fontSize: "13px", color: "#101a33" }}>{o.customerName}</td>
+                      <td style={{ padding: "11px 14px", fontSize: "13px", color: "#4a5670" }}>{o.lineItemCount}</td>
+                      <td style={{ padding: "11px 14px", fontSize: "13px", fontWeight: 600, color: "#101a33" }}>{inr(o.totalPrice)}</td>
                       <td style={{ padding: "11px 14px" }}><PayBadge status={o.financialStatus} /></td>
                       <td style={{ padding: "11px 14px" }}><FulfillBadge status={o.fulfillmentStatus} /></td>
                       <td style={{ padding: "11px 14px" }}><ShipBadge status={o.shipmentStatus ?? null} /></td>
@@ -403,24 +406,31 @@ export default function DailyCommandCenter() {
           )}
         </Section>
 
-        {/* ── This Month at a Glance (always current month) ── */}
-        <div style={{ background: "linear-gradient(135deg, rgba(79, 70, 229,0.06), rgba(59,130,246,0.04))", border: "1px solid rgba(79, 70, 229,0.2)", borderRadius: "12px", padding: "18px 20px" }}>
-          <div style={{ fontSize: "12px", fontWeight: 600, color: "#4f46e5", textTransform: "uppercase", letterSpacing: "0.06em", marginBottom: "14px" }}>
-            This Month at a Glance — {new Date().toLocaleDateString("en-IN", { month: "long", year: "numeric" })}
+        {/* ── This Month at a Glance (always current month) ──
+            Navy hero card (redesign 2026-09-25). Status colours are lifted to
+            lighter steps so they stay readable on navy (ON_NAVY, top of file). */}
+        <div style={{ position: "relative", overflow: "hidden", background: "linear-gradient(135deg, #0d3260 0%, #0b2a4f 55%, #081f3d 100%)", borderRadius: "18px", padding: "22px 24px", boxShadow: "0 10px 30px rgba(11,42,79,0.25)" }}>
+          <div aria-hidden style={{ position: "absolute", top: "-120px", right: "-60px", width: "340px", height: "340px", borderRadius: "50%", background: "radial-gradient(circle, rgba(201,162,74,0.28) 0%, transparent 65%)", pointerEvents: "none" }} />
+          <div aria-hidden style={{ position: "absolute", bottom: "-140px", left: "20%", width: "360px", height: "360px", borderRadius: "50%", background: "radial-gradient(circle, rgba(90,99,240,0.25) 0%, transparent 65%)", pointerEvents: "none" }} />
+          <div style={{ position: "relative", display: "flex", alignItems: "center", gap: "10px", marginBottom: "18px" }}>
+            <span style={{ fontSize: "11px", fontWeight: 700, color: "#e3c77e", textTransform: "uppercase", letterSpacing: "0.12em" }}>This month at a glance</span>
+            <span style={{ fontSize: "11px", color: "rgba(255,255,255,0.55)", padding: "2px 8px", borderRadius: "999px", border: "1px solid rgba(255,255,255,0.18)" }}>
+              {new Date().toLocaleDateString("en-IN", { month: "long", year: "numeric" })}
+            </span>
           </div>
-          <div className="grid-stack-mobile" style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: "16px" }}>
+          <div className="grid-stack-mobile" style={{ position: "relative", display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: "0" }}>
             {[
               { k: "Revenue", v: inrK(monthRevenue) },
               { k: "Orders", v: String(monthOrders) },
               { k: "Units Sold", v: String(monthQuantity) },
               { k: "Ad Spend", v: inrK(monthSpend) },
               { k: "Real CPP", v: inrK(monthRealCPP), color: cppColor(monthRealCPP) },
-              { k: "Real ROAS", v: `${monthRealROAS.toFixed(2)}x`, color: monthRealROAS >= 3 ? "#059669" : "#b45309" },
-              { k: "Net Profit Est.", v: `${monthNetProfit >= 0 ? "+" : ""}${inrK(monthNetProfit)}`, color: monthNetProfit >= 0 ? "#059669" : "#dc2626" },
-            ].map(({ k, v, color }) => (
-              <div key={k}>
-                <div style={{ fontSize: "11px", color: "#94a0b8", marginBottom: "4px", textTransform: "uppercase", letterSpacing: "0.05em" }}>{k}</div>
-                <div style={{ fontSize: "20px", fontWeight: 700, color: color ?? "#1e293b" }}>{v}</div>
+              { k: "Real ROAS", v: `${monthRealROAS.toFixed(2)}x`, color: monthRealROAS >= 3 ? "#0f9960" : "#b45309" },
+              { k: "Net Profit Est.", v: `${monthNetProfit >= 0 ? "+" : ""}${inrK(monthNetProfit)}`, color: monthNetProfit >= 0 ? "#0f9960" : "#dc2f4a" },
+            ].map(({ k, v, color }, i) => (
+              <div key={k} style={{ padding: "2px 16px", borderLeft: i === 0 ? "none" : "1px solid rgba(255,255,255,0.1)" }}>
+                <div style={{ fontSize: "11px", color: "rgba(255,255,255,0.55)", marginBottom: "6px", textTransform: "uppercase", letterSpacing: "0.06em", whiteSpace: "nowrap" }}>{k}</div>
+                <div style={{ fontSize: "22px", fontWeight: 800, color: color ? (ON_NAVY[color] ?? "#ffffff") : "#ffffff", fontFamily: "var(--font-display), var(--font-sans), sans-serif", letterSpacing: "-0.02em" }}>{v}</div>
               </div>
             ))}
           </div>
@@ -433,31 +443,30 @@ export default function DailyCommandCenter() {
               {[
                 { k: "Spend Today", v: inr(todayMetaSpend), color: "#b45309" },
                 { k: "Daily Budget", v: inrK(totalDailyBudget) },
-                { k: "Budget Remaining", v: inrK(budgetRemaining), color: budgetRemaining > 500 ? "#059669" : "#dc2626" },
+                { k: "Budget Remaining", v: inrK(budgetRemaining), color: budgetRemaining > 500 ? "#0f9960" : "#dc2f4a" },
                 { k: "30d Real CPP", v: inrK(realCPP30), color: cppColor(realCPP30) },
                 { k: "Target ROAS", v: `${targets.targetROAS.toFixed(1)}x` },
               ].map(({ k, v, color }) => (
-                <div key={k} style={{ display: "flex", justifyContent: "space-between", padding: "9px 16px", borderBottom: "1px solid #e7e9ef" }}>
-                  <span style={{ fontSize: "12px", color: "#52607a" }}>{k}</span>
-                  <span style={{ fontSize: "12px", fontWeight: 600, color: color ?? "#1e293b" }}>{v}</span>
+                <div key={k} style={{ display: "flex", justifyContent: "space-between", padding: "9px 16px", borderBottom: "1px solid #e6e9f1" }}>
+                  <span style={{ fontSize: "12px", color: "#4a5670" }}>{k}</span>
+                  <span style={{ fontSize: "12px", fontWeight: 600, color: color ?? "#101a33" }}>{v}</span>
                 </div>
               ))}
             </div>
           </Section>
 
-          <Section title="Last 7 Days — Revenue vs Ad Spend" sub="Bar = Revenue · Line = Ad Spend">
-            <div style={{ padding: "16px" }}>
-              <ResponsiveContainer width="100%" height={220}>
-                <BarChart data={chartData7} margin={{ top: 4, right: 4, bottom: 4, left: 10 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e7e9ef" vertical={false} />
-                  <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#94a0b8" }} tickLine={false} axisLine={false} />
-                  <YAxis yAxisId="left" tick={{ fontSize: 11, fill: "#94a0b8" }} tickLine={false} axisLine={false} tickFormatter={(v) => inrK(v)} width={55} />
-                  <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 11, fill: "#94a0b8" }} tickLine={false} axisLine={false} tickFormatter={(v) => inrK(v)} width={55} />
-                  <Tooltip content={<ChartTooltip />} />
-                  <Legend wrapperStyle={{ fontSize: "12px", paddingTop: "6px" }} />
-                  <Bar yAxisId="left" dataKey="revenue" name="Revenue" fill="#4f46e5" radius={[3, 3, 0, 0]} />
-                  <Line yAxisId="right" type="monotone" dataKey="adSpend" name="Ad Spend" stroke="#b45309" strokeWidth={2} dot={false} />
-                </BarChart>
+          <Section title="Last 7 Days — Revenue vs Ad Spend" sub="Bars = revenue · line = ad spend (both ₹, one scale)">
+            <div style={{ padding: "16px 16px 8px" }}>
+              <ResponsiveContainer width="100%" height={230}>
+                <ComposedChart data={chartData7} margin={{ top: 8, right: 8, bottom: 0, left: 4 }} barCategoryGap="28%">
+                  <CartesianGrid stroke="#eef0f5" vertical={false} />
+                  <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#8a94aa" }} tickLine={false} axisLine={false} dy={6} />
+                  <YAxis tick={{ fontSize: 11, fill: "#8a94aa" }} tickLine={false} axisLine={false} tickFormatter={(v) => inrK(v)} width={52} />
+                  <Tooltip content={<ChartTooltip />} cursor={{ fill: "rgba(74,84,225,0.06)" }} />
+                  <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: "12px", paddingTop: "8px", color: "#4a5670" }} />
+                  <Bar dataKey="revenue" name="Revenue" fill="#2a78d6" radius={[4, 4, 0, 0]} maxBarSize={36} />
+                  <Line type="monotone" dataKey="adSpend" name="Ad Spend" stroke="#eb6834" strokeWidth={2} dot={{ r: 3, strokeWidth: 2, fill: "#ffffff" }} activeDot={{ r: 5 }} />
+                </ComposedChart>
               </ResponsiveContainer>
             </div>
           </Section>
@@ -470,7 +479,7 @@ export default function DailyCommandCenter() {
               <thead>
                 <tr>
                   {["Order #", "Customer", "Date", "Items", "Amount", "Payment", "Shopify Status", "Shipping"].map((h) => (
-                    <th key={h} style={{ textAlign: "left", padding: "10px 14px", fontSize: "11px", fontWeight: 600, letterSpacing: "0.05em", textTransform: "uppercase", color: "#94a0b8", borderBottom: "1px solid #e7e9ef" }}>
+                    <th key={h} style={{ textAlign: "left", padding: "10px 14px", fontSize: "11px", fontWeight: 600, letterSpacing: "0.05em", textTransform: "uppercase", color: "#8a94aa", borderBottom: "1px solid #e6e9f1" }}>
                       {h}
                     </th>
                   ))}
@@ -478,14 +487,14 @@ export default function DailyCommandCenter() {
               </thead>
               <tbody>
                 {orders.slice(0, 10).map((o) => (
-                  <tr key={o.id} style={{ borderBottom: "1px solid #e7e9ef" }}>
-                    <td style={{ padding: "11px 14px", fontSize: "13px", fontWeight: 600, color: "#4f46e5" }}>{o.name}</td>
-                    <td style={{ padding: "11px 14px", fontSize: "13px", color: "#1e293b" }}>{o.customerName}</td>
-                    <td style={{ padding: "11px 14px", fontSize: "13px", color: "#52607a", whiteSpace: "nowrap" }}>
+                  <tr key={o.id} style={{ borderBottom: "1px solid #e6e9f1" }}>
+                    <td style={{ padding: "11px 14px", fontSize: "13px", fontWeight: 600, color: "#4a54e1" }}>{o.name}</td>
+                    <td style={{ padding: "11px 14px", fontSize: "13px", color: "#101a33" }}>{o.customerName}</td>
+                    <td style={{ padding: "11px 14px", fontSize: "13px", color: "#4a5670", whiteSpace: "nowrap" }}>
                       {fmtDate(o.createdAt, { day: "2-digit", month: "short" })}
                     </td>
-                    <td style={{ padding: "11px 14px", fontSize: "13px", color: "#52607a" }}>{o.lineItemCount}</td>
-                    <td style={{ padding: "11px 14px", fontSize: "13px", fontWeight: 600, color: "#1e293b" }}>{inr(o.totalPrice)}</td>
+                    <td style={{ padding: "11px 14px", fontSize: "13px", color: "#4a5670" }}>{o.lineItemCount}</td>
+                    <td style={{ padding: "11px 14px", fontSize: "13px", fontWeight: 600, color: "#101a33" }}>{inr(o.totalPrice)}</td>
                     <td style={{ padding: "11px 14px" }}><PayBadge status={o.financialStatus} /></td>
                     <td style={{ padding: "11px 14px" }}><FulfillBadge status={o.fulfillmentStatus} /></td>
                     <td style={{ padding: "11px 14px" }}><ShipBadge status={o.shipmentStatus ?? null} /></td>

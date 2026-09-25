@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useParams } from "next/navigation";
 import { inr, toISTDate, todayIST, fmtDate } from "@/lib/format";
 import DateRangePicker, { computeRange } from "@/app/components/DateRangePicker";
+import StatTile from "@/app/components/StatTile";
 import { PieChart, Pie, Cell, Tooltip as RTooltip, Legend, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, ComposedChart, Line } from "recharts";
 import { isAiConfirmed, isAiCancelled, isAiPendingReview, formatAiCallLabel, AI_CONFIRMED_PARTIAL } from "@/lib/voiceAgent/aiCallingShared";
 
@@ -64,25 +65,25 @@ interface Warehouse {
 }
 
 const C = {
-  bg: "#ffffff", border: "#e7e9ef", ink: "#1e293b", dim: "#52607a",
-  faint: "#94a0b8", field: "#f8f9fb", fieldBorder: "#d8dbe3", accent: "#4f46e5",
+  bg: "#ffffff", border: "#e6e9f1", ink: "#101a33", dim: "#4a5670",
+  faint: "#8a94aa", field: "#f7f8fc", fieldBorder: "#d6dbe6", accent: "#4a54e1",
 };
 
 const STATUS_MAP: Record<string, { label: string; color: string; bg: string }> = {
-  new_order:        { label: "New Order",        color: "#94a0b8", bg: "rgba(85,85,119,0.12)" },
-  delivered:        { label: "Delivered",        color: "#059669", bg: "rgba(16,185,129,0.12)" },
+  new_order:        { label: "New Order",        color: "#8a94aa", bg: "rgba(85,85,119,0.12)" },
+  delivered:        { label: "Delivered",        color: "#0f9960", bg: "rgba(15, 153, 96,0.12)" },
   in_transit:       { label: "In Transit",        color: "#2563eb", bg: "rgba(59,130,246,0.12)" },
-  out_for_delivery: { label: "Out for Delivery",  color: "#4f46e5", bg: "rgba(79, 70, 229,0.12)" },
+  out_for_delivery: { label: "Out for Delivery",  color: "#4a54e1", bg: "rgba(74, 84, 225,0.12)" },
   pickup_scheduled: { label: "Pickup Scheduled",  color: "#7c3aed", bg: "rgba(167,139,250,0.12)" },
   picked_up:        { label: "Picked Up",         color: "#b45309", bg: "rgba(245,158,11,0.12)" },
   return_initiated: { label: "Return Initiated",  color: "#b45309", bg: "rgba(245,158,11,0.12)" },
-  rto:              { label: "RTO",               color: "#dc2626", bg: "rgba(239,68,68,0.12)" },
-  cancelled:        { label: "Cancelled",         color: "#dc2626", bg: "rgba(239,68,68,0.12)" },
-  pending:          { label: "Pending",           color: "#94a0b8", bg: "rgba(85,85,119,0.12)" },
+  rto:              { label: "RTO",               color: "#dc2f4a", bg: "rgba(220, 47, 74,0.12)" },
+  cancelled:        { label: "Cancelled",         color: "#dc2f4a", bg: "rgba(220, 47, 74,0.12)" },
+  pending:          { label: "Pending",           color: "#8a94aa", bg: "rgba(85,85,119,0.12)" },
 };
 
 function StatusBadge({ status }: { status: string }) {
-  const s = STATUS_MAP[status] ?? { label: status, color: "#52607a", bg: "rgba(136,136,170,0.12)" };
+  const s = STATUS_MAP[status] ?? { label: status, color: "#4a5670", bg: "rgba(136,136,170,0.12)" };
   return (
     <span style={{ background: s.bg, color: s.color, border: `1px solid ${s.color}33`, borderRadius: "20px", padding: "3px 10px", fontSize: "11px", fontWeight: 600, whiteSpace: "nowrap" }}>{s.label}</span>
   );
@@ -95,9 +96,9 @@ function CodBadge({ status, forceAutoConfirmed }: { status: "confirmed" | "cance
   // forceCancelled below — never written to DB, and wins over any actual
   // codStatus (a real call outcome, if one somehow exists on such an order,
   // is still visually superseded).
-  if (forceAutoConfirmed) return <span style={{ fontSize: "10px", fontWeight: 600, padding: "2px 8px", borderRadius: "10px", background: "rgba(16,185,129,0.15)", color: "#059669" }}>Order Confirmed</span>;
-  if (status === "confirmed") return <span style={{ fontSize: "10px", fontWeight: 600, padding: "2px 8px", borderRadius: "10px", background: "rgba(16,185,129,0.15)", color: "#059669" }}>Confirmed</span>;
-  if (status === "cancelled") return <span style={{ fontSize: "10px", fontWeight: 600, padding: "2px 8px", borderRadius: "10px", background: "rgba(239,68,68,0.15)", color: "#dc2626" }}>Cancelled</span>;
+  if (forceAutoConfirmed) return <span style={{ fontSize: "10px", fontWeight: 600, padding: "2px 8px", borderRadius: "10px", background: "rgba(15, 153, 96,0.15)", color: "#0f9960" }}>Order Confirmed</span>;
+  if (status === "confirmed") return <span style={{ fontSize: "10px", fontWeight: 600, padding: "2px 8px", borderRadius: "10px", background: "rgba(15, 153, 96,0.15)", color: "#0f9960" }}>Confirmed</span>;
+  if (status === "cancelled") return <span style={{ fontSize: "10px", fontWeight: 600, padding: "2px 8px", borderRadius: "10px", background: "rgba(220, 47, 74,0.15)", color: "#dc2f4a" }}>Cancelled</span>;
   return <span style={{ fontSize: "10px", fontWeight: 600, padding: "2px 8px", borderRadius: "10px", background: "rgba(85,85,119,0.15)", color: C.faint }}>—</span>;
 }
 
@@ -120,12 +121,12 @@ function StatusTagCell({ tags }: { tags: string[] }) {
 // needs a human to look at the AWB directly rather than waiting on the cron.
 function TrackingBrokenBadge({ broken }: { broken: boolean }) {
   if (!broken) return <span style={{ fontSize: "11px", color: C.faint }}>—</span>;
-  return <span style={{ fontSize: "10px", fontWeight: 600, padding: "2px 8px", borderRadius: "10px", background: "rgba(239,68,68,0.15)", color: "#dc2626" }}>Tracking Broken</span>;
+  return <span style={{ fontSize: "10px", fontWeight: 600, padding: "2px 8px", borderRadius: "10px", background: "rgba(220, 47, 74,0.15)", color: "#dc2f4a" }}>Tracking Broken</span>;
 }
 
 const CALL_OUTCOMES: { value: string; label: string; color: string }[] = [
-  { value: "ORDER_CONFIRMED", label: "Order Confirmed", color: "#059669" },
-  { value: "ORDER_CANCEL", label: "Order Cancel", color: "#dc2626" },
+  { value: "ORDER_CONFIRMED", label: "Order Confirmed", color: "#0f9960" },
+  { value: "ORDER_CANCEL", label: "Order Cancel", color: "#dc2f4a" },
   { value: "NOT_REACHABLE", label: "Not Reachable", color: "#b45309" },
 ];
 
@@ -157,9 +158,9 @@ function CallButton({ orderId, callNumber, outcome, saving, forceCancelled, forc
   // order) — call2 stays a normal actionable button so staff make the real
   // confirm-vs-cancel decision.
   const info = forceAutoConfirmed || forceReviewConfirmed
-    ? { value: "ORDER_CONFIRMED", label: "Order Confirmed", color: "#059669" }
+    ? { value: "ORDER_CONFIRMED", label: "Order Confirmed", color: "#0f9960" }
     : forceCancelled
-    ? { value: "ORDER_CANCEL", label: "Order Cancelled", color: "#dc2626" }
+    ? { value: "ORDER_CANCEL", label: "Order Cancelled", color: "#dc2f4a" }
     : CALL_OUTCOMES.find((o) => o.value === outcome);
   const color = info?.color ?? C.faint;
   const bg = info ? `${info.color}22` : "rgba(85,85,119,0.15)";
@@ -194,7 +195,7 @@ function CallButton({ orderId, callNumber, outcome, saving, forceCancelled, forc
 function AiCallCell({ aiCall }: { aiCall: { outcome: string | null; attempts: number; outcomeAttempt: number | null } | null }) {
   const label = formatAiCallLabel(aiCall);
   if (!label) return <span style={{ fontSize: "11px", color: C.faint }}>—</span>;
-  const color = aiCall?.outcome === "confirmed" ? "#059669" : isAiCancelled(aiCall?.outcome) ? "#dc2626" : isAiPendingReview(aiCall?.outcome) || aiCall?.outcome === "wrong_person" ? "#b45309" : C.dim;
+  const color = aiCall?.outcome === "confirmed" ? "#0f9960" : isAiCancelled(aiCall?.outcome) ? "#dc2f4a" : isAiPendingReview(aiCall?.outcome) || aiCall?.outcome === "wrong_person" ? "#b45309" : C.dim;
   return <span style={{ fontSize: "10px", fontWeight: 600, padding: "2px 8px", borderRadius: "10px", background: `${color}22`, color, whiteSpace: "nowrap" }}>{label}</span>;
 }
 
@@ -328,7 +329,7 @@ function parseCommentBlocks(comment: string): { text: string; call: AiCallRef | 
   });
 }
 
-const AI_NOTE_COLOR = { cancelled: "#dc2626", confirmed: "#059669" } as const;
+const AI_NOTE_COLOR = { cancelled: "#dc2f4a", confirmed: "#0f9960" } as const;
 
 function CommentCell({ comment, orderId, saving, onSave }: { comment: string | null; orderId: string | null; saving: boolean; onSave: (text: string) => void }) {
   const [hover, setHover] = useState(false);
@@ -353,10 +354,10 @@ function CommentCell({ comment, orderId, saving, onSave }: { comment: string | n
           onClick={() => (primaryCall ? setModalRef(primaryCall) : openEditor())}
           title={primaryCall ? `View the AI ${primaryCall.kind === "confirmed" ? "confirmation" : "cancellation"} call — transcript` : undefined}
           style={{
-            background: callColor ? `${callColor}1a` : comment ? "rgba(79, 70, 229,0.12)" : "transparent",
+            background: callColor ? `${callColor}1a` : comment ? "rgba(74, 84, 225,0.12)" : "transparent",
             border: `1px solid ${callColor ? `${callColor}44` : comment ? "#4f46e533" : C.border}`,
             borderRadius: "6px", padding: "4px 8px", fontSize: "11px", cursor: "pointer",
-            color: callColor ?? (comment ? "#4f46e5" : C.faint), maxWidth: "110px", textAlign: "left",
+            color: callColor ?? (comment ? "#4a54e1" : C.faint), maxWidth: "110px", textAlign: "left",
             whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
           }}
         >
@@ -464,7 +465,7 @@ function AiCallNoteModal({ orderId, callRef, onClose }: { orderId: string; callR
         {loading ? (
           <div style={{ padding: "24px", textAlign: "center", color: C.faint, fontSize: "12px" }}>Loading…</div>
         ) : !data?.ok ? (
-          <div style={{ padding: "12px", fontSize: "12px", color: "#dc2626" }}>{data?.error ?? "Could not load this call."}</div>
+          <div style={{ padding: "12px", fontSize: "12px", color: "#dc2f4a" }}>{data?.error ?? "Could not load this call."}</div>
         ) : (
           <>
             {data.summary && (
@@ -573,8 +574,8 @@ function MultiSelectFilter({ options, selected, onChange, labelFor }: {
       <button
         onClick={() => setOpen((v) => !v)}
         style={{
-          background: active ? "rgba(79, 70, 229,0.15)" : C.field, border: `1px solid ${active ? C.accent : C.fieldBorder}`,
-          borderRadius: "5px", padding: "4px 6px", fontSize: "10px", color: active ? "#4f46e5" : C.faint,
+          background: active ? "rgba(74, 84, 225,0.15)" : C.field, border: `1px solid ${active ? C.accent : C.fieldBorder}`,
+          borderRadius: "5px", padding: "4px 6px", fontSize: "10px", color: active ? "#4a54e1" : C.faint,
           cursor: "pointer", width: "100%", textAlign: "left", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "4px",
           overflow: "hidden",
         }}
@@ -588,7 +589,7 @@ function MultiSelectFilter({ options, selected, onChange, labelFor }: {
           onMouseLeave={() => setOpen(false)}
         >
           {selected.size > 0 && (
-            <button onClick={() => onChange(new Set())} style={{ ...menuItem, color: "#dc2626", borderBottom: `1px solid ${C.border}`, fontWeight: 600 }}>
+            <button onClick={() => onChange(new Set())} style={{ ...menuItem, color: "#dc2f4a", borderBottom: `1px solid ${C.border}`, fontWeight: 600 }}>
               Clear
             </button>
           )}
@@ -629,8 +630,8 @@ function ItemSearchFilter({ options, value, onChange }: { options: string[]; val
       <button
         onClick={() => { setOpen((v) => !v); setSearch(""); }}
         style={{
-          background: active ? "rgba(79, 70, 229,0.15)" : C.field, border: `1px solid ${active ? C.accent : C.fieldBorder}`,
-          borderRadius: "5px", padding: "4px 6px", fontSize: "10px", color: active ? "#4f46e5" : C.faint,
+          background: active ? "rgba(74, 84, 225,0.15)" : C.field, border: `1px solid ${active ? C.accent : C.fieldBorder}`,
+          borderRadius: "5px", padding: "4px 6px", fontSize: "10px", color: active ? "#4a54e1" : C.faint,
           cursor: "pointer", width: "100%", textAlign: "left", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "4px",
           overflow: "hidden",
         }}
@@ -648,7 +649,7 @@ function ItemSearchFilter({ options, value, onChange }: { options: string[]; val
             style={{ margin: "6px", padding: "5px 8px", fontSize: "11px", border: `1px solid ${C.fieldBorder}`, borderRadius: "5px", outline: "none" }}
           />
           <div style={{ overflowY: "auto" }}>
-            <button onClick={() => { onChange(""); setOpen(false); }} style={{ ...menuItem, color: value ? "#dc2626" : C.ink, fontWeight: 600, borderBottom: `1px solid ${C.border}` }}>
+            <button onClick={() => { onChange(""); setOpen(false); }} style={{ ...menuItem, color: value ? "#dc2f4a" : C.ink, fontWeight: 600, borderBottom: `1px solid ${C.border}` }}>
               All items
             </button>
             {filteredOptions.length === 0 && <div style={{ padding: "8px 10px", fontSize: "11px", color: C.faint }}>No matches</div>}
@@ -656,7 +657,7 @@ function ItemSearchFilter({ options, value, onChange }: { options: string[]; val
               <button
                 key={o}
                 onClick={() => { onChange(o); setOpen(false); }}
-                style={{ ...menuItem, color: value === o ? "#4f46e5" : C.ink, fontWeight: value === o ? 600 : 400, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                style={{ ...menuItem, color: value === o ? "#4a54e1" : C.ink, fontWeight: value === o ? 600 : 400, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
               >
                 {o}
               </button>
@@ -681,13 +682,7 @@ function TextColumnFilter({ value, onChange, placeholder }: { value: string; onC
 }
 
 function StatCard({ label, value, color, sub }: { label: string; value: string | number; color: string; sub?: string }) {
-  return (
-    <div style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: "12px", padding: "16px 18px", borderTop: `2px solid ${color}` }}>
-      <div style={{ fontSize: "11px", color: C.faint, textTransform: "uppercase", letterSpacing: "0.07em", fontWeight: 600, marginBottom: "6px" }}>{label}</div>
-      <div style={{ fontSize: "24px", fontWeight: 700, color: C.ink }}>{value}</div>
-      {sub && <div style={{ fontSize: "11px", color: C.dim, marginTop: "4px" }}>{sub}</div>}
-    </div>
-  );
+  return <StatTile label={label} value={value} accent={color} sub={sub} />;
 }
 
 const inputStyle: React.CSSProperties = {
@@ -696,7 +691,7 @@ const inputStyle: React.CSSProperties = {
 };
 const btn = (enabled = true): React.CSSProperties => ({
   padding: "7px 18px", borderRadius: "6px", border: "none",
-  background: enabled ? C.accent : "#d8dbe3", color: enabled ? "#ffffff" : C.faint,
+  background: enabled ? C.accent : "#d6dbe6", color: enabled ? "#ffffff" : C.faint,
   fontSize: "13px", fontWeight: 600, cursor: enabled ? "pointer" : "not-allowed", whiteSpace: "nowrap",
 });
 
@@ -722,7 +717,7 @@ function Field({ label, ...props }: { label: string } & React.InputHTMLAttribute
 }
 
 function Note({ kind, children }: { kind: "ok" | "err" | "warn"; children: React.ReactNode }) {
-  const map = { ok: ["#059669", "rgba(16,185,129,0.15)"], err: ["#dc2626", "rgba(239,68,68,0.15)"], warn: ["#b45309", "rgba(245,158,11,0.15)"] };
+  const map = { ok: ["#0f9960", "rgba(15, 153, 96,0.15)"], err: ["#dc2f4a", "rgba(220, 47, 74,0.15)"], warn: ["#b45309", "rgba(245,158,11,0.15)"] };
   const [color, bg] = map[kind];
   return (
     <div style={{ fontSize: "12px", fontWeight: 600, padding: "8px 12px", borderRadius: "7px", background: bg, color, border: `1px solid ${color}44`, marginTop: "10px" }}>{children}</div>
@@ -767,8 +762,8 @@ export default function ShippingPage() {
   return (
     <div style={{ padding: "24px 28px", maxWidth: "1200px", margin: "0 auto" }}>
       <div style={{ marginBottom: "18px" }}>
-        <h1 style={{ fontSize: "20px", fontWeight: 700, color: C.ink, margin: 0 }}>Shipping</h1>
-        <p style={{ fontSize: "12px", color: C.faint, marginTop: "3px" }}>Shipmozo — orders, couriers, tracking, warehouses &amp; returns</p>
+        <h1 style={{ fontSize: "24px", fontWeight: 800, color: C.ink, margin: 0 }}>Shipping</h1>
+        <p style={{ fontSize: "13px", color: C.faint, marginTop: "4px" }}>Shipmozo — orders, couriers, tracking, warehouses &amp; returns</p>
       </div>
 
       {configured === false && (
@@ -787,13 +782,15 @@ export default function ShippingPage() {
       </div>
 
       {/* Tabs */}
-      <div style={{ display: "flex", gap: "6px", marginTop: "14px", marginBottom: "18px", flexWrap: "wrap" }}>
+      {/* Tab bar (redesign 2026-09-25): text tabs on one hairline, the active
+          tab underlined in the accent. */}
+      <div style={{ display: "flex", gap: "2px", marginTop: "16px", marginBottom: "20px", flexWrap: "wrap", borderBottom: `1px solid ${C.border}` }}>
         {TABS.map((t) => (
           <button key={t} onClick={() => setTab(t)} style={{
-            padding: "7px 14px", borderRadius: "8px", border: `1px solid ${tab === t ? C.accent : C.border}`,
-            background: tab === t ? "rgba(79, 70, 229,0.15)" : "transparent", color: tab === t ? "#4f46e5" : C.dim,
-            fontSize: "12px", fontWeight: 600, cursor: "pointer",
-          }}>{t}</button>
+            padding: "10px 14px", border: "none", borderBottom: `2px solid ${tab === t ? C.accent : "transparent"}`,
+            marginBottom: "-1px", background: "transparent", color: tab === t ? C.ink : C.dim,
+            fontSize: "13px", fontWeight: tab === t ? 700 : 500, cursor: "pointer", borderRadius: "8px 8px 0 0",
+          }}>{t.replace(/_/g, " ")}</button>
         ))}
       </div>
 
@@ -1225,10 +1222,10 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
   return (
     <>
       <div className="grid-stack-mobile" style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr) auto", gap: "10px", marginBottom: "18px", alignItems: "stretch" }}>
-        <StatCard label="Total" value={statsTotal} color="#4f46e5" />
-        <StatCard label="Delivered" value={delivered} color="#059669" sub={statsTotal ? `${Math.round(delivered / statsTotal * 100)}%` : undefined} />
+        <StatCard label="Total" value={statsTotal} color="#4a54e1" />
+        <StatCard label="Delivered" value={delivered} color="#0f9960" sub={statsTotal ? `${Math.round(delivered / statsTotal * 100)}%` : undefined} />
         <StatCard label="In Transit" value={inTransit} color="#2563eb" />
-        <StatCard label="RTO" value={rto} color="#dc2626" sub={statsTotal ? `${Math.round(rto / statsTotal * 100)}%` : undefined} />
+        <StatCard label="RTO" value={rto} color="#dc2f4a" sub={statsTotal ? `${Math.round(rto / statsTotal * 100)}%` : undefined} />
         <StatCard label="Shipping Cost" value={inr(totalCost)} color="#b45309" />
         <div style={{ display: "flex", flexDirection: "column", gap: "8px", justifyContent: "center" }}>
           <button onClick={syncShopify} disabled={syncingShopify} style={btn(!syncingShopify)}>{syncingShopify ? "Syncing…" : "Sync Shopify"}</button>
@@ -1282,7 +1279,7 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
               {anyFilterActive ? `${total} matching (of ${statsTotal})` : `${total} total`}
             </span>
             {anyFilterActive && (
-              <button onClick={clearAllFilters} style={{ background: "none", border: `1px solid ${C.border}`, borderRadius: "6px", padding: "5px 10px", color: "#dc2626", fontSize: "11px", fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap" }}>
+              <button onClick={clearAllFilters} style={{ background: "none", border: `1px solid ${C.border}`, borderRadius: "6px", padding: "5px 10px", color: "#dc2f4a", fontSize: "11px", fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap" }}>
                 Clear all filters
               </button>
             )}
@@ -1324,7 +1321,7 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
                     <th key={h} style={{ padding: "10px 12px", textAlign: "left", color: C.faint, fontWeight: 600, whiteSpace: "nowrap" }}>{h}</th>
                   ))}
                 </tr>
-                <tr style={{ borderBottom: `1px solid ${C.border}`, background: "rgba(79, 70, 229,0.04)" }}>
+                <tr style={{ borderBottom: `1px solid ${C.border}`, background: "rgba(74, 84, 225,0.04)" }}>
                   <td style={{ padding: "6px 12px" }}><TextColumnFilter value={fOrderText} onChange={setFOrderText} placeholder="Filter…" /></td>
                   <td style={{ padding: "6px 12px" }}><TextColumnFilter value={fCustomerText} onChange={setFCustomerText} placeholder="Filter…" /></td>
                   <td style={{ padding: "6px 12px", minWidth: "110px" }}>
@@ -1384,7 +1381,7 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
                     <td style={{ padding: "11px 12px" }}>
                       {s.paymentType && (
                         <span style={{ fontSize: "10px", fontWeight: 600, padding: "2px 7px", borderRadius: "10px",
-                          background: s.paymentType === "COD" ? "rgba(245,158,11,0.15)" : "rgba(79, 70, 229,0.15)",
+                          background: s.paymentType === "COD" ? "rgba(245,158,11,0.15)" : "rgba(74, 84, 225,0.15)",
                           color: s.paymentType === "COD" ? "#b45309" : "#6366f1" }}>
                           {s.paymentType}{s.paymentType === "COD" && s.codAmount ? ` ₹${s.codAmount}` : ""}
                         </span>
@@ -1428,7 +1425,7 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
                           )}
                           {CANCELLABLE_SHIPMENT_STATUSES.has(s.status) && (
                             s.shimozoInternalId ? (
-                              <button onClick={() => { setOpenMenu(null); cancel(s); }} disabled={cancellingId === s.id} style={{ ...menuItem, color: cancellingId === s.id ? C.faint : "#dc2626", cursor: cancellingId === s.id ? "wait" : "pointer" }}>
+                              <button onClick={() => { setOpenMenu(null); cancel(s); }} disabled={cancellingId === s.id} style={{ ...menuItem, color: cancellingId === s.id ? C.faint : "#dc2f4a", cursor: cancellingId === s.id ? "wait" : "pointer" }}>
                                 {cancellingId === s.id ? "Cancelling…" : "Cancel Order"}
                               </button>
                             ) : (
@@ -1473,7 +1470,7 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
   );
 }
 const iconBtn: React.CSSProperties = { background: "none", border: "none", cursor: "pointer", padding: "2px 5px", fontSize: "14px", lineHeight: 1 };
-const menuItem: React.CSSProperties = { display: "block", width: "100%", textAlign: "left", background: "none", border: "none", padding: "9px 14px", fontSize: "12px", color: "#1e293b", cursor: "pointer" };
+const menuItem: React.CSSProperties = { display: "block", width: "100%", textAlign: "left", background: "none", border: "none", padding: "9px 14px", fontSize: "12px", color: "#101a33", cursor: "pointer" };
 
 /* ─────────────────────────── Confirmed Shipment ─────────────────────────── */
 // Fulfillment queue: orders confirmed via Shopify tag COD_CONFIRMED OR 1st/2nd
@@ -1794,8 +1791,8 @@ function AssignCourierModal({ shipmentIds, ordersById, walletBalance, onClose, o
           <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", fontSize: "16px", color: C.faint }}>×</button>
         </div>
         {walletBalance != null && (
-          <div style={{ fontSize: "11px", color: walletBalance < 500 ? "#dc2626" : C.faint, marginBottom: "12px" }}>
-            Shimozo wallet balance: <strong style={{ color: walletBalance < 500 ? "#dc2626" : C.dim }}>{inr(walletBalance)}</strong>{walletBalance < 500 ? " — low balance, booking may fail" : ""}
+          <div style={{ fontSize: "11px", color: walletBalance < 500 ? "#dc2f4a" : C.faint, marginBottom: "12px" }}>
+            Shimozo wallet balance: <strong style={{ color: walletBalance < 500 ? "#dc2f4a" : C.dim }}>{inr(walletBalance)}</strong>{walletBalance < 500 ? " — low balance, booking may fail" : ""}
           </div>
         )}
 
@@ -1850,12 +1847,12 @@ function AssignCourierModal({ shipmentIds, ordersById, walletBalance, onClose, o
                   <span style={{ fontSize: "11px", color: C.faint }}>{o.orderValue ? inr(o.orderValue) : ""}</span>
                 </div>
                 {status?.result && (
-                  <div style={{ fontSize: "11px", fontWeight: 600, color: status.result.ok ? "#059669" : "#dc2626", marginBottom: shipped ? 0 : "6px" }}>{status.result.message}</div>
+                  <div style={{ fontSize: "11px", fontWeight: 600, color: status.result.ok ? "#0f9960" : "#dc2f4a", marginBottom: shipped ? 0 : "6px" }}>{status.result.message}</div>
                 )}
                 {shipped ? null : rateInfo?.loading ? (
                   <div style={{ fontSize: "11px", color: C.faint }}>Loading rates…</div>
                 ) : rateInfo?.error ? (
-                  <div style={{ fontSize: "11px", color: "#dc2626" }}>{rateInfo.error}</div>
+                  <div style={{ fontSize: "11px", color: "#dc2f4a" }}>{rateInfo.error}</div>
                 ) : rateInfo && rateInfo.options.length > 0 ? (
                   <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
                     {rateInfo.options.map((c) => {
@@ -1868,7 +1865,7 @@ function AssignCourierModal({ shipmentIds, ordersById, walletBalance, onClose, o
                       const retryable = failState === false;
                       const disabled = status?.busy || nonServiceable;
                       return (
-                        <div key={c.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "11px", padding: "4px 6px", borderRadius: "5px", background: nonServiceable ? "rgba(239,68,68,0.06)" : retryable ? "rgba(245,158,11,0.06)" : "rgba(79, 70, 229,0.06)", opacity: nonServiceable ? 0.6 : 1 }}>
+                        <div key={c.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "11px", padding: "4px 6px", borderRadius: "5px", background: nonServiceable ? "rgba(220, 47, 74,0.06)" : retryable ? "rgba(245,158,11,0.06)" : "rgba(74, 84, 225,0.06)", opacity: nonServiceable ? 0.6 : 1 }}>
                           <span style={{ color: C.ink, flex: 1 }} title={`v1 courier_id ${c.id}`}>
                             {c.name}{nonServiceable ? " — non-serviceable" : retryable ? " — booking error, retry" : ""}
                           </span>
@@ -2078,12 +2075,12 @@ function BulkAssignCourierModal({ shipmentIds, ordersById, onClose, onDone }: {
         {phase === "done" && result && (
           <div style={{ marginBottom: "12px" }}>
             {!result.ok && (
-              <div style={{ fontSize: "12px", fontWeight: 600, color: "#dc2626", background: "rgba(239,68,68,0.08)", borderRadius: "6px", padding: "8px 10px", marginBottom: "8px" }}>
+              <div style={{ fontSize: "12px", fontWeight: 600, color: "#dc2f4a", background: "rgba(220, 47, 74,0.08)", borderRadius: "6px", padding: "8px 10px", marginBottom: "8px" }}>
                 {result.message}
               </div>
             )}
             {result.ok && (
-              <div style={{ fontSize: "12px", fontWeight: 600, color: result.invalidRecord > 0 ? "#b45309" : "#059669", marginBottom: "6px" }}>
+              <div style={{ fontSize: "12px", fontWeight: 600, color: result.invalidRecord > 0 ? "#b45309" : "#0f9960", marginBottom: "6px" }}>
                 {assignedCount} of {totalAttempted} assigned successfully{failedRows.length > 0 ? `, ${failedRows.length} failed:` : "."}
               </div>
             )}
@@ -2128,11 +2125,11 @@ function BulkAssignCourierModal({ shipmentIds, ordersById, onClose, onDone }: {
             {loadingCouriers ? (
               <div style={{ fontSize: "11px", color: C.faint }}>Loading courier catalog…</div>
             ) : courierError ? (
-              <div style={{ fontSize: "11px", color: "#dc2626" }}>{courierError}</div>
+              <div style={{ fontSize: "11px", color: "#dc2f4a" }}>{courierError}</div>
             ) : (
               <div style={{ overflowY: "auto", flex: 1, display: "flex", flexDirection: "column", gap: "4px", marginBottom: "12px" }}>
                 {couriers.map((c) => (
-                  <label key={c.id} style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "11px", padding: "6px 8px", borderRadius: "5px", background: selectedCourierId === c.id ? "rgba(79, 70, 229,0.08)" : "transparent", cursor: "pointer" }}>
+                  <label key={c.id} style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "11px", padding: "6px 8px", borderRadius: "5px", background: selectedCourierId === c.id ? "rgba(74, 84, 225,0.08)" : "transparent", cursor: "pointer" }}>
                     <input type="radio" name="bulkCourier" checked={selectedCourierId === c.id} onChange={() => setSelectedCourierId(c.id)} />
                     <span style={{ color: C.ink, flex: 1 }} title={`courier_company_service_type_id ${c.id}`}>{c.name}{c.message ? ` — ${c.message}` : ""}</span>
                     <span style={{ color: C.faint, width: "70px" }}>{c.minWeight}</span>
@@ -2266,14 +2263,14 @@ function ConfirmedShipmentTab() {
 
   return (
     <>
-      <div style={{ background: "#f1eeff", border: `1px solid #d8dbe3`, borderRadius: "8px", padding: "10px 14px", marginBottom: "14px", fontSize: "12px", color: "#7c3aed" }}>
+      <div style={{ background: "#f1eeff", border: `1px solid #d6dbe6`, borderRadius: "8px", padding: "10px 14px", marginBottom: "14px", fontSize: "12px", color: "#7c3aed" }}>
         Orders confirmed via Shopify tag COD_CONFIRMED, or 1st/2nd Call = Order Confirmed, that are already in Shimozo but have no courier assigned yet. Assign Courier books a real shipment against the documented v1 API — public/private key only, no dependency on the panel token.
       </div>
 
       {shipMsg && <Note kind={shipMsg.kind}>{shipMsg.text}</Note>}
 
       <div className="grid-stack-mobile" style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: "10px", marginBottom: "14px", alignItems: "center" }}>
-        <StatCard label="Shimozo Wallet Balance" value={wallet ? inr(wallet.balance) : "—"} color={wallet && wallet.balance < 500 ? "#dc2626" : "#059669"} />
+        <StatCard label="Shimozo Wallet Balance" value={wallet ? inr(wallet.balance) : "—"} color={wallet && wallet.balance < 500 ? "#dc2f4a" : "#0f9960"} />
         <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
           {selected.size > 0 && (
             <>
@@ -2310,7 +2307,7 @@ function ConfirmedShipmentTab() {
                     <th key={h} style={{ padding: "10px 12px", textAlign: "left", color: C.faint, fontWeight: 600, whiteSpace: "nowrap" }}>{h}</th>
                   ))}
                 </tr>
-                <tr style={{ borderBottom: `1px solid ${C.border}`, background: "rgba(79, 70, 229,0.04)" }}>
+                <tr style={{ borderBottom: `1px solid ${C.border}`, background: "rgba(74, 84, 225,0.04)" }}>
                   <td />
                   <td style={{ padding: "6px 12px" }}><TextColumnFilter value={fOrderText} onChange={setFOrderText} placeholder="Filter…" /></td>
                   <td style={{ padding: "6px 12px" }}><TextColumnFilter value={fCustomerText} onChange={setFCustomerText} placeholder="Filter…" /></td>
@@ -2340,7 +2337,7 @@ function ConfirmedShipmentTab() {
                     <td style={{ padding: "11px 12px" }}>
                       {o.paymentType && (
                         <span style={{ fontSize: "10px", fontWeight: 600, padding: "2px 7px", borderRadius: "10px",
-                          background: o.paymentType === "COD" ? "rgba(245,158,11,0.15)" : "rgba(79, 70, 229,0.15)",
+                          background: o.paymentType === "COD" ? "rgba(245,158,11,0.15)" : "rgba(74, 84, 225,0.15)",
                           color: o.paymentType === "COD" ? "#b45309" : "#6366f1" }}>
                           {o.paymentType}
                         </span>
@@ -2349,7 +2346,7 @@ function ConfirmedShipmentTab() {
                     <td style={{ padding: "11px 12px", color: C.ink }}>{inr(o.orderValue)}</td>
                     <td style={{ padding: "11px 12px", color: C.dim, fontFamily: "monospace", fontSize: "11px" }}>{o.consigneePinCode ?? "—"}</td>
                     <td style={{ padding: "11px 12px" }}>
-                      <button onClick={() => setAssignIds([o.id])} style={{ ...menuItem, width: "auto", display: "inline-block", border: `1px solid ${C.border}`, borderRadius: "6px", padding: "4px 10px", color: "#4f46e5" }}>
+                      <button onClick={() => setAssignIds([o.id])} style={{ ...menuItem, width: "auto", display: "inline-block", border: `1px solid ${C.border}`, borderRadius: "6px", padding: "4px 10px", color: "#4a54e1" }}>
                         Assign Courier
                       </button>
                     </td>
@@ -2600,8 +2597,8 @@ function WarehousesTab() {
                     <td style={{ padding: "9px 12px", color: C.dim }}>{w.name ?? "—"}</td>
                     <td style={{ padding: "9px 12px", color: C.dim }}>{w.pincode}</td>
                     <td style={{ padding: "9px 12px", color: C.dim }}>{[w.city, w.state].filter(Boolean).join(", ") || "—"}</td>
-                    <td style={{ padding: "9px 12px" }}>{w.isDefault ? <span style={{ color: "#059669" }}>✓</span> : ""}</td>
-                    <td style={{ padding: "9px 12px", color: w.status === "ACTIVE" ? "#059669" : C.faint }}>{w.status}</td>
+                    <td style={{ padding: "9px 12px" }}>{w.isDefault ? <span style={{ color: "#0f9960" }}>✓</span> : ""}</td>
+                    <td style={{ padding: "9px 12px", color: w.status === "ACTIVE" ? "#0f9960" : C.faint }}>{w.status}</td>
                   </tr>
                 ))}
               </tbody>
@@ -2730,7 +2727,7 @@ function RTOTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
   function originStatus(row: RtoRow): { label: string; color: string } {
     if (row.status === "rto") {
       return row.rtoDelivered
-        ? { label: "Delivered to Origin", color: "#059669" }
+        ? { label: "Delivered to Origin", color: "#0f9960" }
         : { label: "Still In Transit", color: "#2563eb" };
     }
     if (row.status === "return_initiated") return { label: "Return Initiated", color: "#b45309" };
@@ -2789,10 +2786,10 @@ function RTOTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
       </Card>
 
       <div className="grid-stack-mobile" style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "10px", marginBottom: "10px" }}>
-        <StatCard label="Total RTO" value={returns.length} color="#dc2626" />
-        <StatCard label="Delivered to Origin" value={deliveredToOriginCount} color="#059669" />
+        <StatCard label="Total RTO" value={returns.length} color="#dc2f4a" />
+        <StatCard label="Delivered to Origin" value={deliveredToOriginCount} color="#0f9960" />
         <StatCard label="Still In Transit" value={inTransitCount} color="#2563eb" />
-        <StatCard label="Order Value Lost" value={inr(valueLost)} color="#dc2626" />
+        <StatCard label="Order Value Lost" value={inr(valueLost)} color="#dc2f4a" />
       </div>
       {otherCount > 0 && (
         <div style={{ marginBottom: "18px" }}>
@@ -2838,7 +2835,7 @@ function RTOTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
                       <td style={{ padding: "11px 12px", color: C.dim }}>{row.customerRequest ?? "—"}</td>
                       <td style={{ padding: "11px 12px", color: C.dim, fontFamily: "monospace", fontSize: "11px" }}>{row.awb ?? "—"}</td>
                       <td style={{ padding: "11px 12px", color: C.dim }}>{row.courier ?? "—"}</td>
-                      <td style={{ padding: "11px 12px", color: "#dc2626" }}>{inr(row.orderValue)}</td>
+                      <td style={{ padding: "11px 12px", color: "#dc2f4a" }}>{inr(row.orderValue)}</td>
                       <td style={{ padding: "11px 12px", color: C.faint, fontSize: "11px" }}>{row.eventDate}</td>
                     </tr>
                   );
@@ -2972,9 +2969,9 @@ function CodRemittanceTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: stri
   return (
     <>
       <div className="grid-stack-mobile" style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "10px", marginBottom: "10px" }}>
-        <StatCard label="Total Batches" value={filteredBatches.length} color="#4f46e5" />
+        <StatCard label="Total Batches" value={filteredBatches.length} color="#4a54e1" />
         <StatCard label="Pending" value={inr(pendingAmt)} color="#b45309" sub={`${filteredBatches.filter(b => b.payment_status === "PENDING").length} batches`} />
-        <StatCard label="Paid" value={inr(paidAmt)} color="#059669" sub={`${filteredBatches.filter(b => b.payment_status !== "PENDING").length} batches`} />
+        <StatCard label="Paid" value={inr(paidAmt)} color="#0f9960" sub={`${filteredBatches.filter(b => b.payment_status !== "PENDING").length} batches`} />
         <div style={{ display: "flex", alignItems: "center", justifyContent: "center" }}>
           <button onClick={load} disabled={loading} style={btn(!loading)}>{loading ? "Loading…" : "Refresh"}</button>
         </div>
@@ -2990,14 +2987,14 @@ function CodRemittanceTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: stri
         <StatCard
           label="Total Remittance Due"
           value={balance ? inr(balance.totalDue) : "—"}
-          color="#dc2626"
+          color="#dc2f4a"
         />
       </div>
 
       {balanceErr && <Note kind="err">Balance summary unavailable: {balanceErr}</Note>}
       {err && <Note kind="err">{err}</Note>}
 
-      <div style={{ background: "#f1eeff", border: `1px solid #d8dbe3`, borderRadius: "8px", padding: "10px 14px", marginBottom: "14px", fontSize: "12px", color: "#7c3aed" }}>
+      <div style={{ background: "#f1eeff", border: `1px solid #d6dbe6`, borderRadius: "8px", padding: "10px 14px", marginBottom: "14px", fontSize: "12px", color: "#7c3aed" }}>
         NDR (Non-Delivery Report) actions are not available via Shipmozo API — manage them directly in the Shipmozo panel.
       </div>
 
@@ -3034,8 +3031,8 @@ function CodRemittanceTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: stri
                       <td style={{ padding: "11px 12px" }}>
                         <span style={{
                           fontSize: "10px", fontWeight: 600, padding: "2px 8px", borderRadius: "10px",
-                          background: isPending ? "rgba(245,158,11,0.15)" : "rgba(16,185,129,0.15)",
-                          color: isPending ? "#b45309" : "#059669",
+                          background: isPending ? "rgba(245,158,11,0.15)" : "rgba(15, 153, 96,0.15)",
+                          color: isPending ? "#b45309" : "#0f9960",
                         }}>{b.payment_status}</span>
                       </td>
                       <td style={{ padding: "11px 12px", color: C.dim }}>{b.payment_date === "--" ? "—" : b.payment_date}</td>
@@ -3103,8 +3100,8 @@ interface NdrAiCallInfo {
 const NDR_CALL_ALL_CONCURRENCY = 1;
 
 const NDR_AI_OUTCOME_LABEL: Record<string, { label: string; color: string }> = {
-  reattempt: { label: "Re-delivery agreed", color: "#059669" },
-  refused: { label: "Customer refused", color: "#dc2626" },
+  reattempt: { label: "Re-delivery agreed", color: "#0f9960" },
+  refused: { label: "Customer refused", color: "#dc2f4a" },
   unclear: { label: "No decision", color: "#b45309" },
   wrong_person: { label: "Wrong person", color: "#b45309" },
   not_reachable: { label: "Not answered", color: "#b45309" },
@@ -3160,12 +3157,12 @@ function NdrAiCallCell({ ai, busy, disabled, onCall }: { ai: NdrAiCallInfo | nul
       {ai && !calling && (
         <div title={tooltip} style={{ fontSize: "10px", lineHeight: 1.35, maxWidth: "190px", cursor: tooltip ? "help" : "default" }}>
           {ai.status === "FAILED" ? (
-            <span style={{ color: "#dc2626", fontWeight: 600 }}>Call failed</span>
+            <span style={{ color: "#dc2f4a", fontWeight: 600 }}>Call failed</span>
           ) : info ? (
             <span style={{ color: info.color, fontWeight: 700 }}>{info.label}{slot ? ` · ${slot}` : ""}</span>
           ) : null}
           {ai.addressStatus && (
-            <div style={{ color: ai.addressStatus === "corrected" ? "#b45309" : "#059669", fontWeight: 600 }}>
+            <div style={{ color: ai.addressStatus === "corrected" ? "#b45309" : "#0f9960", fontWeight: 600 }}>
               {ai.addressStatus === "corrected" ? "New address given" : "Address confirmed"}
             </div>
           )}
@@ -3208,7 +3205,7 @@ function NdrTranscriptModal({ orderName, onClose }: { orderName: string; onClose
         </div>
         <div style={{ overflowY: "auto", display: "flex", flexDirection: "column", gap: "18px" }}>
           {loading && <div style={{ fontSize: "12px", color: C.faint }}>Loading…</div>}
-          {err && <div style={{ fontSize: "12px", color: "#dc2626" }}>{err}</div>}
+          {err && <div style={{ fontSize: "12px", color: "#dc2f4a" }}>{err}</div>}
           {!loading && !err && calls.length === 0 && <div style={{ fontSize: "12px", color: C.faint }}>No finished AI call for this order yet.</div>}
           {calls.map((c, ci) => {
             const info = ndrOutcomeInfo(c.outcome, c.ticketAction);
@@ -3228,7 +3225,7 @@ function NdrTranscriptModal({ orderName, onClose }: { orderName: string; onClose
                       const agent = t.role === "agent";
                       return (
                         <div key={ti} style={{ alignSelf: agent ? "flex-end" : "flex-start", maxWidth: "85%" }}>
-                          <div style={{ background: agent ? "rgba(79, 70, 229,0.12)" : "rgba(136,136,170,0.12)", border: `1px solid ${agent ? "#4f46e544" : C.border}`, borderRadius: "10px", padding: "7px 10px" }}>
+                          <div style={{ background: agent ? "rgba(74, 84, 225,0.12)" : "rgba(136,136,170,0.12)", border: `1px solid ${agent ? "#4f46e544" : C.border}`, borderRadius: "10px", padding: "7px 10px" }}>
                             <div style={{ fontSize: "12px", color: C.ink, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{t.text}</div>
                           </div>
                           <div style={{ fontSize: "10px", color: C.faint, marginTop: "2px", textAlign: agent ? "right" : "left" }}>{agent ? "Simran (AI)" : "Customer"}</div>
@@ -3271,8 +3268,8 @@ interface NdrTracking {
 // a courier-confirmed refusal, that visually overrides this button with a
 // "Cancelled" badge (calling is moot) even if no call was ever logged.
 const NDR_CALL_OUTCOMES: { value: string; label: string; color: string }[] = [
-  { value: "CALL_CONFIRMED", label: "Call Confirmed", color: "#059669" },
-  { value: "REFUSED_ON_CALL", label: "Refused on Call", color: "#dc2626" },
+  { value: "CALL_CONFIRMED", label: "Call Confirmed", color: "#0f9960" },
+  { value: "REFUSED_ON_CALL", label: "Refused on Call", color: "#dc2f4a" },
   { value: "NOT_REACHABLE", label: "Not Reachable", color: "#b45309" },
 ];
 
@@ -3289,7 +3286,7 @@ function NdrCallButton({ orderName, initialOutcome, refused }: { orderName: stri
     return (
       <span
         title="Courier tracking shows a confirmed refusal — calling isn't needed."
-        style={{ display: "inline-block", marginTop: "4px", fontSize: "10px", fontWeight: 700, padding: "3px 9px", borderRadius: "6px", background: "rgba(85,85,119,0.25)", color: "#dc2626", border: "1px solid #dc262655" }}
+        style={{ display: "inline-block", marginTop: "4px", fontSize: "10px", fontWeight: 700, padding: "3px 9px", borderRadius: "6px", background: "rgba(85,85,119,0.25)", color: "#dc2f4a", border: "1px solid #dc262655" }}
       >
         Cancelled
       </span>
@@ -3408,7 +3405,7 @@ function RtoReasonCell({ tracking, loading }: { tracking: NdrTracking | undefine
   const reason = tracking.refusalReason;
   return (
     <TrackingTimelineHover timeline={tracking.timeline}>
-      <span style={{ fontSize: "11px", fontWeight: reason ? 600 : 400, color: reason ? "#dc2626" : "#b45309" }}>
+      <span style={{ fontSize: "11px", fontWeight: reason ? 600 : 400, color: reason ? "#dc2f4a" : "#b45309" }}>
         {reason ?? "Check"}
       </span>
     </TrackingTimelineHover>
@@ -3569,7 +3566,7 @@ function TicketChatModal({ ticketId, orderLabel, onClose, title = "Reattempt Tic
           <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "12px" }}>
             {conv.ticketId && <span style={{ fontSize: "11px", color: C.faint, fontFamily: "monospace" }}>{conv.ticketId}</span>}
             {conv.status && (
-              <span style={{ fontSize: "10px", fontWeight: 600, padding: "2px 8px", borderRadius: "10px", background: statusOpen ? "rgba(16,185,129,0.15)" : "rgba(85,85,119,0.15)", color: statusOpen ? "#059669" : C.faint }}>
+              <span style={{ fontSize: "10px", fontWeight: 600, padding: "2px 8px", borderRadius: "10px", background: statusOpen ? "rgba(15, 153, 96,0.15)" : "rgba(85,85,119,0.15)", color: statusOpen ? "#0f9960" : C.faint }}>
                 {conv.status}
               </span>
             )}
@@ -3586,7 +3583,7 @@ function TicketChatModal({ ticketId, orderLabel, onClose, title = "Reattempt Tic
               const mine = (m.sender ?? "").toUpperCase() === "USER";
               return (
                 <div key={i} style={{ alignSelf: mine ? "flex-end" : "flex-start", maxWidth: "80%" }}>
-                  <div style={{ background: mine ? "rgba(79, 70, 229,0.18)" : "rgba(136,136,170,0.12)", border: `1px solid ${mine ? "#4f46e544" : C.border}`, borderRadius: "10px", padding: "8px 10px" }}>
+                  <div style={{ background: mine ? "rgba(74, 84, 225,0.18)" : "rgba(136,136,170,0.12)", border: `1px solid ${mine ? "#4f46e544" : C.border}`, borderRadius: "10px", padding: "8px 10px" }}>
                     <div style={{ fontSize: "11px", color: C.ink, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{m.text}</div>
                   </div>
                   <div style={{ fontSize: "10px", color: C.faint, marginTop: "2px", textAlign: mine ? "right" : "left" }}>{mine ? "You" : "Shipmozo"} · {m.createdAt ?? ""}</div>
@@ -3608,7 +3605,7 @@ function TicketChatModal({ ticketId, orderLabel, onClose, title = "Reattempt Tic
             <div>
               {!ticketClosed && lastCourierMessage && (
                 <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "8px" }}>
-                  <button onClick={generateDraft} disabled={!canGenerate} style={{ ...btn(canGenerate), padding: "5px 12px", fontSize: "11px", background: canGenerate ? "#4f46e5" : "#d8dbe3" }}>
+                  <button onClick={generateDraft} disabled={!canGenerate} style={{ ...btn(canGenerate), padding: "5px 12px", fontSize: "11px", background: canGenerate ? "#4a54e1" : "#d6dbe6" }}>
                     {aiLoading ? "Drafting…" : activeDraft ? "✨ Regenerate AI Draft" : "✨ Generate AI Draft"}
                   </button>
                   {activeDraft && (
@@ -3616,7 +3613,7 @@ function TicketChatModal({ ticketId, orderLabel, onClose, title = "Reattempt Tic
                       Discard
                     </button>
                   )}
-                  {aiErr && <span style={{ fontSize: "10px", color: "#dc2626" }}>{aiErr}</span>}
+                  {aiErr && <span style={{ fontSize: "10px", color: "#dc2f4a" }}>{aiErr}</span>}
                 </div>
               )}
 
@@ -3627,7 +3624,7 @@ function TicketChatModal({ ticketId, orderLabel, onClose, title = "Reattempt Tic
                 </div>
               )}
               {activeDraft && !activeDraft.needsInput && (
-                <div style={{ fontSize: "10px", fontWeight: 600, color: "#4f46e5", marginBottom: "4px" }}>
+                <div style={{ fontSize: "10px", fontWeight: 600, color: "#4a54e1", marginBottom: "4px" }}>
                   ✨ AI draft{draftIsEdited ? " (edited)" : ""} — review before sending
                 </div>
               )}
@@ -3642,12 +3639,12 @@ function TicketChatModal({ ticketId, orderLabel, onClose, title = "Reattempt Tic
                 style={{ width: "100%", background: C.field, border: `1px solid ${activeDraft && !activeDraft.needsInput ? "#4f46e544" : C.fieldBorder}`, borderRadius: "6px", padding: "6px 8px", color: inputDisabled ? C.faint : C.ink, fontSize: "12px", outline: "none", resize: "none", fontFamily: "inherit", marginBottom: "4px" }}
               />
               {risky && (
-                <div style={{ fontSize: "10px", color: "#dc2626", marginBottom: "4px" }}>
+                <div style={{ fontSize: "10px", color: "#dc2f4a", marginBottom: "4px" }}>
                   ⚠ This reply may authorize an action (RTO / cancel / reattempt) — double-check before sending.
                 </div>
               )}
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span style={{ fontSize: "10px", color: sendErr ? "#dc2626" : justSent ? "#059669" : C.faint }}>
+                <span style={{ fontSize: "10px", color: sendErr ? "#dc2f4a" : justSent ? "#0f9960" : C.faint }}>
                   {sendErr ? sendErr : justSent ? "Sent ✓" : ticketClosed ? "Ticket is closed — can't send a new comment." : "Enter to send, Shift+Enter for a new line"}
                 </span>
                 <button onClick={send} disabled={!canSend} style={btn(canSend)}>{sending ? "Sending…" : "Send"}</button>
@@ -3757,7 +3754,7 @@ function AiRulesModal({ onClose }: { onClose: () => void }) {
           <Note kind="err">{err}</Note>
         ) : (
           <div style={{ overflowY: "auto", flex: 1 }}>
-            <div style={{ background: "#f1eeff", border: "1px solid #d8dbe3", borderRadius: "8px", padding: "10px 12px", marginBottom: "16px", fontSize: "11px", color: "#7c3aed" }}>
+            <div style={{ background: "#f1eeff", border: "1px solid #d6dbe6", borderRadius: "8px", padding: "10px 12px", marginBottom: "16px", fontSize: "11px", color: "#7c3aed" }}>
               {stats && stats.total > 0
                 ? `Last ${stats.days} days: ${stats.total} drafts acted on — ${stats.approvedPct}% approved unchanged, ${stats.edited} edited, ${stats.rejected} rejected.`
                 : `Last 30 days: no drafts acted on yet — approve/edit/reject a few tickets to start building this signal.`}
@@ -3773,7 +3770,7 @@ function AiRulesModal({ onClose }: { onClose: () => void }) {
                 <div key={r.id} style={{ display: "flex", alignItems: "flex-start", gap: "8px", padding: "6px 8px", background: C.field, borderRadius: "6px" }}>
                   <input type="checkbox" checked={r.active} onChange={(e) => toggleRule(r.id, e.target.checked)} style={{ marginTop: "3px" }} />
                   <span style={{ flex: 1, fontSize: "11px", color: r.active ? C.ink : C.faint, textDecoration: r.active ? "none" : "line-through" }}>{r.text}</span>
-                  <button onClick={() => deleteRule(r.id)} style={{ background: "none", border: "none", cursor: "pointer", color: "#dc2626", fontSize: "13px" }}>×</button>
+                  <button onClick={() => deleteRule(r.id)} style={{ background: "none", border: "none", cursor: "pointer", color: "#dc2f4a", fontSize: "13px" }}>×</button>
                 </div>
               ))}
             </div>
@@ -3900,7 +3897,7 @@ function AutoReplyRulesModal({ onClose }: { onClose: () => void }) {
           <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", fontSize: "16px", color: C.faint }}>×</button>
         </div>
 
-        <div style={{ background: "#f1eeff", border: "1px solid #d8dbe3", borderRadius: "8px", padding: "10px 12px", marginBottom: "12px", fontSize: "11px", color: "#7c3aed" }}>
+        <div style={{ background: "#f1eeff", border: "1px solid #d6dbe6", borderRadius: "8px", padding: "10px 12px", marginBottom: "12px", fontSize: "11px", color: "#7c3aed" }}>
           Classifies each open NDR ticket&apos;s live courier reason into a category, then either auto-sends that category&apos;s reply or flags it for your review if it reads as a customer cancellation — never both. Runs every 5 min automatically; use Run Now to trigger a pass immediately.
         </div>
 
@@ -3915,7 +3912,7 @@ function AutoReplyRulesModal({ onClose }: { onClose: () => void }) {
 
         <div style={{ display: "flex", gap: "4px", marginTop: "10px", marginBottom: "12px", borderBottom: `1px solid ${C.border}` }}>
           {(["rules", "log"] as const).map((t) => (
-            <button key={t} onClick={() => setTab(t)} style={{ background: "none", border: "none", borderBottom: tab === t ? "2px solid #4f46e5" : "2px solid transparent", padding: "6px 10px", fontSize: "12px", fontWeight: 600, color: tab === t ? "#4f46e5" : C.faint, cursor: "pointer" }}>
+            <button key={t} onClick={() => setTab(t)} style={{ background: "none", border: "none", borderBottom: tab === t ? "2px solid #4a54e1" : "2px solid transparent", padding: "6px 10px", fontSize: "12px", fontWeight: 600, color: tab === t ? "#4a54e1" : C.faint, cursor: "pointer" }}>
               {t === "rules" ? "Rules" : `Audit Log (${log.length})`}
             </button>
           ))}
@@ -3930,7 +3927,7 @@ function AutoReplyRulesModal({ onClose }: { onClose: () => void }) {
             {rules.map((r) => (
               <div key={r.id} style={{ padding: "10px", background: r.category === "CUSTOMER_CANCELLED" ? "#fef2f2" : C.field, borderRadius: "8px", border: r.category === "CUSTOMER_CANCELLED" ? "1px solid #fecaca" : "none" }}>
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "6px" }}>
-                  <span style={{ fontSize: "11px", fontWeight: 700, color: r.category === "CUSTOMER_CANCELLED" ? "#dc2626" : C.ink }}>
+                  <span style={{ fontSize: "11px", fontWeight: 700, color: r.category === "CUSTOMER_CANCELLED" ? "#dc2f4a" : C.ink }}>
                     {r.label} {r.category === "CUSTOMER_CANCELLED" && "— FLAG ONLY, NEVER AUTO-REPLIES"}
                   </span>
                   <label style={{ display: "flex", alignItems: "center", gap: "4px", fontSize: "10px", color: C.faint }}>
@@ -3964,7 +3961,7 @@ function AutoReplyRulesModal({ onClose }: { onClose: () => void }) {
             {log.length === 0 && <div style={{ fontSize: "11px", color: C.faint, textAlign: "center", padding: "20px" }}>No auto-reply activity yet.</div>}
             {log.map((e) => (
               <div key={e.id} style={{ padding: "8px 10px", background: e.action === "FLAGGED" ? "#fef2f2" : "#f0fdf4", borderRadius: "6px", fontSize: "11px" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 600, color: e.action === "FLAGGED" ? "#dc2626" : "#059669" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 600, color: e.action === "FLAGGED" ? "#dc2f4a" : "#0f9960" }}>
                   <span>{e.orderName || e.ticketId} — {e.action === "FLAGGED" ? "Flagged for review" : "Auto-replied"} ({e.category})</span>
                   <span style={{ color: C.faint, fontWeight: 400 }}>{toISTDate(e.createdAt)}</span>
                 </div>
@@ -4255,7 +4252,7 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
       {aiRulesOpen && <AiRulesModal onClose={() => setAiRulesOpen(false)} />}
       {autoReplyOpen && <AutoReplyRulesModal onClose={() => { setAutoReplyOpen(false); loadFlags(); }} />}
 
-      <div style={{ background: "#f1eeff", border: `1px solid #d8dbe3`, borderRadius: "8px", padding: "10px 14px", marginBottom: "14px", fontSize: "12px", color: "#7c3aed" }}>
+      <div style={{ background: "#f1eeff", border: `1px solid #d6dbe6`, borderRadius: "8px", padding: "10px 14px", marginBottom: "14px", fontSize: "12px", color: "#7c3aed" }}>
         NDR list is pulled from the real Shipmozo panel endpoint (the same multi-condition filter the panel UI itself uses) — uses the date range set above. Reattempt raises a real support ticket (category: Reattempt shipment) with an urgent-delivery request — already-open tickets are detected and skipped, not duplicated; clicking Reattempt on an order that already has one opens its conversation instead. Mark RTO still records locally only (no confirmed RTO ticket category yet).
       </div>
 
@@ -4269,7 +4266,7 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
               <span style={{ fontSize: "12px", color: C.ink }}>
                 📞 {callAll.done} of {callAll.total} done{callAll.current ? ` · on call: ${callAll.current}` : ""}
               </span>
-              <button onClick={() => { stopCallAllRef.current = true; }} title="Stop dialling new customers; calls already in progress finish normally" style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: "6px", padding: "6px 12px", fontSize: "12px", fontWeight: 600, color: "#dc2626", cursor: "pointer" }}>
+              <button onClick={() => { stopCallAllRef.current = true; }} title="Stop dialling new customers; calls already in progress finish normally" style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: "6px", padding: "6px 12px", fontSize: "12px", fontWeight: 600, color: "#dc2f4a", cursor: "pointer" }}>
                 ■ Stop Call All
               </button>
             </span>
@@ -4280,10 +4277,10 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
           )
         )}
         <div style={{ display: "flex", gap: "8px" }}>
-          <button onClick={() => setAiRulesOpen(true)} style={{ background: "none", border: `1px solid ${C.border}`, borderRadius: "6px", padding: "7px 14px", fontSize: "13px", color: "#4f46e5", cursor: "pointer" }}>
+          <button onClick={() => setAiRulesOpen(true)} style={{ background: "none", border: `1px solid ${C.border}`, borderRadius: "6px", padding: "7px 14px", fontSize: "13px", color: "#4a54e1", cursor: "pointer" }}>
             🤖 AI Rules
           </button>
-          <button onClick={() => setAutoReplyOpen(true)} style={{ background: "none", border: `1px solid ${C.border}`, borderRadius: "6px", padding: "7px 14px", fontSize: "13px", color: "#4f46e5", cursor: "pointer" }}>
+          <button onClick={() => setAutoReplyOpen(true)} style={{ background: "none", border: `1px solid ${C.border}`, borderRadius: "6px", padding: "7px 14px", fontSize: "13px", color: "#4a54e1", cursor: "pointer" }}>
             ⚡ Auto-Reply
           </button>
           <button onClick={() => load(true)} disabled={loading} style={btn(!loading)}>{loading ? "Loading…" : "Refresh"}</button>
@@ -4305,7 +4302,7 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
           <span style={{ fontSize: "12px", color: C.faint, display: "flex", gap: "10px", alignItems: "center" }}>
             {actionableOrders.length} flagged
             {cancelledCount > 0 && (
-              <button onClick={() => setShowCancelled((v) => !v)} style={{ background: "none", border: "none", padding: 0, fontSize: "12px", color: "#4f46e5", cursor: "pointer" }}>
+              <button onClick={() => setShowCancelled((v) => !v)} style={{ background: "none", border: "none", padding: 0, fontSize: "12px", color: "#4a54e1", cursor: "pointer" }}>
                 {showCancelled ? `Hide ${cancelledCount} customer-cancelled` : `${cancelledCount} customer-cancelled hidden · show`}
               </button>
             )}
@@ -4339,7 +4336,7 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
                         {o.awb ?? "—"}
                         {o.ticketId && <div style={{ color: C.faint, fontSize: "10px", marginTop: "2px" }}>Ticket: {o.ticketId}</div>}
                         {o.ticketId && flagged[o.ticketId] && (
-                          <div title={`Reason: ${flagged[o.ticketId]}`} style={{ marginTop: "3px", fontSize: "9px", fontWeight: 700, color: "#dc2626", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: "4px", padding: "2px 5px", display: "inline-block", cursor: "help" }}>
+                          <div title={`Reason: ${flagged[o.ticketId]}`} style={{ marginTop: "3px", fontSize: "9px", fontWeight: 700, color: "#dc2f4a", background: "#fef2f2", border: "1px solid #fecaca", borderRadius: "4px", padding: "2px 5px", display: "inline-block", cursor: "help" }}>
                             ⚑ Needs review — customer cancelled
                           </div>
                         )}
@@ -4366,20 +4363,20 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
                       <td style={{ padding: "11px 12px" }}>
                         <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
                           <div style={{ display: "flex", gap: "6px" }}>
-                            <button onClick={() => onReattemptClick(o)} disabled={rs?.busy} style={{ ...menuItem, width: "auto", display: "inline-block", border: `1px solid ${C.border}`, borderRadius: "6px", padding: "4px 10px", color: rs?.busy ? C.faint : "#4f46e5" }}>
+                            <button onClick={() => onReattemptClick(o)} disabled={rs?.busy} style={{ ...menuItem, width: "auto", display: "inline-block", border: `1px solid ${C.border}`, borderRadius: "6px", padding: "4px 10px", color: rs?.busy ? C.faint : "#4a54e1" }}>
                               {rs?.busy ? "…" : o.ticketId ? "View Ticket" : "Reattempt"}
                             </button>
-                            <button onClick={() => onMarkRtoClick(o)} disabled={rs?.busy} style={{ ...menuItem, width: "auto", display: "inline-block", border: `1px solid ${C.border}`, borderRadius: "6px", padding: "4px 10px", color: rs?.busy ? C.faint : "#dc2626" }}>
+                            <button onClick={() => onMarkRtoClick(o)} disabled={rs?.busy} style={{ ...menuItem, width: "auto", display: "inline-block", border: `1px solid ${C.border}`, borderRadius: "6px", padding: "4px 10px", color: rs?.busy ? C.faint : "#dc2f4a" }}>
                               {rs?.busy ? "…" : "Mark RTO"}
                             </button>
                           </div>
                           {aiCallingAvailable && o.order && (
-                            <button onClick={() => setTranscriptOrder(o.order)} style={{ ...menuItem, width: "auto", alignSelf: "flex-start", display: "inline-block", border: `1px solid ${C.border}`, borderRadius: "6px", padding: "4px 10px", color: "#4f46e5" }}>
+                            <button onClick={() => setTranscriptOrder(o.order)} style={{ ...menuItem, width: "auto", alignSelf: "flex-start", display: "inline-block", border: `1px solid ${C.border}`, borderRadius: "6px", padding: "4px 10px", color: "#4a54e1" }}>
                               📝 Call transcript
                             </button>
                           )}
                           {rs?.msg && (
-                            <span style={{ fontSize: "10px", fontWeight: 600, color: rs.msg.kind === "ok" ? "#059669" : "#dc2626" }}>{rs.msg.text}</span>
+                            <span style={{ fontSize: "10px", fontWeight: 600, color: rs.msg.kind === "ok" ? "#0f9960" : "#dc2f4a" }}>{rs.msg.text}</span>
                           )}
                           {aiCallingAvailable && (
                             <NdrAiCallCell
@@ -4390,7 +4387,7 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
                             />
                           )}
                           {o.order && aiErr[o.order] && (
-                            <span style={{ fontSize: "10px", fontWeight: 600, color: "#dc2626", maxWidth: "190px" }}>{aiErr[o.order]}</span>
+                            <span style={{ fontSize: "10px", fontWeight: 600, color: "#dc2f4a", maxWidth: "190px" }}>{aiErr[o.order]}</span>
                           )}
                         </div>
                       </td>
@@ -4502,7 +4499,7 @@ function OutForDeliveryTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: str
     <>
       {chatTicket && <TicketChatModal ticketId={chatTicket.id} orderLabel={chatTicket.order} onClose={() => setChatTicket(null)} title="Ticket" />}
 
-      <div style={{ background: "#f1eeff", border: `1px solid #d8dbe3`, borderRadius: "8px", padding: "10px 14px", marginBottom: "14px", fontSize: "12px", color: "#7c3aed" }}>
+      <div style={{ background: "#f1eeff", border: `1px solid #d6dbe6`, borderRadius: "8px", padding: "10px 14px", marginBottom: "14px", fontSize: "12px", color: "#7c3aed" }}>
         Monitoring list pulled from the real Shipmozo panel endpoint (same architecture as NDR) — orders currently out for delivery, uses the date range set above. Read-only: no call/NDR/cancel actions here, just visibility plus any existing support ticket.
       </div>
 
@@ -4537,7 +4534,7 @@ function OutForDeliveryTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: str
                     <th key={h} style={{ padding: "10px 12px", textAlign: "left", color: C.faint, fontWeight: 600, whiteSpace: "nowrap" }}>{h}</th>
                   ))}
                 </tr>
-                <tr style={{ borderBottom: `1px solid ${C.border}`, background: "rgba(79, 70, 229,0.04)" }}>
+                <tr style={{ borderBottom: `1px solid ${C.border}`, background: "rgba(74, 84, 225,0.04)" }}>
                   <td style={{ padding: "6px 12px" }}><TextColumnFilter value={fOrderText} onChange={setFOrderText} placeholder="Filter…" /></td>
                   <td style={{ padding: "6px 12px" }}><TextColumnFilter value={fCustomerText} onChange={setFCustomerText} placeholder="Filter…" /></td>
                   <td style={{ padding: "6px 12px" }}><TextColumnFilter value={fMobileText} onChange={setFMobileText} placeholder="Filter…" /></td>
@@ -4567,10 +4564,10 @@ function OutForDeliveryTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: str
                     <td style={{ padding: "11px 12px", color: C.faint, fontSize: "11px" }}>{o.synced ? toISTDate(o.synced) : "—"}</td>
                     <td style={{ padding: "11px 12px" }}>
                       {o.ticketId ? (
-                        <button onClick={() => setChatTicket({ id: o.ticketId!, order: o.order })} style={{ ...menuItem, width: "auto", display: "inline-flex", alignItems: "center", gap: "6px", border: `1px solid ${C.border}`, borderRadius: "6px", padding: "4px 10px", color: "#4f46e5" }}>
+                        <button onClick={() => setChatTicket({ id: o.ticketId!, order: o.order })} style={{ ...menuItem, width: "auto", display: "inline-flex", alignItems: "center", gap: "6px", border: `1px solid ${C.border}`, borderRadius: "6px", padding: "4px 10px", color: "#4a54e1" }}>
                           View Ticket
                           {o.ticketStatus && (
-                            <span style={{ fontSize: "9px", fontWeight: 700, padding: "1px 6px", borderRadius: "8px", background: o.ticketStatus.toLowerCase() === "open" ? "rgba(16,185,129,0.15)" : "rgba(85,85,119,0.15)", color: o.ticketStatus.toLowerCase() === "open" ? "#059669" : C.faint }}>
+                            <span style={{ fontSize: "9px", fontWeight: 700, padding: "1px 6px", borderRadius: "8px", background: o.ticketStatus.toLowerCase() === "open" ? "rgba(15, 153, 96,0.15)" : "rgba(85,85,119,0.15)", color: o.ticketStatus.toLowerCase() === "open" ? "#0f9960" : C.faint }}>
                               {o.ticketStatus}
                             </span>
                           )}
@@ -4808,7 +4805,7 @@ function PrintLabelsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string
 
   return (
     <>
-      <div style={{ background: "#f1eeff", border: `1px solid #d8dbe3`, borderRadius: "8px", padding: "10px 14px", marginBottom: "14px", fontSize: "12px", color: "#7c3aed" }}>
+      <div style={{ background: "#f1eeff", border: `1px solid #d6dbe6`, borderRadius: "8px", padding: "10px 14px", marginBottom: "14px", fontSize: "12px", color: "#7c3aed" }}>
 Pickup-pending list is pulled live from the panel and reconciled into our DB on every load/Refresh — no cron wait for a just-shipped order to show up. Labels are grouped by product so same items print together for easy packing, and the pick list is appended as the last page(s) of the same PDF (one combined download — no separate Excel export). &quot;Not printed&quot; is the default view — Generate Labels only prints what hasn&apos;t been printed yet; printed orders are tracked so re-running never reprints them (a re-book under a new AWB is treated as not-printed again automatically).
       </div>
 
@@ -4828,7 +4825,7 @@ Pickup-pending list is pulled live from the panel and reconciled into our DB on 
             <div style={{ fontSize: "24px", fontWeight: 700, color: C.ink, marginBottom: "10px" }}>{summary.total} orders</div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginBottom: "14px" }}>
               {summary.products.map((p) => (
-                <span key={p.name} style={{ fontSize: "12px", padding: "5px 10px", borderRadius: "8px", background: "rgba(79, 70, 229,0.12)", color: "#4f46e5", border: `1px solid ${C.border}` }}>
+                <span key={p.name} style={{ fontSize: "12px", padding: "5px 10px", borderRadius: "8px", background: "rgba(74, 84, 225,0.12)", color: "#4a54e1", border: `1px solid ${C.border}` }}>
                   {p.name} ×{p.count}
                 </span>
               ))}
@@ -4863,11 +4860,11 @@ Pickup-pending list is pulled live from the panel and reconciled into our DB on 
       </div>
 
       {result && result.labelCount < result.total && (
-        <div style={{ background: "rgba(239,68,68,0.08)", border: "1px solid #dc2626", borderRadius: "12px", padding: "14px 18px", marginBottom: "14px" }}>
-          <div style={{ fontSize: "13px", fontWeight: 700, color: "#dc2626" }}>
+        <div style={{ background: "rgba(220, 47, 74,0.08)", border: "1px solid #dc2f4a", borderRadius: "12px", padding: "14px 18px", marginBottom: "14px" }}>
+          <div style={{ fontSize: "13px", fontWeight: 700, color: "#dc2f4a" }}>
             ⚠ {result.total - result.labelCount} order{result.total - result.labelCount > 1 ? "s" : ""} in the pick list {result.total - result.labelCount > 1 ? "have" : "has"} no label in this PDF ({result.labelCount} of {result.total})
           </div>
-          <div style={{ fontSize: "11px", color: "#52607a", marginTop: "4px" }}>
+          <div style={{ fontSize: "11px", color: "#4a5670", marginTop: "4px" }}>
             See &quot;Skipped&quot;/&quot;Batch failed&quot; below for exactly which order(s) and why — never assume the PDF is complete without checking this.
           </div>
         </div>
@@ -4880,7 +4877,7 @@ Pickup-pending list is pulled live from the panel and reconciled into our DB on 
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginBottom: "10px" }}>
             {result.products.map((p) => (
-              <span key={p.name} style={{ fontSize: "12px", padding: "5px 10px", borderRadius: "8px", background: "rgba(16,185,129,0.12)", color: "#059669", border: `1px solid ${C.border}` }}>
+              <span key={p.name} style={{ fontSize: "12px", padding: "5px 10px", borderRadius: "8px", background: "rgba(15, 153, 96,0.12)", color: "#0f9960", border: `1px solid ${C.border}` }}>
                 {p.name}: {p.count}
               </span>
             ))}
@@ -5156,12 +5153,12 @@ function OrderManagementSection({
   const menuBtnStyle: React.CSSProperties = { width: "100%", textAlign: "left", padding: "7px 12px", background: "none", border: "none", cursor: "pointer", fontSize: "12px", color: C.ink, whiteSpace: "nowrap" };
   const filterTabStyle = (active: boolean): React.CSSProperties => ({
     padding: "5px 12px", borderRadius: "7px", fontSize: "11px", fontWeight: 600, cursor: "pointer",
-    border: `1px solid ${active ? "#4f46e5" : C.border}`, background: active ? "rgba(79,70,229,0.12)" : "transparent", color: active ? "#4f46e5" : C.faint,
+    border: `1px solid ${active ? "#4a54e1" : C.border}`, background: active ? "rgba(74, 84, 225,0.12)" : "transparent", color: active ? "#4a54e1" : C.faint,
   });
 
   return (
     <div style={{ marginTop: "24px" }}>
-      <div style={{ background: "#f1eeff", border: `1px solid #d8dbe3`, borderRadius: "8px", padding: "10px 14px", marginBottom: "14px", fontSize: "12px", color: "#7c3aed" }}>
+      <div style={{ background: "#f1eeff", border: `1px solid #d6dbe6`, borderRadius: "8px", padding: "10px 14px", marginBottom: "14px", fontSize: "12px", color: "#7c3aed" }}>
         Order management — pickup-scheduled orders for this date range, with the same per-order actions as Shimozo&apos;s own pickup/manifest section. This list reads from the database (kept fresh by a background sync every ~5min) — it does not call the panel on page load. Click Refresh for a live pull right now. Per-order actions below still hit the panel directly and refresh only the affected row.
       </div>
       {msg && <Note kind={msg.kind}>{msg.text}</Note>}
@@ -5219,7 +5216,7 @@ function OrderManagementSection({
                       <td style={{ padding: "8px 12px", fontSize: "12px", color: C.dim, borderBottom: `1px solid ${C.border}`, whiteSpace: "nowrap" }}>{MANAGED_STATUS_LABELS[row.status] ?? row.status}</td>
                       <td style={{ padding: "8px 12px", fontSize: "11px", borderBottom: `1px solid ${C.border}`, whiteSpace: "nowrap" }}>
                         {row.labelPrinted ? (
-                          <span style={{ color: "#059669", fontWeight: 600 }}>Printed {row.labelPrintedAt ? new Date(row.labelPrintedAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short" }) : ""}</span>
+                          <span style={{ color: "#0f9960", fontWeight: 600 }}>Printed {row.labelPrintedAt ? new Date(row.labelPrintedAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short" }) : ""}</span>
                         ) : (
                           <span style={{ color: "#b45309", fontWeight: 600 }}>Not printed</span>
                         )}
@@ -5242,7 +5239,7 @@ function OrderManagementSection({
                               )}
                               <div style={{ borderTop: `1px solid ${C.border}` }} />
                               <button style={{ ...menuBtnStyle, color: "#b45309" }} onClick={() => doCancel(row, false)}>Cancel Shipment</button>
-                              <button style={{ ...menuBtnStyle, color: "#dc2626" }} onClick={() => doCancel(row, true)}>Cancel Order</button>
+                              <button style={{ ...menuBtnStyle, color: "#dc2f4a" }} onClick={() => doCancel(row, true)}>Cancel Order</button>
                             </div>
                           </>
                         )}
@@ -5342,16 +5339,16 @@ function OrderManagementSection({
 // does the GROUP BY work server-side and returns already-aggregated numbers.
 
 const DONUT_COLORS: Record<string, string> = {
-  Delivered: "#059669",
+  Delivered: "#0f9960",
   "In Transit": "#2563eb",
-  "Out for Delivery": "#4f46e5",
+  "Out for Delivery": "#4a54e1",
   "Pickup Scheduled": "#7c3aed",
   "Picked Up": "#b45309",
-  "New Order": "#52607a",
-  Pending: "#94a0b8",
-  Cancelled: "#dc2626",
+  "New Order": "#4a5670",
+  Pending: "#8a94aa",
+  Cancelled: "#dc2f4a",
   NDR: "#b45309",
-  "RTO Delivered": "#dc2626",
+  "RTO Delivered": "#dc2f4a",
   "RTO In-Transit": "#b45309",
 };
 
@@ -5396,14 +5393,14 @@ function CityRankCard({ title, sub, rows, valueKey, valueFormat }: {
         <div style={{ padding: "12px 16px" }}>
           <ResponsiveContainer width="100%" height={Math.max(160, rows.length * 30)}>
             <BarChart data={chartData} layout="vertical" margin={{ top: 4, right: 30, bottom: 4, left: 4 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke={C.border} horizontal={false} />
+              <CartesianGrid stroke="#eef0f5" horizontal={false} />
               <XAxis type="number" tick={{ fontSize: 10, fill: C.faint }} tickLine={false} axisLine={false} />
               <YAxis type="category" dataKey="name" tick={{ fontSize: 11, fill: C.dim }} tickLine={false} axisLine={false} width={140} />
               <RTooltip
                 contentStyle={{ background: "#ffffff", border: `1px solid ${C.fieldBorder}`, borderRadius: "8px", fontSize: "12px" }}
                 formatter={(v) => [valueKey === "rate" ? `${Number(v).toFixed(1)}%` : Number(v), valueKey === "delivered" ? "Delivered" : valueKey === "rto" ? "RTO" : "RTO Rate"]}
               />
-              <Bar dataKey="value" radius={[0, 3, 3, 0]} fill={valueKey === "delivered" ? "#059669" : "#dc2626"} />
+              <Bar dataKey="value" radius={[0, 4, 4, 0]} fill={valueKey === "delivered" ? "#0f9960" : "#dc2f4a"} />
             </BarChart>
           </ResponsiveContainer>
           <div style={{ display: "flex", flexDirection: "column", gap: "2px", marginTop: "8px" }}>
@@ -5481,16 +5478,16 @@ function CourierPerformanceTable({ data }: { data: ReportData["couriers"] }) {
                   <tr key={c.courier} style={{ background: isBest ? "rgba(5,150,105,0.06)" : isWorst ? "rgba(220,38,38,0.06)" : undefined }}>
                     <td style={{ padding: "8px 12px", fontSize: "12px", color: C.ink, borderBottom: `1px solid ${C.border}` }}>
                       {c.courier}
-                      {isBest && <span style={{ marginLeft: "6px", fontSize: "10px", fontWeight: 600, color: "#059669" }}>★ Best</span>}
-                      {isWorst && <span style={{ marginLeft: "6px", fontSize: "10px", fontWeight: 600, color: "#dc2626" }}>Worst</span>}
+                      {isBest && <span style={{ marginLeft: "6px", fontSize: "10px", fontWeight: 600, color: "#0f9960" }}>★ Best</span>}
+                      {isWorst && <span style={{ marginLeft: "6px", fontSize: "10px", fontWeight: 600, color: "#dc2f4a" }}>Worst</span>}
                       {c.lowVolume && <span style={{ marginLeft: "6px", fontSize: "10px", color: C.faint }}>(low volume)</span>}
                     </td>
                     <td style={{ padding: "8px 12px", fontSize: "12px", color: C.dim, textAlign: "right", borderBottom: `1px solid ${C.border}` }}>{c.shipped}</td>
-                    <td style={{ padding: "8px 12px", fontSize: "12px", color: "#059669", textAlign: "right", borderBottom: `1px solid ${C.border}` }}>{c.delivered} ({c.deliveredPct.toFixed(1)}%)</td>
-                    <td style={{ padding: "8px 12px", fontSize: "12px", color: "#dc2626", textAlign: "right", borderBottom: `1px solid ${C.border}` }}>{c.rto} ({c.rtoPct.toFixed(1)}%)</td>
+                    <td style={{ padding: "8px 12px", fontSize: "12px", color: "#0f9960", textAlign: "right", borderBottom: `1px solid ${C.border}` }}>{c.delivered} ({c.deliveredPct.toFixed(1)}%)</td>
+                    <td style={{ padding: "8px 12px", fontSize: "12px", color: "#dc2f4a", textAlign: "right", borderBottom: `1px solid ${C.border}` }}>{c.rto} ({c.rtoPct.toFixed(1)}%)</td>
                     <td style={{ padding: "8px 12px", fontSize: "12px", color: C.dim, textAlign: "right", borderBottom: `1px solid ${C.border}` }}>{c.inTransit + c.other}</td>
-                    <td style={{ padding: "8px 12px", fontSize: "12px", fontWeight: 600, color: "#dc2626", textAlign: "right", borderBottom: `1px solid ${C.border}` }}>{c.rtoRate.toFixed(1)}%</td>
-                    <td style={{ padding: "8px 12px", fontSize: "12px", fontWeight: 600, color: "#059669", textAlign: "right", borderBottom: `1px solid ${C.border}` }}>{c.deliveryRate.toFixed(1)}%</td>
+                    <td style={{ padding: "8px 12px", fontSize: "12px", fontWeight: 600, color: "#dc2f4a", textAlign: "right", borderBottom: `1px solid ${C.border}` }}>{c.rtoRate.toFixed(1)}%</td>
+                    <td style={{ padding: "8px 12px", fontSize: "12px", fontWeight: 600, color: "#0f9960", textAlign: "right", borderBottom: `1px solid ${C.border}` }}>{c.deliveryRate.toFixed(1)}%</td>
                   </tr>
                 );
               })}
@@ -5554,14 +5551,14 @@ function CostTrendChart({ metrics }: { metrics: ReportData["costMetrics"] }) {
         <div style={{ padding: "16px" }}>
           <ResponsiveContainer width="100%" height={220}>
             <ComposedChart data={metrics.trend} margin={{ top: 4, right: 12, bottom: 4, left: 4 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke={C.border} vertical={false} />
+              <CartesianGrid stroke="#eef0f5" vertical={false} />
               <XAxis dataKey="label" tick={{ fontSize: 10, fill: C.faint }} tickLine={false} axisLine={false} />
               <YAxis tick={{ fontSize: 10, fill: C.faint }} tickLine={false} axisLine={false} tickFormatter={(v) => `₹${v}`} />
               <RTooltip
                 contentStyle={{ background: "#ffffff", border: `1px solid ${C.fieldBorder}`, borderRadius: "8px", fontSize: "12px" }}
                 formatter={(v, n) => (n === "avgCost" ? [v === null ? "No data" : inr(Number(v), 0), "Avg Cost"] : [v, n])}
               />
-              <Line type="monotone" dataKey="avgCost" stroke="#4f46e5" strokeWidth={2} dot={{ r: 2 }} connectNulls={false} />
+              <Line type="monotone" dataKey="avgCost" stroke="#2a78d6" strokeWidth={2} dot={{ r: 2 }} connectNulls={false} />
             </ComposedChart>
           </ResponsiveContainer>
         </div>
@@ -5570,7 +5567,7 @@ function CostTrendChart({ metrics }: { metrics: ReportData["costMetrics"] }) {
   );
 }
 
-const OUTCOME_TREND_COLORS = { delivered: "#059669", rto: "#dc2626", inTransit: "#2563eb", other: "#94a0b8" };
+const OUTCOME_TREND_COLORS = { delivered: "#0f9960", rto: "#dc2f4a", inTransit: "#2563eb", other: "#8a94aa" };
 
 function DeliveryOutcomesTrendChart({ trend }: { trend: OutcomeTrendPoint[] }) {
   const hasAny = trend.some((p) => p.total > 0);
@@ -5586,7 +5583,7 @@ function DeliveryOutcomesTrendChart({ trend }: { trend: OutcomeTrendPoint[] }) {
         <div style={{ padding: "16px" }}>
           <ResponsiveContainer width="100%" height={280}>
             <ComposedChart data={trend} margin={{ top: 4, right: 12, bottom: 4, left: 4 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke={C.border} vertical={false} />
+              <CartesianGrid stroke="#eef0f5" vertical={false} />
               <XAxis dataKey="label" tick={{ fontSize: 10, fill: C.faint }} tickLine={false} axisLine={false} />
               <YAxis yAxisId="count" tick={{ fontSize: 10, fill: C.faint }} tickLine={false} axisLine={false} allowDecimals={false} />
               <YAxis yAxisId="rate" orientation="right" tick={{ fontSize: 10, fill: C.faint }} tickLine={false} axisLine={false} tickFormatter={(v) => `${v}%`} domain={[0, 100]} />
@@ -5631,14 +5628,14 @@ function DeliveryTimeTrendChart({ metrics }: { metrics: ReportData["deliveryTime
         <div style={{ padding: "16px" }}>
           <ResponsiveContainer width="100%" height={220}>
             <ComposedChart data={metrics.trend} margin={{ top: 4, right: 12, bottom: 4, left: 4 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke={C.border} vertical={false} />
+              <CartesianGrid stroke="#eef0f5" vertical={false} />
               <XAxis dataKey="label" tick={{ fontSize: 10, fill: C.faint }} tickLine={false} axisLine={false} />
               <YAxis tick={{ fontSize: 10, fill: C.faint }} tickLine={false} axisLine={false} tickFormatter={(v) => `${v}d`} />
               <RTooltip
                 contentStyle={{ background: "#ffffff", border: `1px solid ${C.fieldBorder}`, borderRadius: "8px", fontSize: "12px" }}
                 formatter={(v, n) => (n === "avgDays" ? [v === null ? "No data" : `${Number(v).toFixed(1)}d`, "Avg Delivery Time"] : [v, n])}
               />
-              <Line type="monotone" dataKey="avgDays" stroke="#059669" strokeWidth={2} dot={{ r: 2 }} connectNulls={false} />
+              <Line type="monotone" dataKey="avgDays" stroke="#0f9960" strokeWidth={2} dot={{ r: 2 }} connectNulls={false} />
             </ComposedChart>
           </ResponsiveContainer>
         </div>
@@ -5680,7 +5677,7 @@ function ReportTab() {
 
   return (
     <>
-      <div style={{ background: "#f1eeff", border: `1px solid #d8dbe3`, borderRadius: "8px", padding: "10px 14px", marginBottom: "14px", fontSize: "12px", color: "#7c3aed" }}>
+      <div style={{ background: "#f1eeff", border: `1px solid #d6dbe6`, borderRadius: "8px", padding: "10px 14px", marginBottom: "14px", fontSize: "12px", color: "#7c3aed" }}>
         Computed entirely from local data — grouped SQL aggregation over already-synced shipments, no live Shimozo calls. Date filter is on order date (when the order was placed).
       </div>
 
@@ -5701,9 +5698,9 @@ function ReportTab() {
             )}
           </div>
           <div className="grid-stack-mobile" style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "10px", marginBottom: "18px" }}>
-            <StatCard label="Total Shipments" value={data.summary.totalShipments} color="#4f46e5" />
-            <StatCard label="Delivered" value={`${data.summary.deliveredPct.toFixed(1)}%`} color="#059669" sub={`${data.summary.deliveredCount} orders`} />
-            <StatCard label="RTO" value={`${data.summary.rtoPct.toFixed(1)}%`} color="#dc2626" sub={`${data.summary.rtoCount} orders (passbook-verified)`} />
+            <StatCard label="Total Shipments" value={data.summary.totalShipments} color="#4a54e1" />
+            <StatCard label="Delivered" value={`${data.summary.deliveredPct.toFixed(1)}%`} color="#0f9960" sub={`${data.summary.deliveredCount} orders`} />
+            <StatCard label="RTO" value={`${data.summary.rtoPct.toFixed(1)}%`} color="#dc2f4a" sub={`${data.summary.rtoCount} orders (passbook-verified)`} />
             <StatCard label="NDR" value={data.summary.ndrCount} color="#b45309" />
           </div>
           {data.summary.orphanRtoCount > 0 && (
@@ -5731,7 +5728,7 @@ function ReportTab() {
                 <ResponsiveContainer width={260} height={260}>
                   <PieChart>
                     <Pie data={data.donut} dataKey="count" nameKey="label" innerRadius={60} outerRadius={100} paddingAngle={2}>
-                      {data.donut.map((d) => <Cell key={d.label} fill={DONUT_COLORS[d.label] ?? "#52607a"} />)}
+                      {data.donut.map((d) => <Cell key={d.label} fill={DONUT_COLORS[d.label] ?? "#4a5670"} />)}
                     </Pie>
                     <RTooltip
                       contentStyle={{ background: "#ffffff", border: `1px solid ${C.fieldBorder}`, borderRadius: "8px", fontSize: "12px" }}
@@ -5742,7 +5739,7 @@ function ReportTab() {
                 <div style={{ display: "flex", flexDirection: "column", gap: "6px", flex: 1, minWidth: "200px" }}>
                   {data.donut.map((d) => (
                     <div key={d.label} style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12px" }}>
-                      <span style={{ width: "10px", height: "10px", borderRadius: "3px", background: DONUT_COLORS[d.label] ?? "#52607a", flexShrink: 0 }} />
+                      <span style={{ width: "10px", height: "10px", borderRadius: "3px", background: DONUT_COLORS[d.label] ?? "#4a5670", flexShrink: 0 }} />
                       <span style={{ color: C.ink, flex: 1 }}>{d.label}</span>
                       <span style={{ color: C.dim, fontWeight: 600 }}>{d.count}</span>
                       <span style={{ color: C.faint, width: "48px", textAlign: "right" }}>{d.pct.toFixed(1)}%</span>
@@ -5818,7 +5815,7 @@ function ProductQuantityTab() {
 
   return (
     <>
-      <div style={{ background: "#f1eeff", border: `1px solid #d8dbe3`, borderRadius: "8px", padding: "10px 14px", marginBottom: "14px", fontSize: "12px", color: "#7c3aed" }}>
+      <div style={{ background: "#f1eeff", border: `1px solid #d6dbe6`, borderRadius: "8px", padding: "10px 14px", marginBottom: "14px", fontSize: "12px", color: "#7c3aed" }}>
         Net items sold = Shopify&apos;s net_items_sold (gross quantity ordered, minus refunded quantity — verified to match Shopify&apos;s own analytics exactly, IST day boundaries) — computed from synced order data, not a live Shopify call. Current stock is live from Shopify (same source as the Inventory tab).
       </div>
 
@@ -5833,7 +5830,7 @@ function ProductQuantityTab() {
       ) : data ? (
         <>
           <div style={{ fontSize: "11px", color: C.faint, marginBottom: "10px" }}>
-            Showing <strong style={{ color: C.dim }}>{startDate} → {endDate}</strong> ({data.rows.length} variants) · Total sold: <strong style={{ color: "#059669" }}>{totalNetItemsSold}</strong>
+            Showing <strong style={{ color: C.dim }}>{startDate} → {endDate}</strong> ({data.rows.length} variants) · Total sold: <strong style={{ color: "#0f9960" }}>{totalNetItemsSold}</strong>
           </div>
           {data.inventoryError && (
             <Note kind="err">Live inventory fetch failed ({data.inventoryError}) — Net Items Sold below is still accurate, but Current Stock may be blank for some rows.</Note>
@@ -5860,8 +5857,8 @@ function ProductQuantityTab() {
                 ) : sortedRows.map((r) => (
                   <tr key={r.variantId ?? r.itemName} style={{ borderBottom: `1px solid ${C.border}` }}>
                     <td style={{ padding: "9px 16px", color: C.ink }}>{r.itemName}</td>
-                    <td style={{ padding: "9px 16px", textAlign: "right", fontWeight: 600, color: r.netItemsSold > 0 ? "#059669" : C.faint }}>{r.netItemsSold}</td>
-                    <td style={{ padding: "9px 16px", textAlign: "right", color: r.currentStock === null ? C.faint : r.currentStock <= 10 ? "#dc2626" : C.ink }}>
+                    <td style={{ padding: "9px 16px", textAlign: "right", fontWeight: 600, color: r.netItemsSold > 0 ? "#0f9960" : C.faint }}>{r.netItemsSold}</td>
+                    <td style={{ padding: "9px 16px", textAlign: "right", color: r.currentStock === null ? C.faint : r.currentStock <= 10 ? "#dc2f4a" : C.ink }}>
                       {r.currentStock === null ? "—" : r.currentStock}
                     </td>
                   </tr>

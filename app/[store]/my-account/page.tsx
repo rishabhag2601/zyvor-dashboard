@@ -2,8 +2,8 @@
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 
-const inputStyle: React.CSSProperties = { width: "100%", background: "#f8f9fb", border: "1px solid #d8dbe3", borderRadius: "8px", padding: "10px 12px", color: "#1e293b", fontSize: "14px", outline: "none", boxSizing: "border-box" };
-const btnPrimary: React.CSSProperties = { padding: "10px 18px", borderRadius: "8px", border: "none", background: "#4f46e5", color: "white", fontSize: "13px", fontWeight: 600, cursor: "pointer" };
+const inputStyle: React.CSSProperties = { width: "100%", background: "#f7f8fc", border: "1px solid #d6dbe6", borderRadius: "8px", padding: "10px 12px", color: "#101a33", fontSize: "14px", outline: "none", boxSizing: "border-box" };
+const btnPrimary: React.CSSProperties = { padding: "10px 18px", borderRadius: "8px", border: "none", background: "#4a54e1", color: "white", fontSize: "13px", fontWeight: 600, cursor: "pointer" };
 
 export default function MyAccountPage() {
   const params = useParams();
@@ -50,35 +50,35 @@ export default function MyAccountPage() {
   }
 
   if (store !== "zyvor") {
-    return <div style={{ padding: "40px", color: "#94a0b8" }}>My Account is only available on the Zyvor dashboard.</div>;
+    return <div style={{ padding: "40px", color: "#8a94aa" }}>My Account is only available on the Zyvor dashboard.</div>;
   }
 
   return (
     <div style={{ padding: "24px 20px", maxWidth: "480px", margin: "0 auto" }}>
-      <h1 style={{ fontSize: "20px", fontWeight: 700, color: "#1e293b", margin: "0 0 4px" }}>My Account</h1>
-      <p style={{ fontSize: "12px", color: "#94a0b8", marginBottom: "20px" }}>{email} · <span style={{ textTransform: "capitalize" }}>{role}</span></p>
+      <h1 style={{ fontSize: "24px", fontWeight: 800, color: "#101a33", margin: "0 0 4px" }}>My Account</h1>
+      <p style={{ fontSize: "12px", color: "#8a94aa", marginBottom: "20px" }}>{email} · <span style={{ textTransform: "capitalize" }}>{role}</span></p>
 
-      <div style={{ background: "#ffffff", border: "1px solid #e7e9ef", borderRadius: "12px", padding: "20px" }}>
-        <div style={{ fontSize: "14px", fontWeight: 600, color: "#1e293b", marginBottom: "14px" }}>Change Password</div>
+      <div style={{ background: "#ffffff", border: "1px solid #e6e9f1", borderRadius: "12px", padding: "20px" }}>
+        <div style={{ fontSize: "14px", fontWeight: 600, color: "#101a33", marginBottom: "14px" }}>Change Password</div>
         <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
           <div>
-            <label style={{ display: "block", fontSize: "11px", color: "#52607a", marginBottom: "6px", fontWeight: 600 }}>CURRENT PASSWORD</label>
+            <label style={{ display: "block", fontSize: "11px", color: "#4a5670", marginBottom: "6px", fontWeight: 600 }}>CURRENT PASSWORD</label>
             <input type="password" required autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} style={inputStyle} />
           </div>
           <div>
-            <label style={{ display: "block", fontSize: "11px", color: "#52607a", marginBottom: "6px", fontWeight: 600 }}>NEW PASSWORD</label>
+            <label style={{ display: "block", fontSize: "11px", color: "#4a5670", marginBottom: "6px", fontWeight: 600 }}>NEW PASSWORD</label>
             <input type="password" required minLength={8} autoComplete="new-password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} style={inputStyle} placeholder="At least 8 characters" />
           </div>
           <div>
-            <label style={{ display: "block", fontSize: "11px", color: "#52607a", marginBottom: "6px", fontWeight: 600 }}>CONFIRM NEW PASSWORD</label>
+            <label style={{ display: "block", fontSize: "11px", color: "#4a5670", marginBottom: "6px", fontWeight: 600 }}>CONFIRM NEW PASSWORD</label>
             <input type="password" required autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} style={inputStyle} />
           </div>
           {message && (
             <div style={{
-              background: message.kind === "ok" ? "rgba(16,185,129,0.08)" : "rgba(239,68,68,0.08)",
-              border: `1px solid ${message.kind === "ok" ? "rgba(16,185,129,0.25)" : "rgba(239,68,68,0.25)"}`,
+              background: message.kind === "ok" ? "rgba(15, 153, 96,0.08)" : "rgba(220, 47, 74,0.08)",
+              border: `1px solid ${message.kind === "ok" ? "rgba(15, 153, 96,0.25)" : "rgba(220, 47, 74,0.25)"}`,
               borderRadius: "8px", padding: "10px 12px", fontSize: "13px",
-              color: message.kind === "ok" ? "#059669" : "#dc2626",
+              color: message.kind === "ok" ? "#0f9960" : "#dc2f4a",
             }}>
               {message.text}
             </div>

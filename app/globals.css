@@ -26,40 +26,60 @@
 }
 
 :root {
-  --bg-primary: #f8f9fb;
+  /* Redesign 2026-09-25 ("Zyvor premium"): navy brand, indigo accent, a
+     restrained gold highlight. Inline styles across app/[store]/** use the
+     same hex values (palette codemod, see docs/CHANGELOG.md), so a change
+     here should be mirrored there. */
+  --bg-primary: #f4f6fb;
   --bg-card: #ffffff;
-  --bg-card-hover: #f3f4f8;
-  --border: #e7e9ef;
-  --border-bright: #d8dbe3;
-  --text-primary: #1e293b;
-  --text-secondary: #52607a;
-  --text-muted: #94a0b8;
-  --accent: #4f46e5;
-  --accent-hover: #4338ca;
+  --bg-card-hover: #f1f3f9;
+  --border: #e6e9f1;
+  --border-bright: #d6dbe6;
+  --text-primary: #101a33;
+  --text-secondary: #4a5670;
+  --text-muted: #8a94aa;
+  --accent: #4a54e1;
+  --accent-hover: #3c45c9;
   --accent-tint: #eef0ff;
-  --accent-glow: rgba(79, 70, 229, 0.12);
-  --green: #059669;
-  --green-glow: rgba(16, 185, 129, 0.12);
-  --red: #dc2626;
-  --red-glow: rgba(239, 68, 68, 0.12);
+  --accent-glow: rgba(74, 84, 225, 0.14);
+  --navy: #0b2a4f;
+  --navy-deep: #071d38;
+  --gold: #c9a24a;
+  --gold-soft: rgba(201, 162, 74, 0.16);
+  --green: #0f9960;
+  --green-glow: rgba(15, 153, 96, 0.12);
+  --red: #dc2f4a;
+  --red-glow: rgba(220, 47, 74, 0.12);
   --yellow: #b45309;
   --blue: #2563eb;
-  --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.06);
-  --shadow-md: 0 4px 16px rgba(16, 24, 40, 0.08);
-  --shadow-lg: 0 12px 32px rgba(16, 24, 40, 0.12);
+  --grad-primary: linear-gradient(135deg, #5a63f0 0%, #4a54e1 45%, #3a3fc4 100%);
+  --grad-navy: linear-gradient(180deg, #0d3260 0%, #0b2a4f 45%, #071d38 100%);
+  --shadow-xs: 0 1px 2px rgba(16, 26, 51, 0.05);
+  --shadow-sm: 0 1px 2px rgba(16, 26, 51, 0.04), 0 1px 3px rgba(16, 26, 51, 0.06);
+  --shadow-md: 0 2px 4px rgba(16, 26, 51, 0.04), 0 8px 24px rgba(16, 26, 51, 0.07);
+  --shadow-lg: 0 12px 32px rgba(16, 26, 51, 0.12);
+  --shadow-primary: 0 1px 2px rgba(58, 63, 196, 0.25), 0 4px 14px rgba(74, 84, 225, 0.28);
+
+  /* Chart palette — dataviz reference categorical order (validated for
+     colour-blind separation); status colours stay reserved for state. */
+  --series-1: #2a78d6;
+  --series-2: #eb6834;
+  --series-3: #1baf7a;
+  --series-4: #eda100;
 
   /* Sidebar — default (light, matches main content). Zyvor overrides below
      turn this into deep navy without touching any other brand or the main
      content area, which stays on the tokens above regardless. */
   --sidebar-bg: #ffffff;
-  --sidebar-border: #e7e9ef;
-  --sidebar-text: #52607a;
-  --sidebar-text-muted: #94a0b8;
-  --sidebar-text-strong: #1e293b;
-  --sidebar-icon-active: #4f46e5;
-  --sidebar-active-bg: rgba(79, 70, 229, 0.12);
-  --sidebar-active-border: rgba(79, 70, 229, 0.2);
-  --sidebar-hover-bg: rgba(0, 0, 0, 0.04);
+  --sidebar-bg-solid: #ffffff; /* for places that need a plain colour, not a gradient */
+  --sidebar-border: #e6e9f1;
+  --sidebar-text: #4a5670;
+  --sidebar-text-muted: #8a94aa;
+  --sidebar-text-strong: #101a33;
+  --sidebar-icon-active: #4a54e1;
+  --sidebar-active-bg: rgba(74, 84, 225, 0.1);
+  --sidebar-active-border: rgba(74, 84, 225, 0.2);
+  --sidebar-hover-bg: rgba(16, 26, 51, 0.04);
   --sidebar-switcher-bg-alpha: 0d;
   --sidebar-switcher-border-alpha: 33;
 }
@@ -67,14 +87,15 @@
 /* Zyvor — deep navy sidebar. Every sidebar token above gets a navy-safe
    value here; main content is untouched since it never reads these tokens. */
 [data-store="zyvor"] {
-  --sidebar-bg: #00325e;
-  --sidebar-border: rgba(255, 255, 255, 0.14);
-  --sidebar-text: rgba(255, 255, 255, 0.68);
-  --sidebar-text-muted: rgba(255, 255, 255, 0.48);
+  --sidebar-bg: var(--grad-navy);
+  --sidebar-bg-solid: #0b2a4f;
+  --sidebar-border: rgba(255, 255, 255, 0.1);
+  --sidebar-text: rgba(255, 255, 255, 0.7);
+  --sidebar-text-muted: rgba(255, 255, 255, 0.46);
   --sidebar-text-strong: #ffffff;
-  --sidebar-icon-active: #a5b4fc;
-  --sidebar-active-bg: rgba(129, 140, 248, 0.28);
-  --sidebar-active-border: rgba(165, 180, 252, 0.4);
+  --sidebar-icon-active: #e3c77e;
+  --sidebar-active-bg: linear-gradient(90deg, rgba(201, 162, 74, 0.22), rgba(255, 255, 255, 0.06));
+  --sidebar-active-border: rgba(227, 199, 126, 0.35);
   --sidebar-hover-bg: rgba(255, 255, 255, 0.07);
   --sidebar-switcher-bg-alpha: 26;
   --sidebar-switcher-border-alpha: 66;
@@ -88,9 +109,13 @@
 body {
   background: var(--bg-primary);
   color: var(--text-primary);
-  font-family: var(--font-geist-sans), -apple-system, sans-serif;
+  font-family: var(--font-sans), -apple-system, "Segoe UI", sans-serif;
+  font-feature-settings: "cv11", "ss01";
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
   min-height: 100vh;
 }
+::selection { background: rgba(74, 84, 225, 0.18); }
 
 .card {
   background: var(--bg-card);
@@ -117,7 +142,7 @@ body {
   top: 0; left: 0; right: 0;
   height: 2px;
 }
-.metric-card.accent::before { background: linear-gradient(90deg, var(--accent), var(--blue)); }
+.metric-card.accent::before { background: var(--grad-primary); }
 .metric-card.green::before { background: var(--green); }
 .metric-card.red::before { background: var(--red); }
 .metric-card.yellow::before { background: var(--yellow); }
@@ -185,8 +210,8 @@ tbody td {
    incremental progress, only a single Completed activity-log row, so this
    never claims a real percentage. */
 @keyframes indeterminate-bar { 0% { left: -40%; } 100% { left: 100%; } }
-.indeterminate-bar-track { position: relative; overflow: hidden; height: 6px; border-radius: 3px; background: rgba(79,70,229,0.12); }
-.indeterminate-bar-fill { position: absolute; top: 0; left: -40%; height: 100%; width: 40%; border-radius: 3px; background: #4f46e5; animation: indeterminate-bar 1.1s ease-in-out infinite; }
+.indeterminate-bar-track { position: relative; overflow: hidden; height: 6px; border-radius: 3px; background: rgba(74,84,225,0.12); }
+.indeterminate-bar-fill { position: absolute; top: 0; left: -40%; height: 100%; width: 40%; border-radius: 3px; background: #4a54e1; animation: indeterminate-bar 1.1s ease-in-out infinite; }
 
 .tab-btn {
   padding: 6px 16px;
@@ -200,4 +225,128 @@ tbody td {
   transition: all 0.15s;
 }
 .tab-btn:hover { color: var(--text-primary); background: var(--bg-card-hover); }
-.tab-btn.active { color: var(--accent); background: var(--accent-tint); border: 1px solid rgba(79,70,229,0.25); }
+.tab-btn.active { color: var(--accent); background: var(--accent-tint); border: 1px solid rgba(74,84,225,0.25); }
+
+/* ══════════════════════════════════════════════════════════════════════════
+   Design layer (redesign 2026-09-25)
+   Pages style almost everything inline (~2,000 style={{}} objects), so the
+   shared look for cards, buttons and inputs is applied here by matching the
+   inline styles the browser renders (rgb() form of the palette values), and
+   !important is how a stylesheet rule beats an inline style. Scoped to
+   .main-content (the dashboard frame from MainFrame.tsx) so the login and
+   public tracking pages keep their own designs. When changing a palette
+   value, update the rgb() strings below with it.
+     accent  #4a54e1 = rgb(74, 84, 225)     border  #e6e9f1 = rgb(230, 233, 241)
+     white   #ffffff = rgb(255, 255, 255)   border+ #d6dbe6 = rgb(214, 219, 230)
+   ══════════════════════════════════════════════════════════════════════════ */
+
+.main-content {
+  background:
+    radial-gradient(1200px 380px at 70% -120px, rgba(74, 84, 225, 0.07), transparent 70%),
+    radial-gradient(900px 300px at 0% -80px, rgba(201, 162, 74, 0.06), transparent 70%),
+    var(--bg-primary);
+}
+
+/* Cards: white panels with the hairline border → softer corners + depth. */
+.main-content div[style*="background: rgb(255, 255, 255)"][style*="border: 1px solid rgb(230, 233, 241)"][style*="border-radius: 12px"],
+.main-content div[style*="background: rgb(255, 255, 255)"][style*="border: 1px solid rgb(230, 233, 241)"][style*="border-radius: 10px"],
+.main-content div[style*="background: rgb(255, 255, 255)"][style*="border: 1px solid rgb(230, 233, 241)"][style*="border-radius: 14px"] {
+  border-radius: 16px !important;
+  box-shadow: var(--shadow-sm);
+  border-color: rgba(214, 219, 230, 0.7) !important;
+  transition: box-shadow 0.2s ease, transform 0.2s ease, border-color 0.2s ease;
+}
+
+/* Primary buttons (solid accent) → brand gradient, soft glow, lift on hover. */
+.main-content button[style*="background: rgb(74, 84, 225)"],
+.main-content a[style*="background: rgb(74, 84, 225)"] {
+  background: var(--grad-primary) !important;
+  border-color: transparent !important;
+  color: #ffffff !important;
+  box-shadow: var(--shadow-primary);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+}
+.main-content button[style*="background: rgb(74, 84, 225)"]:not(:disabled):hover,
+.main-content a[style*="background: rgb(74, 84, 225)"]:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+  box-shadow: 0 2px 4px rgba(58, 63, 196, 0.25), 0 8px 22px rgba(74, 84, 225, 0.32);
+}
+.main-content button[style*="background: rgb(74, 84, 225)"]:not(:disabled):active { transform: translateY(0); }
+
+/* Secondary / outline buttons → white, crisp border, gentle hover. */
+.main-content button[style*="border: 1px solid rgb(214, 219, 230)"],
+.main-content button[style*="border: 1px solid rgb(230, 233, 241)"] {
+  transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, color 0.15s ease;
+}
+.main-content button[style*="border: 1px solid rgb(214, 219, 230)"]:not(:disabled):hover,
+.main-content button[style*="border: 1px solid rgb(230, 233, 241)"]:not(:disabled):hover {
+  border-color: rgba(74, 84, 225, 0.35) !important;
+  box-shadow: var(--shadow-xs);
+  color: var(--text-primary) !important;
+}
+
+/* All buttons: pointer feedback + visible keyboard focus. */
+.main-content button { transition: transform 0.12s ease, box-shadow 0.15s ease, background 0.15s ease; }
+.main-content button:focus-visible,
+.main-content a:focus-visible {
+  outline: 2px solid rgba(74, 84, 225, 0.55);
+  outline-offset: 2px;
+}
+
+/* Form fields: consistent focus ring. */
+.main-content input:not([type="checkbox"]):not([type="radio"]):focus,
+.main-content select:focus,
+.main-content textarea:focus {
+  outline: none;
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 3px var(--accent-glow) !important;
+}
+.main-content input, .main-content select, .main-content textarea { transition: border-color 0.15s ease, box-shadow 0.15s ease; }
+.main-content input[type="checkbox"], .main-content input[type="radio"] { accent-color: var(--accent); }
+
+/* Headings and big numbers in the display face. */
+.main-content h1, .main-content h2, .main-content h3,
+.main-content [style*="font-weight: 700"][style*="font-size: 18px"],
+.main-content [style*="font-weight: 700"][style*="font-size: 20px"],
+.main-content [style*="font-weight: 700"][style*="font-size: 22px"],
+.main-content [style*="font-weight: 700"][style*="font-size: 24px"],
+.main-content [style*="font-weight: 700"][style*="font-size: 26px"],
+.main-content [style*="font-weight: 700"][style*="font-size: 28px"],
+.main-content [style*="font-weight: 700"][style*="font-size: 32px"],
+.main-content [style*="font-weight: 800"] {
+  font-family: var(--font-display), var(--font-sans), sans-serif;
+  letter-spacing: -0.01em;
+  word-spacing: 0.06em;
+}
+
+/* Tables: calmer header, row hover in the accent tint. */
+.main-content thead th {
+  background: #f7f8fc;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.main-content tbody tr { transition: background 0.12s ease; }
+.main-content tbody tr:hover { background: rgba(74, 84, 225, 0.035); }
+
+/* Recharts: soften the default tooltip cursor band. */
+.main-content .recharts-tooltip-cursor { fill: rgba(74, 84, 225, 0.06); }
+
+/* Scrollbars inside the dashboard. */
+.main-content ::-webkit-scrollbar { width: 8px; height: 8px; }
+.main-content ::-webkit-scrollbar-thumb { background: #d6dbe6; border-radius: 8px; border: 2px solid transparent; background-clip: content-box; }
+.main-content ::-webkit-scrollbar-track { background: transparent; }
+
+@media (prefers-reduced-motion: reduce) {
+  .main-content * { transition: none !important; }
+}
+
+/* Recharts default tooltip (pages without a custom one). */
+.main-content .recharts-default-tooltip {
+  border-radius: 12px !important;
+  border: 1px solid #e6e9f1 !important;
+  box-shadow: 0 8px 24px rgba(16, 26, 51, 0.12);
+  padding: 10px 14px !important;
+  font-size: 12px;
+}
+.main-content .recharts-legend-item-text { color: #4a5670 !important; }

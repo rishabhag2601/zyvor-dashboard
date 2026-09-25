@@ -17,10 +17,10 @@ interface ProductRow extends ProductCostEntry {
 
 function Section({ title, sub, children }: { title: string; sub?: string; children: React.ReactNode }) {
   return (
-    <div style={{ background: "#ffffff", border: "1px solid #e7e9ef", borderRadius: "12px", overflow: "hidden" }}>
-      <div style={{ padding: "14px 18px", borderBottom: "1px solid #e7e9ef" }}>
-        <div style={{ fontSize: "14px", fontWeight: 600, color: "#1e293b" }}>{title}</div>
-        {sub && <div style={{ fontSize: "11px", color: "#94a0b8", marginTop: "2px" }}>{sub}</div>}
+    <div style={{ background: "#ffffff", border: "1px solid #e6e9f1", borderRadius: "12px", overflow: "hidden" }}>
+      <div style={{ padding: "14px 18px", borderBottom: "1px solid #e6e9f1" }}>
+        <div style={{ fontSize: "14px", fontWeight: 600, color: "#101a33" }}>{title}</div>
+        {sub && <div style={{ fontSize: "11px", color: "#8a94aa", marginTop: "2px" }}>{sub}</div>}
       </div>
       <div style={{ padding: "16px 18px" }}>{children}</div>
     </div>
@@ -31,17 +31,17 @@ function SettingField({ label, settingKey, settings, onChange, prefix = "₹", t
   label: string; settingKey: string; settings: Settings; onChange: (k: string, v: string) => void; prefix?: string; type?: string;
 }) {
   return (
-    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 0", borderBottom: "1px solid #e7e9ef" }}>
-      <label style={{ fontSize: "13px", color: "#1e293b" }}>{label}</label>
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 0", borderBottom: "1px solid #e6e9f1" }}>
+      <label style={{ fontSize: "13px", color: "#101a33" }}>{label}</label>
       <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
-        {prefix && <span style={{ fontSize: "13px", color: "#52607a" }}>{prefix}</span>}
+        {prefix && <span style={{ fontSize: "13px", color: "#4a5670" }}>{prefix}</span>}
         <input
           type={type}
           value={settings[settingKey] ?? ""}
           onChange={(e) => onChange(settingKey, e.target.value)}
           style={{
-            width: "100px", background: "#f8f9fb", border: "1px solid #d8dbe3", borderRadius: "6px",
-            padding: "5px 8px", color: "#1e293b", fontSize: "13px", outline: "none", textAlign: "right",
+            width: "100px", background: "#f7f8fc", border: "1px solid #d6dbe6", borderRadius: "6px",
+            padding: "5px 8px", color: "#101a33", fontSize: "13px", outline: "none", textAlign: "right",
           }}
         />
       </div>
@@ -54,29 +54,29 @@ function ConnectionCard({ name, description, envVars, connected, action }: {
   action?: React.ReactNode;
 }) {
   return (
-    <div style={{ border: "1px solid #e7e9ef", borderRadius: "10px", padding: "14px 16px", marginBottom: "10px" }}>
+    <div style={{ border: "1px solid #e6e9f1", borderRadius: "10px", padding: "14px 16px", marginBottom: "10px" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "8px" }}>
         <div>
-          <div style={{ fontSize: "14px", fontWeight: 600, color: "#1e293b" }}>{name}</div>
-          <div style={{ fontSize: "12px", color: "#52607a", marginTop: "2px" }}>{description}</div>
+          <div style={{ fontSize: "14px", fontWeight: 600, color: "#101a33" }}>{name}</div>
+          <div style={{ fontSize: "12px", color: "#4a5670", marginTop: "2px" }}>{description}</div>
         </div>
         <span style={{
-          background: connected ? "rgba(16,185,129,0.15)" : "rgba(245,158,11,0.15)",
-          color: connected ? "#059669" : "#b45309",
-          border: `1px solid ${connected ? "rgba(16,185,129,0.3)" : "rgba(245,158,11,0.3)"}`,
+          background: connected ? "rgba(15, 153, 96,0.15)" : "rgba(245,158,11,0.15)",
+          color: connected ? "#0f9960" : "#b45309",
+          border: `1px solid ${connected ? "rgba(15, 153, 96,0.3)" : "rgba(245,158,11,0.3)"}`,
           borderRadius: "20px", padding: "3px 10px", fontSize: "11px", fontWeight: 600,
         }}>
           {connected ? "Connected" : "Not Configured"}
         </span>
       </div>
       {action && <div style={{ marginBottom: "10px" }}>{action}</div>}
-      <div style={{ background: "#f8f9fb", border: "1px solid #e7e9ef", borderRadius: "8px", padding: "10px 12px" }}>
+      <div style={{ background: "#f7f8fc", border: "1px solid #e6e9f1", borderRadius: "8px", padding: "10px 12px" }}>
         {envVars.map((v) => (
-          <div key={v} style={{ fontSize: "12px", color: "#4f46e5", fontFamily: "var(--font-geist-mono), monospace", marginBottom: "3px" }}>
+          <div key={v} style={{ fontSize: "12px", color: "#4a54e1", fontFamily: "var(--font-geist-mono), monospace", marginBottom: "3px" }}>
             {v}
           </div>
         ))}
-        <div style={{ fontSize: "11px", color: "#94a0b8", marginTop: "4px" }}>Add to .env.local and restart, or use the input above</div>
+        <div style={{ fontSize: "11px", color: "#8a94aa", marginTop: "4px" }}>Add to .env.local and restart, or use the input above</div>
       </div>
     </div>
   );
@@ -231,7 +231,7 @@ export default function SettingsPage() {
 
   const shopifyAction = !status.shopify ? (
     <a href={`/api/shopify/install?store=${store}`} style={{
-      display: "inline-block", padding: "7px 16px", background: "#4f46e5",
+      display: "inline-block", padding: "7px 16px", background: "#4a54e1",
       color: "white", borderRadius: "7px", fontSize: "12px", fontWeight: 600,
       textDecoration: "none",
     }}>
@@ -247,15 +247,15 @@ export default function SettingsPage() {
         value={metaToken}
         onChange={(e) => setMetaToken(e.target.value)}
         style={{
-          flex: 1, background: "#f8f9fb", border: "1px solid #d8dbe3", borderRadius: "6px",
-          padding: "6px 10px", color: "#1e293b", fontSize: "12px", outline: "none",
+          flex: 1, background: "#f7f8fc", border: "1px solid #d6dbe6", borderRadius: "6px",
+          padding: "6px 10px", color: "#101a33", fontSize: "12px", outline: "none",
         }}
       />
       <button
         onClick={saveMetaToken}
         disabled={savingMeta || !metaToken.trim()}
         style={{
-          padding: "6px 14px", background: savedMeta ? "#059669" : "#4f46e5",
+          padding: "6px 14px", background: savedMeta ? "#0f9960" : "#4a54e1",
           color: "white", border: "none", borderRadius: "6px", fontSize: "12px",
           fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap",
         }}
@@ -292,13 +292,13 @@ export default function SettingsPage() {
             <>
               <input placeholder="Public key" value={shipmozoCreds.public_key}
                 onChange={(e) => setShipmozoCreds((prev) => ({ ...prev, public_key: e.target.value }))}
-                style={{ background: "#f8f9fb", border: "1px solid #d8dbe3", borderRadius: "6px", padding: "6px 10px", color: "#1e293b", fontSize: "12px", outline: "none" }} />
+                style={{ background: "#f7f8fc", border: "1px solid #d6dbe6", borderRadius: "6px", padding: "6px 10px", color: "#101a33", fontSize: "12px", outline: "none" }} />
               <div style={{ display: "flex", gap: "8px" }}>
                 <input placeholder="Private key" type="password" value={shipmozoCreds.private_key}
                   onChange={(e) => setShipmozoCreds((prev) => ({ ...prev, private_key: e.target.value }))}
-                  style={{ flex: 1, background: "#f8f9fb", border: "1px solid #d8dbe3", borderRadius: "6px", padding: "6px 10px", color: "#1e293b", fontSize: "12px", outline: "none" }} />
+                  style={{ flex: 1, background: "#f7f8fc", border: "1px solid #d6dbe6", borderRadius: "6px", padding: "6px 10px", color: "#101a33", fontSize: "12px", outline: "none" }} />
                 <button onClick={saveShipmozoCreds} disabled={savingShipmozo}
-                  style={{ padding: "6px 14px", background: savedShipmozo ? "#059669" : "#4f46e5", color: "white", border: "none", borderRadius: "6px", fontSize: "12px", fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap" }}>
+                  style={{ padding: "6px 14px", background: savedShipmozo ? "#0f9960" : "#4a54e1", color: "white", border: "none", borderRadius: "6px", fontSize: "12px", fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap" }}>
                   {savedShipmozo ? "Saved!" : savingShipmozo ? "Saving…" : "Save"}
                 </button>
               </div>
@@ -309,41 +309,41 @@ export default function SettingsPage() {
               placeholder={`Order ID prefix (e.g. ${settings.shipmozo_order_prefix || "54797PD"})`}
               value={shipmozoPrefix}
               onChange={(e) => setShipmozoPrefix(e.target.value)}
-              style={{ flex: 1, background: "#f8f9fb", border: "1px solid #d8dbe3", borderRadius: "6px", padding: "6px 10px", color: "#1e293b", fontSize: "12px", outline: "none" }}
+              style={{ flex: 1, background: "#f7f8fc", border: "1px solid #d6dbe6", borderRadius: "6px", padding: "6px 10px", color: "#101a33", fontSize: "12px", outline: "none" }}
             />
             <button onClick={saveShipmozoPrefix} disabled={savingPrefix || !shipmozoPrefix.trim()}
-              style={{ padding: "6px 14px", background: savedPrefix ? "#059669" : "#4f46e5", color: "white", border: "none", borderRadius: "6px", fontSize: "12px", fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap" }}>
+              style={{ padding: "6px 14px", background: savedPrefix ? "#0f9960" : "#4a54e1", color: "white", border: "none", borderRadius: "6px", fontSize: "12px", fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap" }}>
               {savedPrefix ? "Saved!" : savingPrefix ? "Saving…" : "Set Prefix"}
             </button>
           </div>
           {settings.shipmozo_order_prefix && (
-            <div style={{ fontSize: "11px", color: "#059669" }}>Current prefix: <strong>{settings.shipmozo_order_prefix}</strong> (e.g. order #1464 → {settings.shipmozo_order_prefix}1464)</div>
+            <div style={{ fontSize: "11px", color: "#0f9960" }}>Current prefix: <strong>{settings.shipmozo_order_prefix}</strong> (e.g. order #1464 → {settings.shipmozo_order_prefix}1464)</div>
           )}
         </div>
       ),
     },
   ];
 
-  if (loading) return <div style={{ padding: "40px 28px", color: "#94a0b8" }}>Loading settings…</div>;
+  if (loading) return <div style={{ padding: "40px 28px", color: "#8a94aa" }}>Loading settings…</div>;
 
   return (
     <div style={{ padding: "24px 28px", maxWidth: "1000px", margin: "0 auto" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "24px" }}>
         <div>
-          <h1 style={{ fontSize: "20px", fontWeight: 700, color: "#1e293b", margin: 0 }}>
+          <h1 style={{ fontSize: "24px", fontWeight: 800, color: "#101a33", margin: 0 }}>
             Settings
             <span style={{ marginLeft: "10px", fontSize: "12px", fontWeight: 600, color: storeInfo.color, background: `${storeInfo.color}1a`, border: `1px solid ${storeInfo.color}33`, borderRadius: "20px", padding: "3px 10px", verticalAlign: "middle" }}>
               {storeInfo.name}
             </span>
           </h1>
-          <p style={{ fontSize: "12px", color: "#94a0b8", marginTop: "3px" }}>Costs, targets, and connections for {storeInfo.domain} — each store has its own configuration</p>
+          <p style={{ fontSize: "12px", color: "#8a94aa", marginTop: "3px" }}>Costs, targets, and connections for {storeInfo.domain} — each store has its own configuration</p>
         </div>
         <button
           onClick={handleSave}
           disabled={saving}
           style={{
             padding: "8px 20px", borderRadius: "8px", border: "none",
-            background: saved ? "#059669" : saving ? "#d8dbe3" : storeInfo.color,
+            background: saved ? "#0f9960" : saving ? "#d6dbe6" : storeInfo.color,
             color: "white", fontSize: "13px", fontWeight: 600, cursor: saving ? "not-allowed" : "pointer",
             transition: "background 0.2s",
           }}
@@ -362,9 +362,9 @@ export default function SettingsPage() {
             : `Shopify not reachable for ${storeInfo.name} — showing saved cost rows only`}
         >
           {productsLoading ? (
-            <div style={{ color: "#94a0b8", fontSize: "13px", padding: "8px 0" }}>Loading products…</div>
+            <div style={{ color: "#8a94aa", fontSize: "13px", padding: "8px 0" }}>Loading products…</div>
           ) : products.length === 0 ? (
-            <div style={{ color: "#94a0b8", fontSize: "13px", padding: "8px 0" }}>
+            <div style={{ color: "#8a94aa", fontSize: "13px", padding: "8px 0" }}>
               No products found. {shopifyConnected ? "The store has no products yet." : `Configure ${p}_SHOPIFY_* credentials to pull the catalog.`}
             </div>
           ) : (
@@ -374,7 +374,7 @@ export default function SettingsPage() {
                   <thead>
                     <tr>
                       {["Product", "Price", ...COST_COLS.map((c) => c.label), "Total", "Margin"].map((h) => (
-                        <th key={h} style={{ textAlign: h === "Product" ? "left" : "right", padding: "8px 10px", fontSize: "11px", fontWeight: 600, letterSpacing: "0.05em", textTransform: "uppercase", color: "#94a0b8", borderBottom: "1px solid #e7e9ef", whiteSpace: "nowrap" }}>
+                        <th key={h} style={{ textAlign: h === "Product" ? "left" : "right", padding: "8px 10px", fontSize: "11px", fontWeight: 600, letterSpacing: "0.05em", textTransform: "uppercase", color: "#8a94aa", borderBottom: "1px solid #e6e9f1", whiteSpace: "nowrap" }}>
                           {h}
                         </th>
                       ))}
@@ -385,17 +385,17 @@ export default function SettingsPage() {
                       const total = COST_COLS.reduce((s, c) => s + (Number(prod[c.key]) || 0), 0);
                       const margin = prod.price != null ? prod.price - total : null;
                       return (
-                        <tr key={prod.productId} style={{ borderBottom: "1px solid #e7e9ef" }}>
-                          <td style={{ padding: "9px 10px", fontSize: "13px", color: "#1e293b", maxWidth: "220px" }}>
+                        <tr key={prod.productId} style={{ borderBottom: "1px solid #e6e9f1" }}>
+                          <td style={{ padding: "9px 10px", fontSize: "13px", color: "#101a33", maxWidth: "220px" }}>
                             {prod.title}
                             {prod.status && prod.status !== "ACTIVE" && (
                               <span style={{ marginLeft: "6px", fontSize: "10px", color: "#b45309" }}>({prod.status.toLowerCase()})</span>
                             )}
                             {!prod.saved && total === 0 && (
-                              <span style={{ marginLeft: "6px", fontSize: "10px", color: "#94a0b8" }}>· costs not set</span>
+                              <span style={{ marginLeft: "6px", fontSize: "10px", color: "#8a94aa" }}>· costs not set</span>
                             )}
                           </td>
-                          <td style={{ padding: "9px 10px", fontSize: "12px", color: "#52607a", textAlign: "right", whiteSpace: "nowrap" }}>
+                          <td style={{ padding: "9px 10px", fontSize: "12px", color: "#4a5670", textAlign: "right", whiteSpace: "nowrap" }}>
                             {prod.price != null ? inr(prod.price) : "—"}
                           </td>
                           {COST_COLS.map((c) => (
@@ -405,12 +405,12 @@ export default function SettingsPage() {
                                 value={Number(prod[c.key]) || ""}
                                 placeholder="0"
                                 onChange={(e) => handleCostChange(prod.productId, c.key, e.target.value)}
-                                style={{ width: "72px", background: "#f8f9fb", border: "1px solid #d8dbe3", borderRadius: "6px", padding: "5px 7px", color: "#1e293b", fontSize: "12px", outline: "none", textAlign: "right" }}
+                                style={{ width: "72px", background: "#f7f8fc", border: "1px solid #d6dbe6", borderRadius: "6px", padding: "5px 7px", color: "#101a33", fontSize: "12px", outline: "none", textAlign: "right" }}
                               />
                             </td>
                           ))}
-                          <td style={{ padding: "9px 10px", fontSize: "12px", fontWeight: 700, color: "#dc2626", textAlign: "right", whiteSpace: "nowrap" }}>{inr(total)}</td>
-                          <td style={{ padding: "9px 10px", fontSize: "12px", fontWeight: 700, color: margin == null ? "#94a0b8" : margin >= 0 ? "#059669" : "#dc2626", textAlign: "right", whiteSpace: "nowrap" }}>
+                          <td style={{ padding: "9px 10px", fontSize: "12px", fontWeight: 700, color: "#dc2f4a", textAlign: "right", whiteSpace: "nowrap" }}>{inr(total)}</td>
+                          <td style={{ padding: "9px 10px", fontSize: "12px", fontWeight: 700, color: margin == null ? "#8a94aa" : margin >= 0 ? "#0f9960" : "#dc2f4a", textAlign: "right", whiteSpace: "nowrap" }}>
                             {margin == null ? "—" : inr(margin)}
                           </td>
                         </tr>
@@ -422,14 +422,14 @@ export default function SettingsPage() {
               <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "12px" }}>
                 <button
                   onClick={fetchProducts}
-                  style={{ padding: "7px 14px", borderRadius: "7px", border: "1px solid #d8dbe3", background: "transparent", color: "#52607a", fontSize: "12px", cursor: "pointer" }}
+                  style={{ padding: "7px 14px", borderRadius: "7px", border: "1px solid #d6dbe6", background: "transparent", color: "#4a5670", fontSize: "12px", cursor: "pointer" }}
                 >
                   ↺ Refresh from Shopify
                 </button>
                 <button
                   onClick={saveProductCosts}
                   disabled={savingCosts}
-                  style={{ padding: "7px 16px", borderRadius: "7px", border: "none", background: savedCosts ? "#059669" : storeInfo.color, color: "white", fontSize: "12px", fontWeight: 600, cursor: savingCosts ? "not-allowed" : "pointer" }}
+                  style={{ padding: "7px 16px", borderRadius: "7px", border: "none", background: savedCosts ? "#0f9960" : storeInfo.color, color: "white", fontSize: "12px", fontWeight: 600, cursor: savingCosts ? "not-allowed" : "pointer" }}
                 >
                   {savedCosts ? "Saved!" : savingCosts ? "Saving…" : "Save Product Costs"}
                 </button>
@@ -454,10 +454,10 @@ export default function SettingsPage() {
             ].map(({ k, l, def }) => (
               <SettingField key={k} label={l} settingKey={k} settings={{ [k]: String(getVal(k, def)) }} onChange={handleChange} />
             ))}
-            <div style={{ padding: "10px 0 4px", borderTop: "2px solid #d8dbe3", marginTop: "4px" }}>
+            <div style={{ padding: "10px 0 4px", borderTop: "2px solid #d6dbe6", marginTop: "4px" }}>
               <div style={{ display: "flex", justifyContent: "space-between" }}>
-                <span style={{ fontSize: "13px", fontWeight: 700, color: "#1e293b" }}>Total Rental / Month</span>
-                <span style={{ fontSize: "16px", fontWeight: 700, color: "#dc2626" }}>
+                <span style={{ fontSize: "13px", fontWeight: 700, color: "#101a33" }}>Total Rental / Month</span>
+                <span style={{ fontSize: "16px", fontWeight: 700, color: "#dc2f4a" }}>
                   {inr(
                     getVal("fixed_warehouse_rent", fixedDef(FIXED_MONTHLY_COSTS.warehouseRent)) +
                     getVal("fixed_gokwik", fixedDef(FIXED_MONTHLY_COSTS.goKwik))
@@ -478,10 +478,10 @@ export default function SettingsPage() {
             ].map(({ k, l, def }) => (
               <SettingField key={k} label={l} settingKey={k} settings={{ [k]: String(getVal(k, def)) }} onChange={handleChange} />
             ))}
-            <div style={{ padding: "10px 0 4px", borderTop: "2px solid #d8dbe3", marginTop: "4px" }}>
+            <div style={{ padding: "10px 0 4px", borderTop: "2px solid #d6dbe6", marginTop: "4px" }}>
               <div style={{ display: "flex", justifyContent: "space-between" }}>
-                <span style={{ fontSize: "13px", fontWeight: 700, color: "#1e293b" }}>Total AI Models / Month</span>
-                <span style={{ fontSize: "16px", fontWeight: 700, color: "#dc2626" }}>
+                <span style={{ fontSize: "13px", fontWeight: 700, color: "#101a33" }}>Total AI Models / Month</span>
+                <span style={{ fontSize: "16px", fontWeight: 700, color: "#dc2f4a" }}>
                   {inr(
                     getVal("ai_claude", fixedDef(2000)) +
                     getVal("ai_gemini", fixedDef(2000)) +
@@ -504,10 +504,10 @@ export default function SettingsPage() {
             ].map(({ k, l, def }) => (
               <SettingField key={k} label={l} settingKey={k} settings={{ [k]: String(getVal(k, def)) }} onChange={handleChange} />
             ))}
-            <div style={{ padding: "10px 0 4px", borderTop: "2px solid #d8dbe3", marginTop: "4px" }}>
+            <div style={{ padding: "10px 0 4px", borderTop: "2px solid #d6dbe6", marginTop: "4px" }}>
               <div style={{ display: "flex", justifyContent: "space-between" }}>
-                <span style={{ fontSize: "13px", fontWeight: 700, color: "#1e293b" }}>Total Personal / Month</span>
-                <span style={{ fontSize: "16px", fontWeight: 700, color: "#52607a" }}>
+                <span style={{ fontSize: "13px", fontWeight: 700, color: "#101a33" }}>Total Personal / Month</span>
+                <span style={{ fontSize: "16px", fontWeight: 700, color: "#4a5670" }}>
                   {inr(
                     getVal("fixed_personal_rent", fixedDef(FIXED_MONTHLY_COSTS.personalRent)) +
                     getVal("fixed_maid", fixedDef(FIXED_MONTHLY_COSTS.maid)) +
@@ -528,8 +528,8 @@ export default function SettingsPage() {
             <SettingField label="Bank Red Line (₹)" settingKey="bank_red_line" settings={{ bank_red_line: String(getVal("bank_red_line", DEFAULT_TARGETS.bankRedLine)) }} onChange={handleChange} />
             <SettingField label="Daily Ad Budget (₹)" settingKey="daily_ad_budget" settings={{ daily_ad_budget: String(getVal("daily_ad_budget", DEFAULT_TARGETS.dailyAdBudget)) }} onChange={handleChange} />
           </div>
-          <div style={{ marginTop: "12px", padding: "12px", background: "rgba(79, 70, 229,0.06)", borderRadius: "8px", fontSize: "12px", color: "#52607a" }}>
-            CPP colour: <span style={{ color: "#059669" }}>Green &lt; ₹{getVal("target_cpp", DEFAULT_TARGETS.targetCPP)}</span> · <span style={{ color: "#b45309" }}>Amber ₹{getVal("target_cpp", DEFAULT_TARGETS.targetCPP)}–₹600</span> · <span style={{ color: "#dc2626" }}>Red &gt; ₹600</span>
+          <div style={{ marginTop: "12px", padding: "12px", background: "rgba(74, 84, 225,0.06)", borderRadius: "8px", fontSize: "12px", color: "#4a5670" }}>
+            CPP colour: <span style={{ color: "#0f9960" }}>Green &lt; ₹{getVal("target_cpp", DEFAULT_TARGETS.targetCPP)}</span> · <span style={{ color: "#b45309" }}>Amber ₹{getVal("target_cpp", DEFAULT_TARGETS.targetCPP)}–₹600</span> · <span style={{ color: "#dc2f4a" }}>Red &gt; ₹600</span>
           </div>
         </Section>
 

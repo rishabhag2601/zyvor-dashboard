@@ -1,12 +1,15 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Geist_Mono, Inter, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import Sidebar from "./components/Sidebar";
 import ChatBot from "./components/ChatBot";
 import MainFrame from "./components/MainFrame";
 import PwaRegister from "./components/PwaRegister";
 
-const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
+// UI text in Inter (tabular figures on for money/counts, see globals.css);
+// headings and KPI numbers in Plus Jakarta Sans. Redesign 2026-09-25.
+const inter = Inter({ variable: "--font-sans", subsets: ["latin"] });
+const jakarta = Plus_Jakarta_Sans({ variable: "--font-display", subsets: ["latin"], weight: ["500", "600", "700", "800"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
@@ -36,13 +39,13 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#4f46e5",
+  themeColor: "#0b2a4f",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${geistSans.variable} ${geistMono.variable}`}>
-      <body style={{ background: "#f8f9fb", color: "#1e293b", minHeight: "100vh", display: "flex" }}>
+    <html lang="en" className={`${inter.variable} ${jakarta.variable} ${geistMono.variable}`}>
+      <body style={{ background: "var(--bg-primary)", color: "var(--text-primary)", minHeight: "100vh", display: "flex" }}>
         <PwaRegister />
         <Sidebar />
         <MainFrame>{children}</MainFrame>

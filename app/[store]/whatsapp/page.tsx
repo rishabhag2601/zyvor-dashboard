@@ -1,16 +1,17 @@
 "use client";
 import { useState, useEffect, useCallback } from "react";
+import StatTile from "@/app/components/StatTile";
 
 // ── shared styles ─────────────────────────────────────────────────────────
-const card = { background: "#ffffff", border: "1px solid #e7e9ef", borderRadius: "12px" } as const;
-const input = { background: "#f8f9fb", border: "1px solid #d8dbe3", borderRadius: "6px", padding: "7px 10px", color: "#1e293b", fontSize: "13px", outline: "none" } as const;
-const btn = (on = true) => ({ padding: "7px 16px", borderRadius: "7px", border: "none", background: on ? "#25D366" : "#d8dbe3", color: on ? "#062b16" : "#52607a", fontSize: "12px", fontWeight: 700, cursor: on ? "pointer" : "not-allowed" } as const);
+const card = { background: "#ffffff", border: "1px solid #e6e9f1", borderRadius: "12px" } as const;
+const input = { background: "#f7f8fc", border: "1px solid #d6dbe6", borderRadius: "6px", padding: "7px 10px", color: "#101a33", fontSize: "13px", outline: "none" } as const;
+const btn = (on = true) => ({ padding: "7px 16px", borderRadius: "7px", border: "none", background: on ? "#25D366" : "#d6dbe6", color: on ? "#062b16" : "#4a5670", fontSize: "12px", fontWeight: 700, cursor: on ? "pointer" : "not-allowed" } as const);
 
 const TABS = ["Overview", "Automations", "Campaigns", "Templates", "Contacts", "Logs", "Voice Agent", "Settings"] as const;
 type Tab = (typeof TABS)[number];
 
 const STATUS_COLOR: Record<string, string> = {
-  queued: "#52607a", sent: "#2563eb", delivered: "#059669", read: "#25D366", failed: "#dc2626",
+  queued: "#4a5670", sent: "#2563eb", delivered: "#0f9960", read: "#25D366", failed: "#dc2f4a",
 };
 
 export default function WhatsAppPage() {
@@ -21,8 +22,8 @@ export default function WhatsAppPage() {
     <div style={{ padding: "24px 28px", maxWidth: "1100px", margin: "0 auto" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "18px", flexWrap: "wrap", gap: "12px" }}>
         <div>
-          <h1 style={{ fontSize: "20px", fontWeight: 700, color: "#1e293b", margin: 0 }}>WhatsApp</h1>
-          <p style={{ fontSize: "12px", color: "#94a0b8", marginTop: "3px" }}>Order notifications, recovery &amp; broadcasts</p>
+          <h1 style={{ fontSize: "24px", fontWeight: 800, color: "#101a33", margin: 0 }}>WhatsApp</h1>
+          <p style={{ fontSize: "12px", color: "#8a94aa", marginTop: "3px" }}>Order notifications, recovery &amp; broadcasts</p>
         </div>
         <span style={{
           fontSize: "11px", fontWeight: 700, padding: "5px 12px", borderRadius: "20px",
@@ -33,12 +34,12 @@ export default function WhatsAppPage() {
       </div>
 
       {/* tab bar */}
-      <div style={{ display: "flex", gap: "4px", marginBottom: "18px", borderBottom: "1px solid #e7e9ef" }}>
+      <div style={{ display: "flex", gap: "4px", marginBottom: "18px", borderBottom: "1px solid #e6e9f1" }}>
         {TABS.map((t) => (
           <button key={t} onClick={() => setTab(t)} style={{
             background: "none", border: "none", cursor: "pointer",
             padding: "9px 14px", fontSize: "13px", fontWeight: 600,
-            color: tab === t ? "#25D366" : "#52607a",
+            color: tab === t ? "#25D366" : "#4a5670",
             borderBottom: tab === t ? "2px solid #25D366" : "2px solid transparent",
             marginBottom: "-1px",
           }}>{t}</button>
@@ -69,29 +70,25 @@ function Overview({ onMode }: { onMode: (m: "live" | "mock") => void }) {
   }, [onMode]);
   if (!d) return <Loading />;
   const stat = (label: string, value: string | number, color: string, sub?: string) => (
-    <div style={{ ...card, padding: "16px 18px", borderTop: `2px solid ${color}` }}>
-      <div style={{ fontSize: "11px", color: "#94a0b8", textTransform: "uppercase", letterSpacing: "0.07em", fontWeight: 600, marginBottom: "6px" }}>{label}</div>
-      <div style={{ fontSize: "24px", fontWeight: 700, color: "#1e293b" }}>{value}</div>
-      {sub && <div style={{ fontSize: "11px", color: "#52607a", marginTop: "4px" }}>{sub}</div>}
-    </div>
+    <StatTile label={label} value={value} accent={color} sub={sub} />
   );
   return (
     <>
       <div className="grid-stack-mobile" style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "10px", marginBottom: "14px" }}>
         {stat("Messages sent", d.totalSent, "#25D366")}
-        {stat("Delivery rate", `${d.deliveryRate}%`, "#059669")}
+        {stat("Delivery rate", `${d.deliveryRate}%`, "#0f9960")}
         {stat("Read rate", `${d.readRate}%`, "#2563eb")}
-        {stat("Failed", d.counts.failed ?? 0, "#dc2626")}
+        {stat("Failed", d.counts.failed ?? 0, "#dc2f4a")}
       </div>
       <div className="grid-stack-mobile" style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "10px" }}>
-        {stat("Active automations", d.activeAutomations, "#4f46e5")}
+        {stat("Active automations", d.activeAutomations, "#4a54e1")}
         {stat("Contacts", d.contacts, "#7c3aed")}
         {stat("Opted out", d.optedOut, "#b45309")}
       </div>
       {d.mode === "mock" && (
         <div style={{ ...card, padding: "14px 18px", marginTop: "14px", borderLeft: "3px solid #b45309" }}>
-          <div style={{ fontSize: "13px", color: "#1e293b", fontWeight: 600, marginBottom: "4px" }}>Test mode</div>
-          <div style={{ fontSize: "12px", color: "#52607a", lineHeight: 1.5 }}>
+          <div style={{ fontSize: "13px", color: "#101a33", fontWeight: 600, marginBottom: "4px" }}>Test mode</div>
+          <div style={{ fontSize: "12px", color: "#4a5670", lineHeight: 1.5 }}>
             No WhatsApp Business API credentials yet — sends are simulated and logged so you can build &amp; test the full flow.
             Add credentials in the <b style={{ color: "#25D366" }}>Settings</b> tab to go live.
           </div>
@@ -126,17 +123,17 @@ function Automations() {
   return (
     <div style={{ ...card, overflow: "hidden" }}>
       {rows.map((r, i) => (
-        <div key={r.trigger} style={{ padding: "14px 18px", borderTop: i ? "1px solid #e7e9ef" : "none" }}>
+        <div key={r.trigger} style={{ padding: "14px 18px", borderTop: i ? "1px solid #e6e9f1" : "none" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
             <Switch on={r.enabled} onChange={(v) => toggle(r.trigger, v)} />
             <div style={{ flex: 1 }}>
-              <div style={{ fontSize: "13px", fontWeight: 600, color: "#1e293b" }}>{r.title}</div>
-              <div style={{ fontSize: "11px", color: "#94a0b8", marginTop: "2px" }}>
+              <div style={{ fontSize: "13px", fontWeight: 600, color: "#101a33" }}>{r.title}</div>
+              <div style={{ fontSize: "11px", color: "#8a94aa", marginTop: "2px" }}>
                 {r.category === "MARKETING" ? "Marketing · opt-in required" : "Transactional"}
               </div>
             </div>
             {r.trigger !== "abandoned_cart" && (
-              <label style={{ fontSize: "11px", color: "#52607a", display: "flex", alignItems: "center", gap: "6px" }}>
+              <label style={{ fontSize: "11px", color: "#4a5670", display: "flex", alignItems: "center", gap: "6px" }}>
                 delay
                 <input type="number" min={0} value={r.delayMinutes} onChange={(e) => setDelay(r.trigger, parseInt(e.target.value) || 0)}
                   style={{ ...input, width: "62px", padding: "4px 6px" }} />
@@ -157,23 +154,23 @@ function CartSteps({ steps, onChange }: { steps: CartStep[]; onChange: (s: CartS
   const fmt = (m: number) => (m >= 1440 ? `${Math.round(m / 1440)}d` : m >= 60 ? `${Math.round(m / 60)}h` : `${m}m`);
   const set = (i: number, patch: Partial<CartStep>) => onChange(steps.map((s, j) => (j === i ? { ...s, ...patch } : s)));
   return (
-    <div style={{ marginTop: "12px", marginLeft: "50px", padding: "12px 14px", background: "#f8f9fb", borderRadius: "8px", border: "1px solid #e7e9ef" }}>
-      <div style={{ fontSize: "11px", color: "#52607a", marginBottom: "8px", fontWeight: 600 }}>Recovery sequence ({steps.length} touch{steps.length > 1 ? "es" : ""})</div>
+    <div style={{ marginTop: "12px", marginLeft: "50px", padding: "12px 14px", background: "#f7f8fc", borderRadius: "8px", border: "1px solid #e6e9f1" }}>
+      <div style={{ fontSize: "11px", color: "#4a5670", marginBottom: "8px", fontWeight: 600 }}>Recovery sequence ({steps.length} touch{steps.length > 1 ? "es" : ""})</div>
       {steps.map((s, i) => (
         <div key={i} style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "6px" }}>
-          <span style={{ fontSize: "11px", color: "#94a0b8", width: "42px" }}>#{i + 1} · {fmt(s.delayMinutes)}</span>
-          <label style={{ fontSize: "11px", color: "#52607a", display: "flex", alignItems: "center", gap: "4px" }}>
+          <span style={{ fontSize: "11px", color: "#8a94aa", width: "42px" }}>#{i + 1} · {fmt(s.delayMinutes)}</span>
+          <label style={{ fontSize: "11px", color: "#4a5670", display: "flex", alignItems: "center", gap: "4px" }}>
             after
             <input type="number" min={0} value={s.delayMinutes} onChange={(e) => set(i, { delayMinutes: parseInt(e.target.value) || 0 })}
               style={{ ...input, width: "70px", padding: "3px 6px" }} /> min
           </label>
           <input placeholder="discount code" value={s.discountCode ?? ""} onChange={(e) => set(i, { discountCode: e.target.value })}
             style={{ ...input, width: "130px", padding: "3px 8px" }} />
-          <button onClick={() => onChange(steps.filter((_, j) => j !== i))} style={{ background: "none", border: "none", color: "#94a0b8", cursor: "pointer", fontSize: "15px" }}>×</button>
+          <button onClick={() => onChange(steps.filter((_, j) => j !== i))} style={{ background: "none", border: "none", color: "#8a94aa", cursor: "pointer", fontSize: "15px" }}>×</button>
         </div>
       ))}
       <button onClick={() => onChange([...steps, { delayMinutes: 1440, discountCode: "" }])}
-        style={{ marginTop: "4px", background: "none", border: "1px dashed #d8dbe3", borderRadius: "6px", color: "#52607a", cursor: "pointer", fontSize: "11px", padding: "4px 10px" }}>+ add touch</button>
+        style={{ marginTop: "4px", background: "none", border: "1px dashed #d6dbe6", borderRadius: "6px", color: "#4a5670", cursor: "pointer", fontSize: "11px", padding: "4px 10px" }}>+ add touch</button>
     </div>
   );
 }
@@ -228,12 +225,12 @@ function validateDraft(d: Draft): string[] {
 }
 
 const STATUS_STYLE: Record<string, { bg: string; color: string }> = {
-  DRAFT: { bg: "rgba(136,136,170,0.12)", color: "#52607a" },
+  DRAFT: { bg: "rgba(136,136,170,0.12)", color: "#4a5670" },
   PENDING: { bg: "rgba(245,158,11,0.15)", color: "#b45309" },
   APPROVED: { bg: "rgba(37,211,102,0.15)", color: "#25D366" },
-  REJECTED: { bg: "rgba(220,38,38,0.12)", color: "#dc2626" },
+  REJECTED: { bg: "rgba(220,38,38,0.12)", color: "#dc2f4a" },
   PAUSED: { bg: "rgba(245,158,11,0.15)", color: "#b45309" },
-  DISABLED: { bg: "rgba(220,38,38,0.12)", color: "#dc2626" },
+  DISABLED: { bg: "rgba(220,38,38,0.12)", color: "#dc2f4a" },
 };
 
 function TemplateForm({ initial, locked, onSave, onCancel }: { initial: Draft; locked: boolean; onSave: (d: Draft) => Promise<string | null>; onCancel: () => void }) {
@@ -262,12 +259,12 @@ function TemplateForm({ initial, locked, onSave, onCancel }: { initial: Draft; l
     <div style={{ ...card, padding: "18px 20px", marginBottom: "14px", border: "1px solid #25D366" }}>
       <div className="grid-stack-mobile" style={{ display: "grid", gridTemplateColumns: "1fr 160px 140px", gap: "10px", marginBottom: "12px" }}>
         <div>
-          <label style={{ fontSize: "11px", color: "#52607a", display: "block", marginBottom: "4px" }}>Name (lowercase_underscore)</label>
+          <label style={{ fontSize: "11px", color: "#4a5670", display: "block", marginBottom: "4px" }}>Name (lowercase_underscore)</label>
           <input value={d.key} disabled={locked} onChange={(e) => setD((p) => ({ ...p, key: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "_") }))}
             style={{ ...input, width: "100%", opacity: locked ? 0.6 : 1 }} placeholder="order_ready_for_pickup" />
         </div>
         <div>
-          <label style={{ fontSize: "11px", color: "#52607a", display: "block", marginBottom: "4px" }}>Category</label>
+          <label style={{ fontSize: "11px", color: "#4a5670", display: "block", marginBottom: "4px" }}>Category</label>
           <select value={d.category} onChange={(e) => setD((p) => ({ ...p, category: e.target.value }))} style={{ ...input, width: "100%" }}>
             <option value="UTILITY">UTILITY</option>
             <option value="MARKETING">MARKETING</option>
@@ -275,7 +272,7 @@ function TemplateForm({ initial, locked, onSave, onCancel }: { initial: Draft; l
           </select>
         </div>
         <div>
-          <label style={{ fontSize: "11px", color: "#52607a", display: "block", marginBottom: "4px" }}>Language</label>
+          <label style={{ fontSize: "11px", color: "#4a5670", display: "block", marginBottom: "4px" }}>Language</label>
           <select value={d.language} onChange={(e) => setD((p) => ({ ...p, language: e.target.value }))} style={{ ...input, width: "100%" }}>
             <option value="en">en</option>
             <option value="en_US">en_US</option>
@@ -287,18 +284,18 @@ function TemplateForm({ initial, locked, onSave, onCancel }: { initial: Draft; l
 
       {d.category === "AUTHENTICATION" ? (
         <div style={{ display: "flex", flexDirection: "column", gap: "10px", marginBottom: "12px" }}>
-          <div style={{ fontSize: "11px", color: "#94a0b8" }}>Meta generates the OTP wording itself — no free-text body for AUTHENTICATION templates.</div>
-          <label style={{ fontSize: "12px", color: "#1e293b", display: "flex", alignItems: "center", gap: "8px" }}>
+          <div style={{ fontSize: "11px", color: "#8a94aa" }}>Meta generates the OTP wording itself — no free-text body for AUTHENTICATION templates.</div>
+          <label style={{ fontSize: "12px", color: "#101a33", display: "flex", alignItems: "center", gap: "8px" }}>
             <input type="checkbox" checked={d.authConfig.addSecurityRecommendation} onChange={(e) => setD((p) => ({ ...p, authConfig: { ...p.authConfig, addSecurityRecommendation: e.target.checked } }))} />
             Add security recommendation ("don't share this code")
           </label>
-          <label style={{ fontSize: "11px", color: "#52607a", display: "flex", alignItems: "center", gap: "8px" }}>
+          <label style={{ fontSize: "11px", color: "#4a5670", display: "flex", alignItems: "center", gap: "8px" }}>
             Code expires after
             <input type="number" min={0} value={d.authConfig.codeExpirationMinutes} onChange={(e) => setD((p) => ({ ...p, authConfig: { ...p.authConfig, codeExpirationMinutes: parseInt(e.target.value) || 0 } }))} style={{ ...input, width: "70px" }} />
             minutes (0 = no expiry footer)
           </label>
           <div>
-            <label style={{ fontSize: "11px", color: "#52607a", display: "block", marginBottom: "4px" }}>OTP button type</label>
+            <label style={{ fontSize: "11px", color: "#4a5670", display: "block", marginBottom: "4px" }}>OTP button type</label>
             <select value={d.authConfig.otpType} onChange={(e) => setD((p) => ({ ...p, authConfig: { ...p.authConfig, otpType: e.target.value as AuthConfig["otpType"] } }))} style={{ ...input, width: "200px" }}>
               <option value="COPY_CODE">COPY_CODE</option>
               <option value="ONE_TAP">ONE_TAP (Android autofill)</option>
@@ -318,11 +315,11 @@ function TemplateForm({ initial, locked, onSave, onCancel }: { initial: Draft; l
           <textarea placeholder="Body text — use {{1}}, {{2}} for variables" value={d.bodyText} onChange={(e) => setBody(e.target.value)} rows={4}
             style={{ ...input, width: "100%", fontFamily: "inherit", resize: "vertical" }} />
           {d.variables.length > 0 && (
-            <div style={{ background: "#f8f9fb", border: "1px solid #e7e9ef", borderRadius: "8px", padding: "10px 12px" }}>
-              <div style={{ fontSize: "11px", color: "#52607a", fontWeight: 600, marginBottom: "6px" }}>Variables (Meta requires an example value for each)</div>
+            <div style={{ background: "#f7f8fc", border: "1px solid #e6e9f1", borderRadius: "8px", padding: "10px 12px" }}>
+              <div style={{ fontSize: "11px", color: "#4a5670", fontWeight: 600, marginBottom: "6px" }}>Variables (Meta requires an example value for each)</div>
               {d.variables.map((v) => (
                 <div key={v.index} style={{ display: "flex", gap: "8px", marginBottom: "6px", alignItems: "center" }}>
-                  <span style={{ fontSize: "11px", color: "#94a0b8", width: "28px" }}>{"{{"}{v.index}{"}}"}</span>
+                  <span style={{ fontSize: "11px", color: "#8a94aa", width: "28px" }}>{"{{"}{v.index}{"}}"}</span>
                   <input placeholder="name (e.g. customer_name)" value={v.name} onChange={(e) => setVar(v.index, { name: e.target.value })} style={{ ...input, flex: 1 }} />
                   <input placeholder="example value" value={v.example} onChange={(e) => setVar(v.index, { example: e.target.value })} style={{ ...input, flex: 1 }} />
                 </div>
@@ -332,7 +329,7 @@ function TemplateForm({ initial, locked, onSave, onCancel }: { initial: Draft; l
           <input placeholder="Footer text (optional)" value={d.footerText} onChange={(e) => setD((p) => ({ ...p, footerText: e.target.value }))} style={{ ...input, width: "100%" }} />
 
           <div>
-            <div style={{ fontSize: "11px", color: "#52607a", fontWeight: 600, marginBottom: "6px" }}>Buttons</div>
+            <div style={{ fontSize: "11px", color: "#4a5670", fontWeight: 600, marginBottom: "6px" }}>Buttons</div>
             {d.buttons.map((b, i) => (
               <div key={i} style={{ display: "flex", gap: "6px", marginBottom: "6px", alignItems: "center", flexWrap: "wrap" }}>
                 <select value={b.type} onChange={(e) => setButton(i, { type: e.target.value as WaButtonForm["type"] })} style={{ ...input, width: "120px" }}>
@@ -352,18 +349,18 @@ function TemplateForm({ initial, locked, onSave, onCancel }: { initial: Draft; l
                 {b.type === "PHONE_NUMBER" && (
                   <input placeholder="91XXXXXXXXXX" value={b.phone ?? ""} onChange={(e) => setButton(i, { phone: e.target.value })} style={{ ...input, width: "160px" }} />
                 )}
-                <button onClick={() => removeButton(i)} style={{ background: "none", border: "none", color: "#94a0b8", cursor: "pointer", fontSize: "16px" }}>×</button>
+                <button onClick={() => removeButton(i)} style={{ background: "none", border: "none", color: "#8a94aa", cursor: "pointer", fontSize: "16px" }}>×</button>
               </div>
             ))}
-            <button onClick={addButton} style={{ background: "none", border: "1px dashed #d8dbe3", borderRadius: "6px", color: "#52607a", cursor: "pointer", fontSize: "11px", padding: "4px 10px" }}>+ add button</button>
+            <button onClick={addButton} style={{ background: "none", border: "1px dashed #d6dbe6", borderRadius: "6px", color: "#4a5670", cursor: "pointer", fontSize: "11px", padding: "4px 10px" }}>+ add button</button>
           </div>
         </div>
       )}
 
-      {error && <div style={{ color: "#dc2626", fontSize: "12px", marginBottom: "10px" }}>{error}</div>}
+      {error && <div style={{ color: "#dc2f4a", fontSize: "12px", marginBottom: "10px" }}>{error}</div>}
       <div style={{ display: "flex", gap: "10px" }}>
         <button onClick={save} disabled={saving} style={btn(!saving)}>{saving ? "Saving…" : "Save"}</button>
-        <button onClick={onCancel} style={{ ...btn(true), background: "#d8dbe3", color: "#52607a" }}>Cancel</button>
+        <button onClick={onCancel} style={{ ...btn(true), background: "#d6dbe6", color: "#4a5670" }}>Cancel</button>
       </div>
     </div>
   );
@@ -444,7 +441,7 @@ function Templates() {
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" }}>
         <button onClick={() => setFormOpen(formOpen === "new" ? null : "new")} style={btn(true)}>{formOpen === "new" ? "Cancel" : "+ New template"}</button>
-        <button onClick={() => refresh()} disabled={syncingAll} style={{ ...btn(!syncingAll), background: "#4f46e5" }}>{syncingAll ? "Refreshing…" : "Refresh all statuses"}</button>
+        <button onClick={() => refresh()} disabled={syncingAll} style={{ ...btn(!syncingAll), background: "#4a54e1" }}>{syncingAll ? "Refreshing…" : "Refresh all statuses"}</button>
       </div>
 
       {formOpen === "new" && (
@@ -466,16 +463,16 @@ function Templates() {
           return (
             <div key={t.key} style={{ ...card, padding: "16px 18px" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
-                <span style={{ fontSize: "13px", fontWeight: 600, color: "#1e293b" }}>{t.key}</span>
+                <span style={{ fontSize: "13px", fontWeight: 600, color: "#101a33" }}>{t.key}</span>
                 <span style={{ fontSize: "10px", fontWeight: 700, padding: "3px 8px", borderRadius: "20px", background: st.bg, color: st.color }}>{t.status}</span>
               </div>
 
               {t.category === "AUTHENTICATION" ? (
-                <div style={{ background: "#0b141a", borderRadius: "8px", padding: "12px 14px", fontSize: "12px", color: "#94a0b8" }}>
+                <div style={{ background: "#0b141a", borderRadius: "8px", padding: "12px 14px", fontSize: "12px", color: "#8a94aa" }}>
                   Meta-generated OTP message · {t.authConfig?.otpType ?? "COPY_CODE"}
                 </div>
               ) : (
-                <div style={{ background: "#0b141a", borderRadius: "8px", padding: "12px 14px", fontSize: "12px", color: "#1e293b", lineHeight: 1.5, whiteSpace: "pre-wrap" }}>
+                <div style={{ background: "#0b141a", borderRadius: "8px", padding: "12px 14px", fontSize: "12px", color: "#101a33", lineHeight: 1.5, whiteSpace: "pre-wrap" }}>
                   {t.preview}
                   {t.buttons.length > 0 && (
                     <div style={{ marginTop: "10px", borderTop: "1px solid #1e2b33", paddingTop: "8px", display: "flex", flexDirection: "column", gap: "4px" }}>
@@ -485,41 +482,41 @@ function Templates() {
                 </div>
               )}
 
-              <div style={{ fontSize: "10px", color: "#94a0b8", marginTop: "8px" }}>
+              <div style={{ fontSize: "10px", color: "#8a94aa", marginTop: "8px" }}>
                 {t.category} · {t.language} · WA name: {t.metaName || "— (not yet submitted)"}
               </div>
               {t.status === "REJECTED" && t.rejectedReason && (
-                <div style={{ fontSize: "11px", color: "#dc2626", marginTop: "6px", background: "rgba(220,38,38,0.08)", borderRadius: "6px", padding: "6px 8px" }}>
+                <div style={{ fontSize: "11px", color: "#dc2f4a", marginTop: "6px", background: "rgba(220,38,38,0.08)", borderRadius: "6px", padding: "6px 8px" }}>
                   Rejected: {t.rejectedReason}
                 </div>
               )}
               {rowMsg && (
-                <div style={{ fontSize: "11px", color: rowMsg.ok ? "#25D366" : "#dc2626", marginTop: "6px" }}>{rowMsg.text}</div>
+                <div style={{ fontSize: "11px", color: rowMsg.ok ? "#25D366" : "#dc2f4a", marginTop: "6px" }}>{rowMsg.text}</div>
               )}
 
               <div style={{ display: "flex", gap: "8px", marginTop: "10px", flexWrap: "wrap" }}>
                 {t.status === "DRAFT" && (
                   <>
-                    <button onClick={() => setFormOpen(t.key)} disabled={isBusy} style={{ ...btn(!isBusy), background: "#4f46e5", padding: "5px 12px", fontSize: "11px" }}>Edit</button>
+                    <button onClick={() => setFormOpen(t.key)} disabled={isBusy} style={{ ...btn(!isBusy), background: "#4a54e1", padding: "5px 12px", fontSize: "11px" }}>Edit</button>
                     <button onClick={() => submit(t.key)} disabled={isBusy} style={{ ...btn(!isBusy), padding: "5px 12px", fontSize: "11px" }}>{isBusy ? "Submitting…" : "Submit for Approval"}</button>
                   </>
                 )}
                 {t.status === "REJECTED" && (
                   <>
-                    <button onClick={() => setFormOpen(t.key)} disabled={isBusy} style={{ ...btn(!isBusy), background: "#4f46e5", padding: "5px 12px", fontSize: "11px" }}>Edit</button>
+                    <button onClick={() => setFormOpen(t.key)} disabled={isBusy} style={{ ...btn(!isBusy), background: "#4a54e1", padding: "5px 12px", fontSize: "11px" }}>Edit</button>
                     <button onClick={() => submit(t.key)} disabled={isBusy} style={{ ...btn(!isBusy), padding: "5px 12px", fontSize: "11px" }}>{isBusy ? "Resubmitting…" : "Resubmit"}</button>
                   </>
                 )}
                 {(t.status === "PENDING" || t.status === "APPROVED" || t.status === "PAUSED" || t.status === "DISABLED") && (
-                  <button onClick={() => refresh(t.key)} disabled={isBusy} style={{ ...btn(!isBusy), background: "#4f46e5", padding: "5px 12px", fontSize: "11px" }}>{isBusy ? "Refreshing…" : "Refresh status"}</button>
+                  <button onClick={() => refresh(t.key)} disabled={isBusy} style={{ ...btn(!isBusy), background: "#4a54e1", padding: "5px 12px", fontSize: "11px" }}>{isBusy ? "Refreshing…" : "Refresh status"}</button>
                 )}
                 {(t.status === "PAUSED" || t.status === "DISABLED") && (
-                  <button onClick={() => setFormOpen(t.key)} disabled={isBusy} style={{ ...btn(!isBusy), background: "#94a0b8", padding: "5px 12px", fontSize: "11px" }}>Edit (local)</button>
+                  <button onClick={() => setFormOpen(t.key)} disabled={isBusy} style={{ ...btn(!isBusy), background: "#8a94aa", padding: "5px 12px", fontSize: "11px" }}>Edit (local)</button>
                 )}
-                <button onClick={() => remove(t.key)} disabled={isBusy} style={{ padding: "5px 12px", background: "none", border: "1px solid #e7e9ef", borderRadius: "6px", fontSize: "11px", color: "#dc2626", cursor: isBusy ? "default" : "pointer" }}>Delete</button>
+                <button onClick={() => remove(t.key)} disabled={isBusy} style={{ padding: "5px 12px", background: "none", border: "1px solid #e6e9f1", borderRadius: "6px", fontSize: "11px", color: "#dc2f4a", cursor: isBusy ? "default" : "pointer" }}>Delete</button>
               </div>
               {t.status === "APPROVED" && (
-                <div style={{ fontSize: "10px", color: "#94a0b8", marginTop: "6px" }}>Approved templates can&apos;t be edited here — delete and create a new template to change content.</div>
+                <div style={{ fontSize: "10px", color: "#8a94aa", marginTop: "6px" }}>Approved templates can&apos;t be edited here — delete and create a new template to change content.</div>
               )}
             </div>
           );
@@ -541,18 +538,18 @@ function Logs() {
     <div style={{ ...card, overflow: "hidden" }}>
       <div style={{ overflowX: "auto" }}>
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px" }}>
-          <thead><tr style={{ borderBottom: "1px solid #e7e9ef" }}>
-            {["Time", "To", "Template", "Order", "Status"].map((h) => <th key={h} style={{ padding: "10px 14px", textAlign: "left", color: "#94a0b8", fontWeight: 600, whiteSpace: "nowrap" }}>{h}</th>)}
+          <thead><tr style={{ borderBottom: "1px solid #e6e9f1" }}>
+            {["Time", "To", "Template", "Order", "Status"].map((h) => <th key={h} style={{ padding: "10px 14px", textAlign: "left", color: "#8a94aa", fontWeight: 600, whiteSpace: "nowrap" }}>{h}</th>)}
           </tr></thead>
           <tbody>
             {rows.map((m) => (
-              <tr key={m.id} style={{ borderBottom: "1px solid #e7e9ef" }} title={m.error || m.body}>
-                <td style={{ padding: "10px 14px", color: "#94a0b8", whiteSpace: "nowrap" }}>{new Date(m.createdAt).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}</td>
-                <td style={{ padding: "10px 14px", color: "#52607a", fontFamily: "monospace" }}>{m.phone}</td>
-                <td style={{ padding: "10px 14px", color: "#1e293b" }}>{m.templateKey}</td>
-                <td style={{ padding: "10px 14px", color: "#52607a" }}>{m.orderName || "—"}</td>
+              <tr key={m.id} style={{ borderBottom: "1px solid #e6e9f1" }} title={m.error || m.body}>
+                <td style={{ padding: "10px 14px", color: "#8a94aa", whiteSpace: "nowrap" }}>{new Date(m.createdAt).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}</td>
+                <td style={{ padding: "10px 14px", color: "#4a5670", fontFamily: "monospace" }}>{m.phone}</td>
+                <td style={{ padding: "10px 14px", color: "#101a33" }}>{m.templateKey}</td>
+                <td style={{ padding: "10px 14px", color: "#4a5670" }}>{m.orderName || "—"}</td>
                 <td style={{ padding: "10px 14px" }}>
-                  <span style={{ color: STATUS_COLOR[m.status] ?? "#52607a", fontWeight: 600, textTransform: "capitalize" }}>{m.status}</span>
+                  <span style={{ color: STATUS_COLOR[m.status] ?? "#4a5670", fontWeight: 600, textTransform: "capitalize" }}>{m.status}</span>
                 </td>
               </tr>
             ))}
@@ -594,7 +591,7 @@ function Settings({ onMode }: { onMode: (m: "live" | "mock") => void }) {
 
   const field = (key: string, label: string, secret = false) => (
     <div style={{ marginBottom: "12px" }}>
-      <label style={{ fontSize: "12px", color: "#52607a", display: "block", marginBottom: "4px" }}>{label}</label>
+      <label style={{ fontSize: "12px", color: "#4a5670", display: "block", marginBottom: "4px" }}>{label}</label>
       <input
         type={secret ? "password" : "text"}
         placeholder={secret ? (s[key] ? "•••••••• (set — leave blank to keep)" : "not set") : ""}
@@ -608,7 +605,7 @@ function Settings({ onMode }: { onMode: (m: "live" | "mock") => void }) {
   return (
     <div className="grid-stack-mobile" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px", alignItems: "start" }}>
       <div style={{ ...card, padding: "18px 20px" }}>
-        <div style={{ fontSize: "13px", fontWeight: 600, color: "#1e293b", marginBottom: "14px" }}>WhatsApp Business API credentials</div>
+        <div style={{ fontSize: "13px", fontWeight: 600, color: "#101a33", marginBottom: "14px" }}>WhatsApp Business API credentials</div>
         {field("wa_display_number", "Business phone number (display)")}
         {field("wa_phone_id", "Phone number ID")}
         {field("wa_waba_id", "WhatsApp Business Account ID")}
@@ -621,14 +618,14 @@ function Settings({ onMode }: { onMode: (m: "live" | "mock") => void }) {
         </div>
       </div>
       <div style={{ ...card, padding: "18px 20px" }}>
-        <div style={{ fontSize: "13px", fontWeight: 600, color: "#1e293b", marginBottom: "6px" }}>Send a test</div>
-        <div style={{ fontSize: "12px", color: "#52607a", marginBottom: "12px", lineHeight: 1.5 }}>
+        <div style={{ fontSize: "13px", fontWeight: 600, color: "#101a33", marginBottom: "6px" }}>Send a test</div>
+        <div style={{ fontSize: "12px", color: "#4a5670", marginBottom: "12px", lineHeight: 1.5 }}>
           Fires the <b>order_confirmed</b> template with sample data. Works in test mode too (simulated + logged).
         </div>
         <input placeholder="Phone e.g. 9876543210" value={testTo} onChange={(e) => setTestTo(e.target.value)} style={{ ...input, width: "100%", marginBottom: "10px" }} />
         <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
           <button onClick={sendTest} disabled={!testTo} style={btn(!!testTo)}>Send test</button>
-          {testMsg && <span style={{ fontSize: "12px", color: "#52607a" }}>{testMsg}</span>}
+          {testMsg && <span style={{ fontSize: "12px", color: "#4a5670" }}>{testMsg}</span>}
         </div>
       </div>
     </div>
@@ -672,20 +669,20 @@ function Campaigns() {
   return (
     <div className="grid-stack-mobile" style={{ display: "grid", gridTemplateColumns: "360px 1fr", gap: "12px", alignItems: "start" }}>
       <div style={{ ...card, padding: "18px 20px" }}>
-        <div style={{ fontSize: "13px", fontWeight: 600, color: "#1e293b", marginBottom: "14px" }}>New broadcast</div>
+        <div style={{ fontSize: "13px", fontWeight: 600, color: "#101a33", marginBottom: "14px" }}>New broadcast</div>
         <input placeholder="Campaign name" value={name} onChange={(e) => setName(e.target.value)} style={{ ...input, width: "100%", marginBottom: "10px" }} />
-        <label style={{ fontSize: "11px", color: "#52607a", display: "block", marginBottom: "4px" }}>Template</label>
+        <label style={{ fontSize: "11px", color: "#4a5670", display: "block", marginBottom: "4px" }}>Template</label>
         <select value={tpl} onChange={(e) => setTpl(e.target.value)} style={{ ...input, width: "100%", marginBottom: "10px" }}>
           {templates.map((t) => <option key={t.key} value={t.key}>{t.key}</option>)}
           {!templates.length && <option value="">No marketing templates</option>}
         </select>
-        <label style={{ fontSize: "11px", color: "#52607a", display: "block", marginBottom: "4px" }}>Audience</label>
+        <label style={{ fontSize: "11px", color: "#4a5670", display: "block", marginBottom: "4px" }}>Audience</label>
         <select value={audience} onChange={(e) => setAudience(e.target.value)} style={{ ...input, width: "100%", marginBottom: "10px" }}>
           {audiences.map((a) => <option key={a.key} value={a.key}>{a.label} ({a.count})</option>)}
         </select>
         {activeTpl?.variables.map((v) => (
           <div key={v.name} style={{ marginBottom: "10px" }}>
-            <label style={{ fontSize: "11px", color: "#52607a", display: "block", marginBottom: "4px" }}>{v.name}</label>
+            <label style={{ fontSize: "11px", color: "#4a5670", display: "block", marginBottom: "4px" }}>{v.name}</label>
             <input placeholder={v.example} value={vars[v.name] ?? ""} onChange={(e) => setVars((p) => ({ ...p, [v.name]: e.target.value }))} style={{ ...input, width: "100%" }} />
           </div>
         ))}
@@ -696,21 +693,21 @@ function Campaigns() {
       </div>
 
       <div style={{ ...card, overflow: "hidden" }}>
-        <div style={{ padding: "14px 18px", borderBottom: "1px solid #e7e9ef", fontSize: "13px", fontWeight: 600, color: "#1e293b" }}>Campaigns</div>
+        <div style={{ padding: "14px 18px", borderBottom: "1px solid #e6e9f1", fontSize: "13px", fontWeight: 600, color: "#101a33" }}>Campaigns</div>
         {!campaigns.length ? <Empty text="No campaigns yet." /> : (
           <div style={{ overflowX: "auto" }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px" }}>
-            <thead><tr style={{ borderBottom: "1px solid #e7e9ef" }}>
-              {["Name", "Template", "Status", "Sent", "Failed"].map((h) => <th key={h} style={{ padding: "10px 14px", textAlign: "left", color: "#94a0b8", fontWeight: 600 }}>{h}</th>)}
+            <thead><tr style={{ borderBottom: "1px solid #e6e9f1" }}>
+              {["Name", "Template", "Status", "Sent", "Failed"].map((h) => <th key={h} style={{ padding: "10px 14px", textAlign: "left", color: "#8a94aa", fontWeight: 600 }}>{h}</th>)}
             </tr></thead>
             <tbody>
               {campaigns.map((c) => (
-                <tr key={c.id} style={{ borderBottom: "1px solid #e7e9ef" }}>
-                  <td style={{ padding: "10px 14px", color: "#1e293b", fontWeight: 600 }}>{c.name}</td>
-                  <td style={{ padding: "10px 14px", color: "#52607a" }}>{c.templateKey}</td>
-                  <td style={{ padding: "10px 14px", color: c.status === "sent" ? "#25D366" : "#52607a", textTransform: "capitalize" }}>{c.status}</td>
-                  <td style={{ padding: "10px 14px", color: "#1e293b" }}>{c.sentCount}/{c.totalCount}</td>
-                  <td style={{ padding: "10px 14px", color: c.failedCount ? "#dc2626" : "#94a0b8" }}>{c.failedCount}</td>
+                <tr key={c.id} style={{ borderBottom: "1px solid #e6e9f1" }}>
+                  <td style={{ padding: "10px 14px", color: "#101a33", fontWeight: 600 }}>{c.name}</td>
+                  <td style={{ padding: "10px 14px", color: "#4a5670" }}>{c.templateKey}</td>
+                  <td style={{ padding: "10px 14px", color: c.status === "sent" ? "#25D366" : "#4a5670", textTransform: "capitalize" }}>{c.status}</td>
+                  <td style={{ padding: "10px 14px", color: "#101a33" }}>{c.sentCount}/{c.totalCount}</td>
+                  <td style={{ padding: "10px 14px", color: c.failedCount ? "#dc2f4a" : "#8a94aa" }}>{c.failedCount}</td>
                 </tr>
               ))}
             </tbody>
@@ -739,15 +736,15 @@ function Contacts() {
     <div style={{ ...card, overflow: "hidden" }}>
       <div style={{ overflowX: "auto" }}>
       <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px" }}>
-        <thead><tr style={{ borderBottom: "1px solid #e7e9ef" }}>
-          {["Name", "Phone", "Last order", "Opted in"].map((h) => <th key={h} style={{ padding: "10px 14px", textAlign: "left", color: "#94a0b8", fontWeight: 600 }}>{h}</th>)}
+        <thead><tr style={{ borderBottom: "1px solid #e6e9f1" }}>
+          {["Name", "Phone", "Last order", "Opted in"].map((h) => <th key={h} style={{ padding: "10px 14px", textAlign: "left", color: "#8a94aa", fontWeight: 600 }}>{h}</th>)}
         </tr></thead>
         <tbody>
           {rows.map((c) => (
-            <tr key={c.raw} style={{ borderBottom: "1px solid #e7e9ef" }}>
-              <td style={{ padding: "10px 14px", color: "#1e293b" }}>{c.name || "—"}</td>
-              <td style={{ padding: "10px 14px", color: "#52607a", fontFamily: "monospace" }}>{c.phone}</td>
-              <td style={{ padding: "10px 14px", color: "#94a0b8" }}>{c.lastOrderAt ? new Date(c.lastOrderAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "2-digit" }) : "—"}</td>
+            <tr key={c.raw} style={{ borderBottom: "1px solid #e6e9f1" }}>
+              <td style={{ padding: "10px 14px", color: "#101a33" }}>{c.name || "—"}</td>
+              <td style={{ padding: "10px 14px", color: "#4a5670", fontFamily: "monospace" }}>{c.phone}</td>
+              <td style={{ padding: "10px 14px", color: "#8a94aa" }}>{c.lastOrderAt ? new Date(c.lastOrderAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "2-digit" }) : "—"}</td>
               <td style={{ padding: "10px 14px" }}><Switch on={c.optedIn} onChange={() => toggle(c)} /></td>
             </tr>
           ))}
@@ -793,10 +790,10 @@ function VoiceAgentShares() {
   return (
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
-        <div style={{ fontSize: "13px", color: "#52607a" }}>
+        <div style={{ fontSize: "13px", color: "#4a5670" }}>
           Links the voice agent promised a customer, waiting for a staff member to actually send via WhatsApp. {pendingCount > 0 && <strong style={{ color: "#b45309" }}>{pendingCount} pending</strong>}
         </div>
-        <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", color: "#52607a", cursor: "pointer" }}>
+        <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", color: "#4a5670", cursor: "pointer" }}>
           <input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} /> Show done
         </label>
       </div>
@@ -804,21 +801,21 @@ function VoiceAgentShares() {
         <div style={{ ...card, overflow: "hidden" }}>
           <div style={{ overflowX: "auto" }}>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px" }}>
-              <thead><tr style={{ borderBottom: "1px solid #e7e9ef" }}>
-                {["Requested", "Phone", "Product", "Order", "Status", ""].map((h) => <th key={h} style={{ padding: "10px 14px", textAlign: "left", color: "#94a0b8", fontWeight: 600, whiteSpace: "nowrap" }}>{h}</th>)}
+              <thead><tr style={{ borderBottom: "1px solid #e6e9f1" }}>
+                {["Requested", "Phone", "Product", "Order", "Status", ""].map((h) => <th key={h} style={{ padding: "10px 14px", textAlign: "left", color: "#8a94aa", fontWeight: 600, whiteSpace: "nowrap" }}>{h}</th>)}
               </tr></thead>
               <tbody>
                 {rows.map((s) => (
-                  <tr key={s.id} style={{ borderBottom: "1px solid #e7e9ef" }}>
-                    <td style={{ padding: "10px 14px", color: "#94a0b8", whiteSpace: "nowrap" }}>{new Date(s.createdAt).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}</td>
-                    <td style={{ padding: "10px 14px", color: "#52607a", fontFamily: "monospace" }}>{s.phone}</td>
-                    <td style={{ padding: "10px 14px", color: "#1e293b" }}>
+                  <tr key={s.id} style={{ borderBottom: "1px solid #e6e9f1" }}>
+                    <td style={{ padding: "10px 14px", color: "#8a94aa", whiteSpace: "nowrap" }}>{new Date(s.createdAt).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}</td>
+                    <td style={{ padding: "10px 14px", color: "#4a5670", fontFamily: "monospace" }}>{s.phone}</td>
+                    <td style={{ padding: "10px 14px", color: "#101a33" }}>
                       <a href={s.productUrl} target="_blank" rel="noreferrer" style={{ color: "#25D366" }}>{s.productName || s.productUrl}</a>
                     </td>
-                    <td style={{ padding: "10px 14px", color: "#52607a" }}>{s.orderId || "—"}</td>
+                    <td style={{ padding: "10px 14px", color: "#4a5670" }}>{s.orderId || "—"}</td>
                     <td style={{ padding: "10px 14px" }}>
-                      <span style={{ color: s.status === "done" ? "#059669" : "#b45309", fontWeight: 600, textTransform: "capitalize" }}>{s.status}</span>
-                      {s.doneBy && <span style={{ color: "#94a0b8" }}> ({s.doneBy})</span>}
+                      <span style={{ color: s.status === "done" ? "#0f9960" : "#b45309", fontWeight: 600, textTransform: "capitalize" }}>{s.status}</span>
+                      {s.doneBy && <span style={{ color: "#8a94aa" }}> ({s.doneBy})</span>}
                     </td>
                     <td style={{ padding: "10px 14px" }}>
                       {s.status === "pending" && (
@@ -843,11 +840,11 @@ function Switch({ on, onChange }: { on: boolean; onChange: (v: boolean) => void 
   return (
     <button onClick={() => onChange(!on)} style={{
       width: "38px", height: "22px", borderRadius: "12px", border: "none", cursor: "pointer",
-      background: on ? "#25D366" : "#d8dbe3", position: "relative", flexShrink: 0, transition: "background .15s",
+      background: on ? "#25D366" : "#d6dbe6", position: "relative", flexShrink: 0, transition: "background .15s",
     }}>
       <span style={{ position: "absolute", top: "3px", left: on ? "19px" : "3px", width: "16px", height: "16px", borderRadius: "50%", background: "#ffffff", transition: "left .15s" }} />
     </button>
   );
 }
-function Loading() { return <div style={{ padding: "32px", textAlign: "center", color: "#94a0b8" }}>Loading…</div>; }
-function Empty({ text }: { text: string }) { return <div style={{ ...card, padding: "32px", textAlign: "center", color: "#94a0b8", fontSize: "13px" }}>{text}</div>; }
+function Loading() { return <div style={{ padding: "32px", textAlign: "center", color: "#8a94aa" }}>Loading…</div>; }
+function Empty({ text }: { text: string }) { return <div style={{ ...card, padding: "32px", textAlign: "center", color: "#8a94aa", fontSize: "13px" }}>{text}</div>; }

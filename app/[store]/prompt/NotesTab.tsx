@@ -16,7 +16,7 @@ type WorkNote = {
 };
 
 const CATS: { key: Category; label: string; color: string }[] = [
-  { key: "operational", label: "Operational Notes", color: "#4f46e5" },
+  { key: "operational", label: "Operational Notes", color: "#4a54e1" },
   { key: "tech", label: "Tech Notes", color: "#0d9488" },
 ];
 
@@ -199,8 +199,8 @@ export default function NotesTab() {
           onChange={(e) => setSearchInput(e.target.value)}
           placeholder="Search notes…"
           style={{
-            flex: "1 1 220px", background: "#ffffff", border: "1.5px solid #e7e9ef",
-            borderRadius: "10px", padding: "10px 14px", color: "#1e293b",
+            flex: "1 1 220px", background: "#ffffff", border: "1.5px solid #e6e9f1",
+            borderRadius: "10px", padding: "10px 14px", color: "#101a33",
             fontSize: "13px", outline: "none", boxSizing: "border-box",
           }}
         />
@@ -211,16 +211,16 @@ export default function NotesTab() {
             onChange={(e) => setJumpDate(e.target.value)}
             max={today}
             style={{
-              background: "#ffffff", border: "1.5px solid #e7e9ef", borderRadius: "10px",
-              padding: "10px 12px", color: "#1e293b", fontSize: "13px", outline: "none",
+              background: "#ffffff", border: "1.5px solid #e6e9f1", borderRadius: "10px",
+              padding: "10px 12px", color: "#101a33", fontSize: "13px", outline: "none",
             }}
           />
           <button
             onClick={jumpToDate}
             disabled={!jumpDate}
             style={{
-              padding: "10px 16px", borderRadius: "10px", border: "1.5px solid #e7e9ef",
-              background: "#ffffff", color: "#52607a", fontSize: "13px", fontWeight: 600,
+              padding: "10px 16px", borderRadius: "10px", border: "1.5px solid #e6e9f1",
+              background: "#ffffff", color: "#4a5670", fontSize: "13px", fontWeight: 600,
               cursor: jumpDate ? "pointer" : "not-allowed",
             }}
           >
@@ -230,11 +230,11 @@ export default function NotesTab() {
       </div>
 
       {loading ? (
-        <div style={{ color: "#94a0b8", fontSize: "13px", padding: "20px 0" }}>Loading…</div>
+        <div style={{ color: "#8a94aa", fontSize: "13px", padding: "20px 0" }}>Loading…</div>
       ) : (
         <>
           {grouped.length === 0 && (
-            <div style={{ color: "#94a0b8", fontSize: "13px", padding: "20px 0" }}>No notes found.</div>
+            <div style={{ color: "#8a94aa", fontSize: "13px", padding: "20px 0" }}>No notes found.</div>
           )}
           {grouped.map(([date, entries]) => (
             <DayGroup
@@ -254,8 +254,8 @@ export default function NotesTab() {
                 onClick={loadMore}
                 disabled={loadingMore}
                 style={{
-                  padding: "10px 20px", borderRadius: "10px", border: "1.5px solid #e7e9ef",
-                  background: "#ffffff", color: "#52607a", fontSize: "13px", fontWeight: 600,
+                  padding: "10px 20px", borderRadius: "10px", border: "1.5px solid #e6e9f1",
+                  background: "#ffffff", color: "#4a5670", fontSize: "13px", fontWeight: 600,
                   cursor: loadingMore ? "wait" : "pointer",
                 }}
               >
@@ -283,21 +283,21 @@ function DayGroup({
   const isToday = date === today;
   return (
     <div id={`day-${date}`} style={{
-      marginBottom: "22px", background: "#ffffff", border: "1.5px solid #e7e9ef",
+      marginBottom: "22px", background: "#ffffff", border: "1.5px solid #e6e9f1",
       borderRadius: "14px", overflow: "hidden",
-      ...(isToday ? { borderColor: "#4f46e5" } : {}),
+      ...(isToday ? { borderColor: "#4a54e1" } : {}),
     }}>
       <div style={{
-        padding: "14px 18px", borderBottom: "1px solid #e7e9ef",
-        background: isToday ? "#eef0ff" : "#f8f9fb",
+        padding: "14px 18px", borderBottom: "1px solid #e6e9f1",
+        background: isToday ? "#eef0ff" : "#f7f8fc",
         display: "flex", alignItems: "center", gap: "10px",
       }}>
-        <span style={{ fontSize: "14px", fontWeight: 700, color: isToday ? "#4f46e5" : "#1e293b" }}>
+        <span style={{ fontSize: "14px", fontWeight: 700, color: isToday ? "#4a54e1" : "#101a33" }}>
           {formatDayHeading(date, today)}
         </span>
-        <span style={{ fontSize: "12px", color: "#94a0b8" }}>{date}</span>
+        <span style={{ fontSize: "12px", color: "#8a94aa" }}>{date}</span>
       </div>
-      <div className="grid-stack-mobile" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1px", background: "#e7e9ef" }}>
+      <div className="grid-stack-mobile" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "1px", background: "#e6e9f1" }}>
         {CATS.map((cat) => (
           <CategoryColumn
             key={cat.key}
@@ -377,7 +377,7 @@ function CategoryColumn({
         fontSize: "11px", fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase",
         color: cat.color, marginBottom: "10px",
       }}>
-        {cat.label} {entries.length > 0 && <span style={{ color: "#94a0b8", fontWeight: 500 }}>({entries.length})</span>}
+        {cat.label} {entries.length > 0 && <span style={{ color: "#8a94aa", fontWeight: 500 }}>({entries.length})</span>}
       </div>
 
       <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginBottom: "10px" }}>
@@ -397,14 +397,14 @@ function CategoryColumn({
             placeholder={`Add a ${cat.label.toLowerCase()} entry…`}
             rows={3}
             style={{
-              width: "100%", background: "#f8f9fb", border: "1.5px solid #e7e9ef",
-              borderRadius: "8px", padding: "10px 12px", color: "#1e293b",
+              width: "100%", background: "#f7f8fc", border: "1.5px solid #e6e9f1",
+              borderRadius: "8px", padding: "10px 12px", color: "#101a33",
               fontSize: "13px", lineHeight: "1.5", resize: "vertical",
               fontFamily: "inherit", outline: "none", boxSizing: "border-box",
             }}
           />
           {error && (
-            <div style={{ fontSize: "12px", color: "#dc2626", marginTop: "6px" }}>{error}</div>
+            <div style={{ fontSize: "12px", color: "#dc2f4a", marginTop: "6px" }}>{error}</div>
           )}
           <div style={{ display: "flex", gap: "8px", marginTop: "8px" }}>
             <button
@@ -412,8 +412,8 @@ function CategoryColumn({
               disabled={saving || !draft.trim()}
               style={{
                 padding: "8px 16px", borderRadius: "8px", border: "none",
-                background: saving || !draft.trim() ? "#e7e9ef" : cat.color,
-                color: saving || !draft.trim() ? "#94a0b8" : "#ffffff",
+                background: saving || !draft.trim() ? "#e6e9f1" : cat.color,
+                color: saving || !draft.trim() ? "#8a94aa" : "#ffffff",
                 fontSize: "12px", fontWeight: 700, cursor: saving || !draft.trim() ? "not-allowed" : "pointer",
               }}
             >
@@ -423,8 +423,8 @@ function CategoryColumn({
               <button
                 onClick={() => { setComposerOpen(false); setDraft(""); localStorage.removeItem(draftKey(date, cat.key)); }}
                 style={{
-                  padding: "8px 16px", borderRadius: "8px", border: "1.5px solid #e7e9ef",
-                  background: "#ffffff", color: "#52607a", fontSize: "12px", fontWeight: 600, cursor: "pointer",
+                  padding: "8px 16px", borderRadius: "8px", border: "1.5px solid #e6e9f1",
+                  background: "#ffffff", color: "#4a5670", fontSize: "12px", fontWeight: 600, cursor: "pointer",
                 }}
               >
                 Cancel
@@ -436,8 +436,8 @@ function CategoryColumn({
         <button
           onClick={() => setComposerOpen(true)}
           style={{
-            padding: "8px 14px", borderRadius: "8px", border: "1.5px dashed #d8dbe3",
-            background: "#ffffff", color: "#94a0b8", fontSize: "12px", fontWeight: 600, cursor: "pointer",
+            padding: "8px 14px", borderRadius: "8px", border: "1.5px dashed #d6dbe6",
+            background: "#ffffff", color: "#8a94aa", fontSize: "12px", fontWeight: 600, cursor: "pointer",
           }}
         >
           + Add entry
@@ -503,7 +503,7 @@ function EntryItem({
       title={entry.done ? "Mark not done" : "Mark done"}
       style={{
         flexShrink: 0, width: "22px", height: "22px", borderRadius: "6px",
-        border: entry.done ? "1.5px solid #16a34a" : "1.5px solid #d8dbe3",
+        border: entry.done ? "1.5px solid #16a34a" : "1.5px solid #d6dbe6",
         background: entry.done ? "#16a34a" : "#ffffff",
         display: "flex", alignItems: "center", justifyContent: "center",
         cursor: togglingDone ? "wait" : "pointer", padding: 0, marginTop: "1px",
@@ -519,7 +519,7 @@ function EntryItem({
 
   if (editing) {
     return (
-      <div style={{ display: "flex", gap: "8px", border: "1.5px solid #d8dbe3", borderRadius: "8px", padding: "8px" }}>
+      <div style={{ display: "flex", gap: "8px", border: "1.5px solid #d6dbe6", borderRadius: "8px", padding: "8px" }}>
         {doneCheckbox}
         <div style={{ flex: 1, minWidth: 0 }}>
           <textarea
@@ -529,20 +529,20 @@ function EntryItem({
             onBlur={flushSave}
             rows={3}
             style={{
-              width: "100%", border: "none", background: "transparent", color: "#1e293b",
+              width: "100%", border: "none", background: "transparent", color: "#101a33",
               fontSize: "13px", lineHeight: "1.5", resize: "vertical", fontFamily: "inherit",
               outline: "none", boxSizing: "border-box",
             }}
           />
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: "4px" }}>
-            <span style={{ fontSize: "11px", color: saveState === "failed" ? "#dc2626" : "#94a0b8" }}>
+            <span style={{ fontSize: "11px", color: saveState === "failed" ? "#dc2f4a" : "#8a94aa" }}>
               {saveState === "saving" ? "Saving…" : saveState === "saved" ? "Saved" : saveState === "failed" ? "Save failed — not saved" : "Auto-saves as you type"}
             </span>
             <button
               onClick={async () => { await flushSave(); setEditing(false); }}
               style={{
-                padding: "5px 12px", borderRadius: "6px", border: "1px solid #d8dbe3",
-                background: "#ffffff", color: "#52607a", fontSize: "12px", fontWeight: 600, cursor: "pointer",
+                padding: "5px 12px", borderRadius: "6px", border: "1px solid #d6dbe6",
+                background: "#ffffff", color: "#4a5670", fontSize: "12px", fontWeight: 600, cursor: "pointer",
               }}
             >
               Save
@@ -562,26 +562,26 @@ function EntryItem({
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{
           fontSize: "13px", whiteSpace: "pre-wrap", wordBreak: "break-word", lineHeight: "1.5",
-          color: entry.done ? "#94a0b8" : "#1e293b",
+          color: entry.done ? "#8a94aa" : "#101a33",
           textDecoration: entry.done ? "line-through" : "none",
         }}>
           {entry.body}
         </div>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: "6px" }}>
-          <span style={{ fontSize: "11px", color: "#94a0b8" }}>
+          <span style={{ fontSize: "11px", color: "#8a94aa" }}>
             {entry.done ? `✓ Done${entry.doneAt ? ` · ${formatTime(entry.doneAt)}` : ""}` : formatTime(entry.createdAt)}
             {entry.author ? ` · ${entry.author}` : ""}
           </span>
           <div style={{ display: "flex", gap: "10px" }}>
             <button
               onClick={() => setEditing(true)}
-              style={{ background: "none", border: "none", color: "#4f46e5", fontSize: "11px", fontWeight: 600, cursor: "pointer", padding: 0 }}
+              style={{ background: "none", border: "none", color: "#4a54e1", fontSize: "11px", fontWeight: 600, cursor: "pointer", padding: 0 }}
             >
               Edit
             </button>
             <button
               onClick={() => onDelete(entry.id)}
-              style={{ background: "none", border: "none", color: "#dc2626", fontSize: "11px", fontWeight: 600, cursor: "pointer", padding: 0 }}
+              style={{ background: "none", border: "none", color: "#dc2f4a", fontSize: "11px", fontWeight: 600, cursor: "pointer", padding: 0 }}
             >
               Delete
             </button>
