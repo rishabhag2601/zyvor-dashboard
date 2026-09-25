@@ -543,6 +543,7 @@ class BotSpeakingTracker(FrameProcessor):
         self.speaking = False
         self.first_turn_done = asyncio.Event()
         self.last_activity = time.monotonic()
+        self.user_spoke = False  # set on the customer's first turn
 
     def touch(self) -> None:
         self.last_activity = time.monotonic()
@@ -565,6 +566,14 @@ class BotSpeakingTracker(FrameProcessor):
 # minutes until pipecat's pipeline idle timeout hung up. If nobody has
 # spoken for this long (or OpenAI's event stream has ended), end the call.
 DEAD_AIR_SECS = 60.0
+
+# No reply at all after the greeting (added 2026-09-25): voicemail picked up
+# on #3447 and #3413 — Simran spoke her greeting into the voicemail and the
+# line then sat silent for the full 60s dead-air window. A real person
+# answers within a few seconds; if nobody has said anything this long after
+# the greeting finished, end the call. The note text is what the dashboard
+# keys on to record "not reached" (lib/voiceAgent/checkTranscript.ts).
+NO_REPLY_AFTER_GREETING_SECS = 12.0
 
 
 # If the greeting hasn't finished playing this long after connect, something
@@ -604,6 +613,8 @@ async def _dead_air_watchdog(worker_holder: dict, call_uuid: str | None, state: 
             reason = f"OpenAI error: {llm.fatal_error}"
         elif llm.connection_lost:
             reason = "OpenAI connection lost mid-call"
+        elif not tracker.user_spoke and time.monotonic() - tracker.last_activity > NO_REPLY_AFTER_GREETING_SECS:
+            reason = f"no reply after the greeting for {NO_REPLY_AFTER_GREETING_SECS:.0f}s (voicemail or silent line)"
         elif time.monotonic() - tracker.last_activity > DEAD_AIR_SECS:
             reason = f"no speech from either side for {DEAD_AIR_SECS:.0f}s"
         if reason:
@@ -1122,6 +1133,7 @@ async def run_bot(
     # only these edges count, not "a turn is in progress".
     @user_aggregator.event_handler("on_user_turn_started")
     async def on_user_turn_started(aggregator, strategy):
+        speaking_tracker.user_spoke = True
         speaking_tracker.touch()
 
     @user_aggregator.event_handler("on_user_turn_stopped")
