@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { formatAiCallLabel, isAiCancelled } from "@/lib/voiceAgent/aiCallingShared";
+import AttemptsFilter, { matchesAttempts, type AttemptsChoice } from "@/app/components/AttemptsFilter";
 
 // Zyvor-only "AI Calling" module — see CLAUDE.md's AI Calling section for
 // the full design. Reached only via the sidebar's admin+feature-flag-gated
@@ -46,6 +47,7 @@ export default function AiCallingPage() {
   const [msg, setMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [bulk, setBulk] = useState<{ running: boolean; done: number; total: number; skipped: number } | null>(null);
   const [drawerOrder, setDrawerOrder] = useState<string | null>(null);
+  const [attemptsChoice, setAttemptsChoice] = useState<AttemptsChoice>("all");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -96,7 +98,7 @@ export default function AiCallingPage() {
   // run together and answers "agent_busy" beyond that (nothing dialled);
   // this loop then waits and retries the same order instead of skipping it.
   const handleCallAll = async () => {
-    const targets = [...orders];
+    const targets = [...columns];
     setBulk({ running: true, done: 0, total: targets.length, skipped: 0 });
     let skipped = 0;
     for (let i = 0; i < targets.length; i++) {
@@ -121,7 +123,8 @@ export default function AiCallingPage() {
     load();
   };
 
-  const columns = useMemo(() => orders, [orders]);
+  // The list and Call All both follow the Attempts filter.
+  const columns = useMemo(() => orders.filter((o) => matchesAttempts(o.attempts, attemptsChoice)), [orders, attemptsChoice]);
 
   return (
     <div style={{ padding: "28px", maxWidth: "1200px", margin: "0 auto" }}>
@@ -160,7 +163,11 @@ export default function AiCallingPage() {
       )}
 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
-        <div style={{ fontSize: "12px", color: C.dim }}>{columns.length} order{columns.length !== 1 ? "s" : ""} need calling</div>
+        <div style={{ fontSize: "12px", color: C.dim }}>
+          {columns.length} order{columns.length !== 1 ? "s" : ""} need calling{attemptsChoice !== "all" ? ` (of ${orders.length})` : ""}
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+        <AttemptsFilter counts={orders.map((o) => o.attempts)} value={attemptsChoice} onChange={setAttemptsChoice} disabled={bulk?.running} />
         <button
           onClick={handleCallAll}
           disabled={!enabled || bulk?.running || columns.length === 0}
@@ -171,8 +178,9 @@ export default function AiCallingPage() {
             cursor: !enabled || bulk?.running || columns.length === 0 ? "default" : "pointer",
           }}
         >
-          {bulk?.running ? `Calling ${bulk.done} of ${bulk.total}…` : "Call All"}
+          {bulk?.running ? `Calling ${bulk.done} of ${bulk.total}…` : `Call All (${columns.length})`}
         </button>
+        </div>
       </div>
 
       <div style={{ border: `1px solid ${C.border}`, borderRadius: "10px", overflow: "hidden", overflowX: "auto" }}>

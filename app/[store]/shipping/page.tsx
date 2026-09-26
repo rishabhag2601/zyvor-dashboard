@@ -4,6 +4,7 @@ import { useParams } from "next/navigation";
 import { inr, toISTDate, todayIST, fmtDate } from "@/lib/format";
 import DateRangePicker, { computeRange } from "@/app/components/DateRangePicker";
 import StatTile from "@/app/components/StatTile";
+import AttemptsFilter, { matchesAttempts, type AttemptsChoice } from "@/app/components/AttemptsFilter";
 import { PieChart, Pie, Cell, Tooltip as RTooltip, Legend, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, ComposedChart, Line } from "recharts";
 import { isAiConfirmed, isAiCancelled, isAiPendingReview, formatAiCallLabel, AI_CONFIRMED_PARTIAL } from "@/lib/voiceAgent/aiCallingShared";
 
@@ -4157,15 +4158,21 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
     if (placed.ok) void pollAiCall(o.order);
   };
 
-  // Orders Call All would dial: not courier-refused (hidden rows), not
+  // Orders Call All could dial: not courier-refused (hidden rows), not
   // already confirmed or refused on a call, not already agreed/refused via AI.
-  const callAllTargets = useMemo(() => actionableOrders.filter((o) => {
+  const callAllCandidates = useMemo(() => actionableOrders.filter((o) => {
     if (!o.order) return false;
     if (o.ndrCallOutcome === "CALL_CONFIRMED" || o.ndrCallOutcome === "REFUSED_ON_CALL") return false;
     const ai = effectiveAi(o);
     if (ai?.status === "CALLING") return false;
     return !(ai?.outcome === "reattempt" || ai?.outcome === "refused");
   }), [actionableOrders, effectiveAi]);
+  // ...narrowed by the Attempts picker next to the button.
+  const [callAllAttempts, setCallAllAttempts] = useState<AttemptsChoice>("all");
+  const callAllTargets = useMemo(
+    () => callAllCandidates.filter((o) => matchesAttempts(effectiveAi(o)?.attempts ?? 0, callAllAttempts)),
+    [callAllCandidates, effectiveAi, callAllAttempts],
+  );
 
   // Runs up to NDR_CALL_ALL_CONCURRENCY calls at once: as soon as one call
   // reports its result, the next order is dialled. The voice agent enforces
@@ -4281,9 +4288,12 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
               </button>
             </span>
           ) : (
+            <span style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+            <AttemptsFilter counts={callAllCandidates.map((o) => effectiveAi(o)?.attempts ?? 0)} value={callAllAttempts} onChange={setCallAllAttempts} />
             <button onClick={runCallAll} disabled={loading || trackingLoading || callAllTargets.length === 0} style={btn(!loading && !trackingLoading && callAllTargets.length > 0)} title="AI agent calls each NDR customer in turn to arrange a re-delivery">
               📞 AI Call All ({callAllTargets.length})
             </button>
+            </span>
           )
         )}
         <div style={{ display: "flex", gap: "8px" }}>
@@ -4327,7 +4337,7 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px" }}>
               <thead>
                 <tr style={{ borderBottom: `1px solid ${C.border}` }}>
-                  {["Order", "Customer", "AWB", "Courier", "Status", "Type", "Cost", "NDR Comments", "Shipmozo ID", "Est. Delivery", "Synced", "NDR Actions"].map((h) => (
+                  {["Order", "Customer", "AWB", "Courier", "Status", "Type", "Cost", "NDR Comments", ...(aiCallingAvailable ? ["Attempts"] : []), "Shipmozo ID", "Est. Delivery", "Synced", "NDR Actions"].map((h) => (
                     <th key={h} style={{ padding: "10px 12px", textAlign: "left", color: C.faint, fontWeight: 600, whiteSpace: "nowrap" }}>{h}</th>
                   ))}
                 </tr>
@@ -4367,6 +4377,9 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
                       <td style={{ padding: "11px 12px" }}>
                         <NdrCommentsCell tracking={o.awb ? tracking[o.awb] : undefined} loading={trackingLoading} orderName={o.order} ndrCallOutcome={o.ndrCallOutcome} />
                       </td>
+                      {aiCallingAvailable && (
+                        <td style={{ padding: "11px 12px", color: C.dim }} title="AI re-delivery calls placed for this order">{effectiveAi(o)?.attempts ?? 0}</td>
+                      )}
                       <td style={{ padding: "11px 12px", color: C.accent, fontFamily: "monospace", fontSize: "11px" }}>{o.shipmozoId ?? "—"}</td>
                       <td style={{ padding: "11px 12px", color: C.dim, fontSize: "11px" }}>{o.estDelivery ? toISTDate(o.estDelivery) : "—"}</td>
                       <td style={{ padding: "11px 12px", color: C.faint, fontSize: "11px" }}>{o.synced ? toISTDate(o.synced) : "—"}</td>
