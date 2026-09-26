@@ -7,6 +7,7 @@
 import { getDb } from "@/lib/db";
 import { cancelShipmentForBrand } from "@/app/api/shipmozo/shipment-cancel";
 import { triggerZyvorCall } from "./triggerCall";
+import { dbWriteBlocked, writeWithRetry, DB_UNAVAILABLE_ERROR } from "./dbGuard";
 import { normPhone } from "./orders";
 import { MAX_AI_CALL_ATTEMPTS, MAX_AI_CALLS_PER_DAY, isAiConfirmed, isAiCancelled, isAiPendingReview, AI_CONFIRMED_PARTIAL, formatAiCallLabel } from "./aiCallingShared";
 
@@ -353,7 +354,7 @@ export interface TriggerAiCallResult {
   ok: boolean;
   attemptId?: string;
   error?: string;
-  reason?: "already_terminal" | "module_disabled" | "agent_busy" | "agent_unavailable";
+  reason?: "already_terminal" | "module_disabled" | "agent_busy" | "agent_unavailable" | "db_unavailable";
 }
 
 // Single entry point for both the per-row manual "Call" button and the bulk
@@ -370,10 +371,23 @@ export async function triggerAiConfirmationCall(orderName: string): Promise<Trig
   const eligibility = await checkAiCallEligibility(orderName);
   if (!eligibility.eligible) return { ok: false, error: `Not eligible: ${eligibility.reason}`, reason: eligibility.reason };
 
+  // Never dial when the call cannot be recorded (see dbGuard.ts): a result
+  // whose lastAttemptId never landed is routed to the legacy OrderCall path.
+  const blocked = await dbWriteBlocked(getDb(VOICE_AGENT_BRAND), "AiCallOrder");
+  if (blocked) {
+    console.error(`[ai-calling] ${orderName}: not dialled, zyvor.db not writable: ${blocked}`);
+    return { ok: false, error: DB_UNAVAILABLE_ERROR, reason: "db_unavailable" };
+  }
+
   const result = await triggerZyvorCall(orderName);
   if (!result.ok || !result.attemptId) return { ok: false, error: result.error ?? "triggerZyvorCall failed", reason: result.reason };
 
-  await recordAiCallDialed(orderName, result.attemptId);
+  try {
+    await writeWithRetry(() => recordAiCallDialed(orderName, result.attemptId!));
+  } catch (err) {
+    console.error(`[ai-calling] ${orderName}: dialled (${result.attemptId}) but the dial could not be recorded: ${err instanceof Error ? err.message : String(err)}`);
+    return { ok: false, error: `${orderName} was dialled but the call could not be recorded (database busy or locked). Check its result by hand.`, reason: "db_unavailable" };
+  }
   return { ok: true, attemptId: result.attemptId };
 }
 

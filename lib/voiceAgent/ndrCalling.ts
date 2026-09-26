@@ -1,4 +1,5 @@
 import { getDb } from "@/lib/db";
+import { dbWriteBlocked, writeWithRetry, DB_UNAVAILABLE_ERROR } from "./dbGuard";
 import {
   listNdrOrders,
   fetchNdrTrackingBulk,
@@ -41,7 +42,7 @@ export interface TriggerNdrCallResult {
   attemptId?: string;
   error?: string;
   // Machine-readable refusal, so Call All can skip without treating it as a failure.
-  reason?: "not_configured" | "not_in_ndr_list" | "courier_refused" | "already_calling" | "no_phone" | "agent_error" | "agent_busy" | "agent_unavailable";
+  reason?: "not_configured" | "not_in_ndr_list" | "courier_refused" | "already_calling" | "no_phone" | "agent_error" | "agent_busy" | "agent_unavailable" | "db_unavailable";
 }
 
 function toE164India(raw: string): string | null {
@@ -189,6 +190,13 @@ export async function triggerNdrCall(orderNameRaw: string, opts: TriggerNdrCallO
     ...(onFile ? { address_issue: "yes", delivery_address: onFile.address, delivery_pincode: onFile.pincode ?? "" } : {}),
   };
 
+  // Never dial when the call cannot be recorded (see dbGuard.ts).
+  const blocked = await dbWriteBlocked(db, "NdrAiCall");
+  if (blocked) {
+    console.error(`[ndr-call] ${orderName}: not dialled, zyvor.db not writable: ${blocked}`);
+    return { ok: false, reason: "db_unavailable", error: DB_UNAVAILABLE_ERROR };
+  }
+
   let status = 0;
   let json: { call_uuid?: string } | null = null;
   let text = "";
@@ -244,11 +252,18 @@ export async function triggerNdrCall(orderNameRaw: string, opts: TriggerNdrCallO
     alternatePhone: null, ticketAction: null, addressStatus: null, correctedAddress: null,
     deliveryAddress: onFile ? [onFile.address, onFile.pincode].filter(Boolean).join(" - ") : null,
   };
-  await db.ndrAiCall.upsert({
-    where: { brand_orderName: { brand: STORE, orderName: order.name } },
-    create: { brand: STORE, orderName: order.name, awb: ndr.awb, attempts: 1, lastAttemptId: json!.call_uuid, lastCalledAt: new Date(), ...fresh },
-    update: { awb: ndr.awb, attempts: { increment: 1 }, lastAttemptId: json!.call_uuid, lastCalledAt: new Date(), ...fresh },
-  });
+  try {
+    await writeWithRetry(() => db.ndrAiCall.upsert({
+      where: { brand_orderName: { brand: STORE, orderName: order.name } },
+      create: { brand: STORE, orderName: order.name, awb: ndr.awb, attempts: 1, lastAttemptId: json!.call_uuid, lastCalledAt: new Date(), ...fresh },
+      update: { awb: ndr.awb, attempts: { increment: 1 }, lastAttemptId: json!.call_uuid, lastCalledAt: new Date(), ...fresh },
+    }));
+  } catch (err) {
+    // The call is already ringing; its result will be rejected as stale.
+    // Stop the Call All run rather than dial more customers.
+    console.error(`[ndr-call] ${orderName}: dialled (${json!.call_uuid}) but the dial could not be recorded: ${err instanceof Error ? err.message : String(err)}`);
+    return { ok: false, reason: "db_unavailable", error: `${orderName} was dialled but the call could not be recorded (database busy or locked). Its result will not be saved; check the Telegram recording.` };
+  }
   return { ok: true, attemptId: json!.call_uuid };
 }
 

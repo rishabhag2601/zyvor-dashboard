@@ -188,11 +188,112 @@ async function applyPragmasWithRetry(client: PrismaClient, label: string): Promi
   }
 }
 
+// Guards around @libsql/client's local-file transactions, added after the
+// 2026-09-26 outage (zyvor.db write-locked ~10:58-11:44 UTC; every cron and
+// dashboard write failed, and 5 NDR AI calls were dialled but never recorded).
+// Two driver behaviours caused it:
+//  1. client.transaction() hands the client's current connection to the
+//     transaction and opens a NEW connection for later queries. That new
+//     connection has busy_timeout 0 (@libsql/client passes no timeout), so
+//     after the first transaction the PRAGMA from applyPragmasWithRetry is
+//     gone and contended writes fail instantly with SQLITE_BUSY.
+//  2. A transaction whose COMMIT fails, or that Prisma gives up on
+//     ("Transaction already closed: A rollback cannot be executed on a
+//     committed transaction", P2028), is never rolled back. Its connection
+//     keeps the write lock until garbage collection closes it.
+// So: re-apply busy_timeout after every hand-off, roll back when COMMIT
+// fails, and force-roll-back any transaction still open after
+// TX_MAX_OPEN_MS (implicit Prisma transactions finish in milliseconds; the
+// longest wait inside one is busy_timeout).
+const TX_MAX_OPEN_MS = 30_000;
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type LibSqlTx = any;
+const openTransactions = new Map<LibSqlTx, { label: string; openedAt: number }>();
+
+function closeTransaction(tx: LibSqlTx) {
+  openTransactions.delete(tx);
+  try {
+    tx.close(); // ROLLBACK if the transaction is still open; no-op otherwise
+  } catch (err) {
+    console.error(`[db] rollback of an abandoned transaction failed: ${(err as Error).message}`);
+  }
+}
+
+setInterval(() => {
+  const now = Date.now();
+  for (const [tx, info] of openTransactions) {
+    if (tx.closed) {
+      openTransactions.delete(tx);
+    } else if (now - info.openedAt > TX_MAX_OPEN_MS) {
+      console.error(`[db:${info.label}] transaction open for ${Math.round((now - info.openedAt) / 1000)}s — rolling back to release the write lock`);
+      closeTransaction(tx);
+    }
+  }
+}, 5_000).unref();
+
+function guardTransaction(tx: LibSqlTx, label: string): LibSqlTx {
+  openTransactions.set(tx, { label, openedAt: Date.now() });
+  return new Proxy(tx, {
+    get(target, prop) {
+      if (prop === "commit") {
+        return async () => {
+          try {
+            await target.commit();
+            openTransactions.delete(target);
+          } catch (err) {
+            closeTransaction(target);
+            throw err;
+          }
+        };
+      }
+      if (prop === "rollback") {
+        return async () => {
+          try {
+            await target.rollback();
+          } finally {
+            closeTransaction(target);
+          }
+        };
+      }
+      const value = target[prop];
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
+class GuardedPrismaLibSql extends PrismaLibSql {
+  constructor(config: { url: string }, private label: string) {
+    super(config);
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  createClient(config: any): any {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const inner: any = super.createClient(config);
+    const label = this.label;
+    const pragma = `PRAGMA busy_timeout=${SQLITE_BUSY_TIMEOUT_MS};`;
+    return new Proxy(inner, {
+      get(target, prop) {
+        if (prop === "transaction") {
+          return async (mode?: string) => {
+            const tx = await target.transaction(mode);
+            await target.execute(pragma); // opens the client's new connection with a busy timeout
+            return guardTransaction(tx, label);
+          };
+        }
+        const value = target[prop];
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  }
+}
+
 // Pragma application is the caller's job (ResilientClient's constructor/
 // recycle awaits it via `this.ready` before any query runs) — this just
 // builds the raw client, no fire-and-forget side effect.
 function createPrismaClient(dbPath: string): PrismaClient {
-  const adapter = new PrismaLibSql({ url: `file:${dbPath}` });
+  const adapter = new GuardedPrismaLibSql({ url: `file:${dbPath}` }, path.basename(dbPath, ".db"));
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return new PrismaClient({ adapter } as any);
 }

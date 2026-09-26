@@ -4227,9 +4227,9 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
         if (!o) return;
         const name = o.order as string;
         const placed = await placeAiCall(o, true);
-        if (!placed.ok && placed.reason === "agent_unavailable") {
-          // OpenAI unusable (credits / key): stop the whole run — the agent
-          // won't dial anyone until it's fixed.
+        if (!placed.ok && (placed.reason === "agent_unavailable" || placed.reason === "db_unavailable")) {
+          // OpenAI unusable (credits / key), or the database can't record
+          // calls: stop the whole run instead of dialling more customers.
           if (!stopCallAllRef.current) window.alert(`AI Call All stopped: ${placed.error}`);
           stopCallAllRef.current = true;
           return;
