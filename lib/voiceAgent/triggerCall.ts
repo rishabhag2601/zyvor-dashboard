@@ -1,5 +1,5 @@
 import { getDb } from "@/lib/db";
-import { VOICE_AGENT_BRAND, normalizeOrderName, parseItemNames, findOrder, deriveItemCategory, shortItemName } from "./orders";
+import { VOICE_AGENT_BRAND, normalizeOrderName, parseItemNames, findOrder, deriveItemCategory, shortItemName, speakableCustomerName } from "./orders";
 import { speakAmountDue } from "./format";
 import { logVoiceAgentEvent } from "./log";
 
@@ -126,7 +126,7 @@ export async function triggerZyvorCall(orderIdRaw: string): Promise<TriggerCallR
   // category is picked out of the title.
   const itemCategory = deriveItemCategory(itemName);
   const agentVariables = {
-    customer_name: order.customerName || "Customer",
+    customer_name: speakableCustomerName(order.customerName),
     order_id: order.name,
     item_name: itemName,
     item_category: itemCategory,

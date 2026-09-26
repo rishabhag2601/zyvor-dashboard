@@ -86,7 +86,9 @@ export function parseItemNames(raw: string): { title: string; quantity: number }
 // categories (rings/bracelets/necklaces/pendants/chains are Zyvor's main
 // lines — ear cuffs, the one-off "Ottoman Stool" novelty item, etc. all
 // correctly fall through).
-const ITEM_CATEGORY_KEYWORDS = ["bracelet", "ring", "necklace", "pendant", "chain"];
+// "ear cuff" added 2026-09-26: ear-cuff orders opened with "ek product ka
+// order" and the customer asked what the product was (#3480).
+const ITEM_CATEGORY_KEYWORDS = ["bracelet", "ring", "necklace", "pendant", "chain", "ear cuff"];
 
 export function deriveItemCategory(title: string | null | undefined): string {
   if (!title) return "product";
@@ -134,17 +136,28 @@ export function shortItemName(title: string | null | undefined): string {
   const clean = title.replace(/[^\x20-\x7E–|]/g, " ").replace(/\s+/g, " ").trim();
   const lower = clean.toLowerCase();
 
-  let type: string = deriveItemCategory(clean);
+  const type = deriveItemCategory(clean);
   if (type === "product") {
-    if (!/\bear cuff\b/.test(lower)) {
-      // Unknown type: use the title up to the first separator, as it is.
-      const head = clean.split(/\s[–|-]\s/)[0].replace(/^zyvor\s+/i, "");
-      return `Zyvor ${head}`;
-    }
-    type = "ear cuff";
+    // Unknown type: use the title up to the first separator, as it is.
+    const head = clean.split(/\s[–|-]\s/)[0].replace(/^zyvor\s+/i, "");
+    return `Zyvor ${head}`;
   }
   const style = type === "ear cuff" ? undefined : SPOKEN_STYLES.find((s) => new RegExp(`\\b${s} ${type}\\b`).test(lower));
   const material = SPOKEN_MATERIALS.find(([re]) => re.test(lower))?.[1];
   const audience = /\bfor women\b/.test(lower) ? "for women" : /\b(for men|men'?s|mens)\b/.test(lower) ? "for men" : undefined;
   return ["Zyvor", material, style, type, audience].filter(Boolean).join(" ");
+}
+
+// Customer name as the agent should say it. Shopify names arrive as typed,
+// e.g. "FirozShaikh ." (#3480: the agent said "FirozShaikh . ji"). Drops
+// stray punctuation and digits, splits joined names at a lower-to-upper case
+// change ("FirozShaikh" -> "Firoz Shaikh"), and collapses spaces.
+export function speakableCustomerName(raw: string | null | undefined): string {
+  const name = (raw ?? "")
+    .replace(/[^\p{L}\p{M}\s'-]/gu, " ")
+    .replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2")
+    .replace(/(^|\s)['-]+|['-]+(?=\s|$)/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return name || "Customer";
 }

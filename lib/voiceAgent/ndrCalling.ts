@@ -7,7 +7,7 @@ import {
   raiseReattemptTicket,
 } from "@/app/api/shipmozo/ndr";
 import { smGet, smOk, V1_PRIORITY } from "@/app/api/shipmozo/client";
-import { VOICE_AGENT_BRAND, findOrder, parseItemNames, deriveItemCategory, shortItemName, normalizeOrderName } from "./orders";
+import { VOICE_AGENT_BRAND, findOrder, parseItemNames, deriveItemCategory, shortItemName, speakableCustomerName, normalizeOrderName } from "./orders";
 import { speakAmountDue } from "./format";
 import { logVoiceAgentEvent } from "./log";
 import { checkReattempt } from "./reattemptCheck";
@@ -174,7 +174,7 @@ export async function triggerNdrCall(orderNameRaw: string, opts: TriggerNdrCallO
   const base = (process.env.APP_URL ?? "https://tech.zyvor.fashion").replace(/\/+$/, "");
   const variables = {
     mode: "ndr",
-    customer_name: order.customerName || "Customer",
+    customer_name: speakableCustomerName(order.customerName),
     order_id: order.name,
     item_name: itemName,
     item_category: deriveItemCategory(itemName),
