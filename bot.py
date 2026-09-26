@@ -1236,6 +1236,13 @@ async def run_bot(
             # ~1s floor) but pollutes the transcript log with a blank line.
             logger.info("[bot] empty-content turn ignored (likely spurious VAD interruption at call start, see README)")
             return
+        if screening.on_hold:
+            # A reply generated before or during the call-screening hold. Its
+            # audio was dropped, so nobody heard it; it must not count as a
+            # goodbye either (#3285, 2026-09-26: a muted "…dhanyavaad, aapka
+            # din shubh ho" tripped the warm-goodbye hang-up while on hold).
+            logger.info(f"[screening] muted turn ignored: {message.content!r}")
+            return
         logger.info(f"assistant: {message.content}")
         transcript.append({"role": "agent", "text": message.content})
         if not end_call_state.ending and is_warm_goodbye(message.content):
