@@ -3121,6 +3121,28 @@ function ndrOutcomeInfo(outcome: string | null | undefined, ticketAction: string
   return NDR_AI_OUTCOME_LABEL[outcome];
 }
 
+// Filter key for the NDR "AI call result" dropdown. Same states the
+// NdrAiCallCell shows, plus "none" for orders never called.
+const NDR_RESULT_FILTERS: { key: string; label: string }[] = [
+  { key: "none", label: "Not called yet" },
+  { key: "unclear", label: "No decision" },
+  { key: "not_reachable", label: "Not answered" },
+  { key: "reattempt", label: "Re-delivery agreed" },
+  { key: "reattempt_check", label: "Agreed — confirm day/time" },
+  { key: "refused", label: "Customer refused" },
+  { key: "wrong_person", label: "Wrong person" },
+  { key: "failed", label: "Call failed" },
+  { key: "calling", label: "On call now" },
+];
+
+function ndrResultKey(ai: NdrAiCallInfo | null): string {
+  if (!ai) return "none";
+  if (ai.status === "CALLING") return "calling";
+  if (ai.status === "FAILED") return "failed";
+  if (ai.outcome === "reattempt" && ndrOutcomeInfo(ai.outcome, ai.ticketAction)?.label !== NDR_AI_OUTCOME_LABEL.reattempt.label) return "reattempt_check";
+  return ai.outcome ?? "none";
+}
+
 function formatNdrSlot(ai: NdrAiCallInfo): string {
   let date = "";
   if (ai.preferredDate) {
@@ -4158,21 +4180,29 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
     if (placed.ok) void pollAiCall(o.order);
   };
 
-  // Orders Call All could dial: not courier-refused (hidden rows), not
-  // already confirmed or refused on a call, not already agreed/refused via AI.
-  const callAllCandidates = useMemo(() => actionableOrders.filter((o) => {
+  // NDR table filters: AI call result + attempts. The table, AI Call All and
+  // "Auto-raise reattempt for all" all act on the filtered rows.
+  const [resultFilter, setResultFilter] = useState<string>("all");
+  const [callAllAttempts, setCallAllAttempts] = useState<AttemptsChoice>("all");
+  const matchesResult = useCallback((o: NdrOrder) => resultFilter === "all" || ndrResultKey(effectiveAi(o)) === resultFilter, [resultFilter, effectiveAi]);
+  const matchesAttemptsFilter = useCallback((o: NdrOrder) => matchesAttempts(effectiveAi(o)?.attempts ?? 0, callAllAttempts), [callAllAttempts, effectiveAi]);
+  const filteredVisible = useMemo(() => visibleOrders.filter((o) => matchesResult(o) && matchesAttemptsFilter(o)), [visibleOrders, matchesResult, matchesAttemptsFilter]);
+  const filteredActionable = useMemo(() => actionableOrders.filter((o) => matchesResult(o) && matchesAttemptsFilter(o)), [actionableOrders, matchesResult, matchesAttemptsFilter]);
+  const filtersActive = resultFilter !== "all" || callAllAttempts !== "all";
+
+  // Orders Call All dials. With no result filter: not courier-refused (hidden
+  // rows), not already confirmed or refused on a call, not already
+  // agreed/refused via AI. When a result is picked (e.g. "Re-delivery
+  // agreed"), staff chose that group on purpose, so only live calls are skipped.
+  const callAllTargets = useMemo(() => filteredActionable.filter((o) => {
     if (!o.order) return false;
-    if (o.ndrCallOutcome === "CALL_CONFIRMED" || o.ndrCallOutcome === "REFUSED_ON_CALL") return false;
     const ai = effectiveAi(o);
     if (ai?.status === "CALLING") return false;
+    if (resultFilter !== "all") return true;
+    // An AI agree/refuse also sets this badge (lib/voiceAgent/ndrCalling.ts).
+    if (o.ndrCallOutcome === "CALL_CONFIRMED" || o.ndrCallOutcome === "REFUSED_ON_CALL") return false;
     return !(ai?.outcome === "reattempt" || ai?.outcome === "refused");
-  }), [actionableOrders, effectiveAi]);
-  // ...narrowed by the Attempts picker next to the button.
-  const [callAllAttempts, setCallAllAttempts] = useState<AttemptsChoice>("all");
-  const callAllTargets = useMemo(
-    () => callAllCandidates.filter((o) => matchesAttempts(effectiveAi(o)?.attempts ?? 0, callAllAttempts)),
-    [callAllCandidates, effectiveAi, callAllAttempts],
-  );
+  }), [filteredActionable, effectiveAi, resultFilter]);
 
   // Runs up to NDR_CALL_ALL_CONCURRENCY calls at once: as soon as one call
   // reports its result, the next order is dialled. The voice agent enforces
@@ -4181,7 +4211,7 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
   const runCallAll = async () => {
     const targets = callAllTargets;
     if (targets.length === 0) return;
-    if (!window.confirm(`Call ${targets.length} NDR customer${targets.length !== 1 ? "s" : ""} with the AI agent, ${NDR_CALL_ALL_CONCURRENCY} at a time? Agreed re-delivery slots are posted on the reattempt tickets automatically. Already confirmed/refused orders${cancelledCount > 0 ? ` and ${cancelledCount} courier-refused order(s)` : ""} are skipped.`)) return;
+    if (!window.confirm(`Call ${targets.length} NDR customer${targets.length !== 1 ? "s" : ""} with the AI agent, ${NDR_CALL_ALL_CONCURRENCY} at a time? Agreed re-delivery slots are posted on the reattempt tickets automatically. ${resultFilter === "all" ? "Already confirmed/refused orders" : "Customer-cancelled orders"}${resultFilter === "all" && cancelledCount > 0 ? ` and ${cancelledCount} courier-refused order(s)` : ""} are skipped.`)) return;
     stopCallAllRef.current = false;
     const queue = [...targets];
     const active = new Set<string>();
@@ -4246,9 +4276,9 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
   };
 
   const autoRaiseAll = async () => {
-    const targets = actionableOrders;
+    const targets = filteredActionable;
     if (targets.length === 0) return;
-    if (!window.confirm(`Raise "Reattempt shipment" tickets for all ${targets.length} NDR orders? Already-open tickets are skipped automatically — safe to re-run.${cancelledCount > 0 ? ` ${cancelledCount} customer-cancelled order(s) excluded.` : ""}`)) return;
+    if (!window.confirm(`Raise "Reattempt shipment" tickets for ${filtersActive ? "the" : "all"} ${targets.length} ${filtersActive ? "filtered " : ""}NDR orders? Already-open tickets are skipped automatically — safe to re-run.${cancelledCount > 0 ? ` ${cancelledCount} customer-cancelled order(s) excluded.` : ""}`)) return;
     setBulk({ running: true, done: 0, total: targets.length, ok: 0, fail: 0, alreadyOpen: 0 });
     let ok = 0, fail = 0, alreadyOpen = 0;
     for (let i = 0; i < targets.length; i++) {
@@ -4274,8 +4304,8 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
       </div>
 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px", flexWrap: "wrap", gap: "10px" }}>
-        <button onClick={autoRaiseAll} disabled={bulk?.running || loading || trackingLoading || actionableOrders.length === 0} style={btn(!bulk?.running && !loading && !trackingLoading && actionableOrders.length > 0)}>
-          {bulk?.running ? `Raising… (${bulk.done}/${bulk.total})` : "Auto-raise reattempt for all"}
+        <button onClick={autoRaiseAll} disabled={bulk?.running || loading || trackingLoading || filteredActionable.length === 0} style={btn(!bulk?.running && !loading && !trackingLoading && filteredActionable.length > 0)}>
+          {bulk?.running ? `Raising… (${bulk.done}/${bulk.total})` : filtersActive ? `Auto-raise reattempt for filtered (${filteredActionable.length})` : "Auto-raise reattempt for all"}
         </button>
         {aiCallingAvailable && (
           callAll?.running ? (
@@ -4288,12 +4318,9 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
               </button>
             </span>
           ) : (
-            <span style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
-            <AttemptsFilter counts={callAllCandidates.map((o) => effectiveAi(o)?.attempts ?? 0)} value={callAllAttempts} onChange={setCallAllAttempts} />
             <button onClick={runCallAll} disabled={loading || trackingLoading || callAllTargets.length === 0} style={btn(!loading && !trackingLoading && callAllTargets.length > 0)} title="AI agent calls each NDR customer in turn to arrange a re-delivery">
               📞 AI Call All ({callAllTargets.length})
             </button>
-            </span>
           )
         )}
         <div style={{ display: "flex", gap: "8px" }}>
@@ -4318,9 +4345,34 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
 
       <div style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: "12px", overflow: "hidden", marginTop: "14px" }}>
         <div style={{ padding: "14px 18px", borderBottom: `1px solid ${C.border}`, display: "flex", justifyContent: "space-between" }}>
-          <span style={{ fontSize: "13px", fontWeight: 600, color: C.ink }}>NDR Orders</span>
+          <span style={{ display: "flex", gap: "16px", alignItems: "center", flexWrap: "wrap" }}>
+            <span style={{ fontSize: "13px", fontWeight: 600, color: C.ink }}>NDR Orders</span>
+            {aiCallingAvailable && (
+              <>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "12px", color: C.dim }}>
+                  AI call result
+                  <select
+                    value={resultFilter}
+                    onChange={(e) => setResultFilter(e.target.value)}
+                    disabled={Boolean(callAll?.running)}
+                    style={{ padding: "6px 8px", borderRadius: "6px", border: "1px solid #d6dbe6", background: "#fff", fontSize: "12px", color: C.ink }}
+                  >
+                    <option value="all">All ({actionableOrders.filter(matchesAttemptsFilter).length})</option>
+                    {NDR_RESULT_FILTERS.map((f) => {
+                      const n = actionableOrders.filter((o) => matchesAttemptsFilter(o) && ndrResultKey(effectiveAi(o)) === f.key).length;
+                      return n > 0 || resultFilter === f.key ? <option key={f.key} value={f.key}>{f.label} ({n})</option> : null;
+                    })}
+                  </select>
+                </label>
+                <AttemptsFilter counts={actionableOrders.filter(matchesResult).map((o) => effectiveAi(o)?.attempts ?? 0)} value={callAllAttempts} onChange={setCallAllAttempts} disabled={Boolean(callAll?.running)} />
+                {filtersActive && (
+                  <button onClick={() => { setResultFilter("all"); setCallAllAttempts("all"); }} style={{ background: "none", border: "none", padding: 0, fontSize: "12px", color: "#4a54e1", cursor: "pointer" }}>Clear filters</button>
+                )}
+              </>
+            )}
+          </span>
           <span style={{ fontSize: "12px", color: C.faint, display: "flex", gap: "10px", alignItems: "center" }}>
-            {actionableOrders.length} flagged
+            {filtersActive ? `${filteredActionable.length} of ${actionableOrders.length}` : actionableOrders.length} flagged
             {cancelledCount > 0 && (
               <button onClick={() => setShowCancelled((v) => !v)} style={{ background: "none", border: "none", padding: 0, fontSize: "12px", color: "#4a54e1", cursor: "pointer" }}>
                 {showCancelled ? `Hide ${cancelledCount} customer-cancelled` : `${cancelledCount} customer-cancelled hidden · show`}
@@ -4330,8 +4382,8 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
         </div>
         {loading ? (
           <div style={{ padding: "32px", textAlign: "center", color: C.faint }}>Loading from panel…</div>
-        ) : visibleOrders.length === 0 ? (
-          <div style={{ padding: "32px", textAlign: "center", color: C.faint }}>No NDR orders right now.</div>
+        ) : filteredVisible.length === 0 ? (
+          <div style={{ padding: "32px", textAlign: "center", color: C.faint }}>{visibleOrders.length === 0 ? "No NDR orders right now." : "No NDR orders match these filters."}</div>
         ) : (
           <div style={{ overflowX: "auto" }}>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px" }}>
@@ -4343,7 +4395,7 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
                 </tr>
               </thead>
               <tbody>
-                {visibleOrders.map((o) => {
+                {filteredVisible.map((o) => {
                   const rs = rowState[o.id];
                   return (
                     <tr key={o.id} style={{ borderBottom: `1px solid ${C.border}`, opacity: isCancelled(o) ? 0.55 : 1 }}>
