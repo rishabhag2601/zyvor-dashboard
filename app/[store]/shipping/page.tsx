@@ -5,6 +5,7 @@ import { inr, toISTDate, todayIST, fmtDate } from "@/lib/format";
 import DateRangePicker, { computeRange } from "@/app/components/DateRangePicker";
 import StatTile from "@/app/components/StatTile";
 import AttemptsFilter, { matchesAttempts, type AttemptsChoice } from "@/app/components/AttemptsFilter";
+import CountedMultiSelect from "@/app/components/MultiSelectFilter";
 import { PieChart, Pie, Cell, Tooltip as RTooltip, Legend, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, ComposedChart, Line } from "recharts";
 import { isAiConfirmed, isAiCancelled, isAiPendingReview, formatAiCallLabel, AI_CONFIRMED_PARTIAL } from "@/lib/voiceAgent/aiCallingShared";
 
@@ -4182,13 +4183,13 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
 
   // NDR table filters: AI call result + attempts. The table, AI Call All and
   // "Auto-raise reattempt for all" all act on the filtered rows.
-  const [resultFilter, setResultFilter] = useState<string>("all");
-  const [callAllAttempts, setCallAllAttempts] = useState<AttemptsChoice>("all");
-  const matchesResult = useCallback((o: NdrOrder) => resultFilter === "all" || ndrResultKey(effectiveAi(o)) === resultFilter, [resultFilter, effectiveAi]);
+  const [resultFilter, setResultFilter] = useState<string[]>([]);
+  const [callAllAttempts, setCallAllAttempts] = useState<AttemptsChoice>([]);
+  const matchesResult = useCallback((o: NdrOrder) => resultFilter.length === 0 || resultFilter.includes(ndrResultKey(effectiveAi(o))), [resultFilter, effectiveAi]);
   const matchesAttemptsFilter = useCallback((o: NdrOrder) => matchesAttempts(effectiveAi(o)?.attempts ?? 0, callAllAttempts), [callAllAttempts, effectiveAi]);
   const filteredVisible = useMemo(() => visibleOrders.filter((o) => matchesResult(o) && matchesAttemptsFilter(o)), [visibleOrders, matchesResult, matchesAttemptsFilter]);
   const filteredActionable = useMemo(() => actionableOrders.filter((o) => matchesResult(o) && matchesAttemptsFilter(o)), [actionableOrders, matchesResult, matchesAttemptsFilter]);
-  const filtersActive = resultFilter !== "all" || callAllAttempts !== "all";
+  const filtersActive = resultFilter.length > 0 || callAllAttempts.length > 0;
 
   // Orders Call All dials. With no result filter: not courier-refused (hidden
   // rows), not already confirmed or refused on a call, not already
@@ -4198,7 +4199,7 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
     if (!o.order) return false;
     const ai = effectiveAi(o);
     if (ai?.status === "CALLING") return false;
-    if (resultFilter !== "all") return true;
+    if (resultFilter.length > 0) return true;
     // An AI agree/refuse also sets this badge (lib/voiceAgent/ndrCalling.ts).
     if (o.ndrCallOutcome === "CALL_CONFIRMED" || o.ndrCallOutcome === "REFUSED_ON_CALL") return false;
     return !(ai?.outcome === "reattempt" || ai?.outcome === "refused");
@@ -4211,7 +4212,7 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
   const runCallAll = async () => {
     const targets = callAllTargets;
     if (targets.length === 0) return;
-    if (!window.confirm(`Call ${targets.length} NDR customer${targets.length !== 1 ? "s" : ""} with the AI agent, ${NDR_CALL_ALL_CONCURRENCY} at a time? Agreed re-delivery slots are posted on the reattempt tickets automatically. ${resultFilter === "all" ? "Already confirmed/refused orders" : "Customer-cancelled orders"}${resultFilter === "all" && cancelledCount > 0 ? ` and ${cancelledCount} courier-refused order(s)` : ""} are skipped.`)) return;
+    if (!window.confirm(`Call ${targets.length} NDR customer${targets.length !== 1 ? "s" : ""} with the AI agent, ${NDR_CALL_ALL_CONCURRENCY} at a time? Agreed re-delivery slots are posted on the reattempt tickets automatically. ${resultFilter.length === 0 ? "Already confirmed/refused orders" : "Customer-cancelled orders"}${resultFilter.length === 0 && cancelledCount > 0 ? ` and ${cancelledCount} courier-refused order(s)` : ""} are skipped.`)) return;
     stopCallAllRef.current = false;
     const queue = [...targets];
     const active = new Set<string>();
@@ -4349,24 +4350,18 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
             <span style={{ fontSize: "13px", fontWeight: 600, color: C.ink }}>NDR Orders</span>
             {aiCallingAvailable && (
               <>
-                <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "12px", color: C.dim }}>
-                  AI call result
-                  <select
-                    value={resultFilter}
-                    onChange={(e) => setResultFilter(e.target.value)}
-                    disabled={Boolean(callAll?.running)}
-                    style={{ padding: "6px 8px", borderRadius: "6px", border: "1px solid #d6dbe6", background: "#fff", fontSize: "12px", color: C.ink }}
-                  >
-                    <option value="all">All ({actionableOrders.filter(matchesAttemptsFilter).length})</option>
-                    {NDR_RESULT_FILTERS.map((f) => {
-                      const n = actionableOrders.filter((o) => matchesAttemptsFilter(o) && ndrResultKey(effectiveAi(o)) === f.key).length;
-                      return n > 0 || resultFilter === f.key ? <option key={f.key} value={f.key}>{f.label} ({n})</option> : null;
-                    })}
-                  </select>
-                </label>
+                <CountedMultiSelect
+                  label="AI call result"
+                  options={NDR_RESULT_FILTERS
+                    .map((f) => ({ value: f.key, label: f.label, count: actionableOrders.filter((o) => matchesAttemptsFilter(o) && ndrResultKey(effectiveAi(o)) === f.key).length }))
+                    .filter((f) => f.count > 0 || resultFilter.includes(f.value))}
+                  value={resultFilter}
+                  onChange={setResultFilter}
+                  disabled={Boolean(callAll?.running)}
+                />
                 <AttemptsFilter counts={actionableOrders.filter(matchesResult).map((o) => effectiveAi(o)?.attempts ?? 0)} value={callAllAttempts} onChange={setCallAllAttempts} disabled={Boolean(callAll?.running)} />
                 {filtersActive && (
-                  <button onClick={() => { setResultFilter("all"); setCallAllAttempts("all"); }} style={{ background: "none", border: "none", padding: 0, fontSize: "12px", color: "#4a54e1", cursor: "pointer" }}>Clear filters</button>
+                  <button onClick={() => { setResultFilter([]); setCallAllAttempts([]); }} style={{ background: "none", border: "none", padding: 0, fontSize: "12px", color: "#4a54e1", cursor: "pointer" }}>Clear filters</button>
                 )}
               </>
             )}

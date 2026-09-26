@@ -47,7 +47,7 @@ export default function AiCallingPage() {
   const [msg, setMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [bulk, setBulk] = useState<{ running: boolean; done: number; total: number; skipped: number } | null>(null);
   const [drawerOrder, setDrawerOrder] = useState<string | null>(null);
-  const [attemptsChoice, setAttemptsChoice] = useState<AttemptsChoice>("all");
+  const [attemptsChoice, setAttemptsChoice] = useState<AttemptsChoice>([]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -164,7 +164,7 @@ export default function AiCallingPage() {
 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
         <div style={{ fontSize: "12px", color: C.dim }}>
-          {columns.length} order{columns.length !== 1 ? "s" : ""} need calling{attemptsChoice !== "all" ? ` (of ${orders.length})` : ""}
+          {columns.length} order{columns.length !== 1 ? "s" : ""} need calling{attemptsChoice.length > 0 ? ` (of ${orders.length})` : ""}
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
         <AttemptsFilter counts={orders.map((o) => o.attempts)} value={attemptsChoice} onChange={setAttemptsChoice} disabled={bulk?.running} />
