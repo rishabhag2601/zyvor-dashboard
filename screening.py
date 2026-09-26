@@ -82,3 +82,15 @@ class ScreeningController:
         logger.info(f"[screening] real person picked up ({text!r}) — saying the opening again")
         await self.llm.screening_release(REGREET_NOTE)
         return "regreet"
+
+    async def on_speech_stopped(self) -> str:
+        """Someone finished speaking. On hold, that is almost always the real
+        person's "hello": release right away. Waiting for the transcript cost
+        #3434 the call (2026-09-26): "hello" at 32.6s, transcript only at
+        45.3s after two more hellos, and the customer hung up at 46.6s."""
+        if not self.on_hold:
+            return "none"
+        self.on_hold = False
+        logger.info("[screening] voice on the line during hold — real person picked up, saying the opening again")
+        await self.llm.screening_release(REGREET_NOTE)
+        return "regreet"

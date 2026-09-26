@@ -1266,6 +1266,7 @@ async def run_bot(
     @user_aggregator.event_handler("on_user_turn_stopped")
     async def on_user_turn_stopped(aggregator, strategy, message):
         speaking_tracker.touch()
+        await screening.on_speech_stopped()
 
     try:
         await runner.run()
