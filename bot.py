@@ -59,6 +59,7 @@ from tools import call_zyvor_tool
 from ndr import build_ndr_instruction, make_ndr_end_call_tool
 from language import DIFFICULTY_SIGNALS, language_hint_section
 from persona import HUMAN_VOICE
+from screening import ScreeningController
 import openai_status
 
 load_dotenv(override=True)
@@ -881,10 +882,14 @@ class PrewarmableRealtimeLLMService(OpenAIRealtimeLLMService):
     async def _handle_evt_audio_delta(self, evt):
         if evt.item_id in COMMENTARY_ITEM_IDS:
             return  # muted preamble, see COMMENTARY_ITEM_IDS
+        if self.screening_on_hold:
+            return  # call screening hold: the customer must hear nothing (screening.py)
         await super()._handle_evt_audio_delta(evt)
 
     async def _handle_evt_audio_transcript_delta(self, evt):
         if getattr(evt, "item_id", None) in COMMENTARY_ITEM_IDS:
+            return
+        if self.screening_on_hold:
             return
         await super()._handle_evt_audio_transcript_delta(evt)
 
@@ -933,6 +938,41 @@ class PrewarmableRealtimeLLMService(OpenAIRealtimeLLMService):
                     f"(close_code={getattr(ws, 'close_code', None)} reason={getattr(ws, 'close_reason', None)!r})"
                 )
                 self.connection_lost = True
+
+    # --- Call screening hold (screening.py) ---
+    screening_on_hold = False
+    base_instructions = ""  # this call's system instruction, set by build_llm
+
+    def _turn_detection_update(self, create_response: bool) -> dict:
+        if TURN_DETECTION_MODE == "server":
+            td = {"type": "server_vad", "threshold": 0.6, "prefix_padding_ms": 300,
+                  "silence_duration_ms": SERVER_VAD_SILENCE_MS}
+        else:
+            td = {"type": "semantic_vad", "eagerness": SEMANTIC_EAGERNESS}
+        td["create_response"] = create_response
+        td["interrupt_response"] = True
+        return {"type": "session.update", "session": {"type": "realtime", "audio": {"input": {"turn_detection": td}}}}
+
+    async def screening_hold(self) -> None:
+        """Mute Simran: no automatic replies, cancel the one in progress, and
+        drop any audio or tool call until screening_release()."""
+        self.screening_on_hold = True
+        await self._ws_send(self._turn_detection_update(False))
+        await self.send_client_event(realtime_events.ResponseCancelEvent())
+
+    async def screening_release(self, note: str) -> None:
+        """Turn automatic replies back on and speak one reply guided by `note`."""
+        await self._ws_send(self._turn_detection_update(True))
+        self.screening_on_hold = False
+        await self.send_client_event(realtime_events.ResponseCreateEvent(
+            response=realtime_events.ResponseProperties(instructions=self.base_instructions + note),
+        ))
+
+    async def _handle_evt_function_call_arguments_done(self, evt):
+        if self.screening_on_hold:
+            logger.info(f"[screening] dropped tool call during hold: {getattr(evt, 'name', '?')}")
+            return
+        await super()._handle_evt_function_call_arguments_done(evt)
 
     async def close_unused(self) -> None:
         """Close a prewarmed socket that no call ever adopted."""
@@ -999,7 +1039,7 @@ def build_llm(order: dict) -> "PrewarmableRealtimeLLMService":
         system_instruction = build_ndr_instruction(order)
     else:
         system_instruction = build_system_instruction(order)
-    return PrewarmableRealtimeLLMService(
+    llm = PrewarmableRealtimeLLMService(
         api_key=os.environ["OPENAI_API_KEY"],
         # Starts with audio INPUT paused (output/greeting audio is unaffected
         # — this only withholds what WE send TO OpenAI) — see the unpause
@@ -1064,6 +1104,8 @@ def build_llm(order: dict) -> "PrewarmableRealtimeLLMService":
             ),
         ),
     )
+    llm.base_instructions = system_instruction
+    return llm
 
 
 
@@ -1111,6 +1153,7 @@ async def run_bot(
         user_params=LLMUserAggregatorParams(user_turn_strategies=ExternalUserTurnStrategies()),
     )
 
+    screening = ScreeningController(llm)
     speaking_tracker = BotSpeakingTracker()
     customer_audio = CustomerAudioRecorder()
     pipeline = Pipeline(
@@ -1168,6 +1211,7 @@ async def run_bot(
         logger.info(f"user: {message.content}")
         if message.content:
             transcript.append({"role": "customer", "text": message.content})
+        await screening.on_customer_text(message.content or "")
 
     @assistant_aggregator.event_handler("on_assistant_turn_stopped")
     async def on_assistant_turn_stopped(aggregator, message):
