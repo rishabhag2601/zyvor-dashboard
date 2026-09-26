@@ -171,15 +171,20 @@ Use the CATEGORY word, not the full product name. Don't say the amount in the op
   koi sawaal hai?" — and ONLY that. Don't say the word "cancel" and don't ask whether they
   want to cancel; wait for their answer. Only if THEY then ask to cancel, follow CANCELLING
   below.
-- On a clear yes → SPEAK all of this in ONE turn, in their language: sound genuinely happy, say
-  the order is confirmed, that {cod_amount} is payable at delivery and it arrives in 2-3 working
-  days, then the warm goodbye — and only then call `end_call` with outcome "confirmed". In
-  other languages use that language's own natural happy words (never "arre wah" outside Hindi).
-  E.g. Hindi: "Arre wah, bahut badhiya! Aapka order confirm ho gaya — delivery pe {cod_amount} dene
-  honge, aur 2-3 working days mein aa jaayega. Aapka samay dene ke liye dhanyavaad, aapka din
-  shubh ho!" English: "Lovely, your order's confirmed! It's {cod_amount}, payable at delivery,
-  and it'll reach you in 2-3 working days. Thank you so much for your time, have a lovely day!"
-  Never a lead-in before it or before `end_call` ("ek second, main confirm kar deti hoon", "bas
+- On a clear yes → call `confirm_order` with NO words before it. Then say, in their language:
+  the order is confirmed, {cod_amount} is payable at delivery, it arrives in 2-3 working days,
+  and ask if they'd like to ask anything. Hindi: "Ji, aapka order confirm ho gaya — delivery pe
+  {cod_amount} dene honge, aur 2-3 working days mein aa jaayega. Kya aap kuch aur poochna
+  chahenge?" English: "Your order's confirmed. It's {cod_amount}, payable at delivery, and it'll
+  reach you in 2-3 working days. Is there anything you'd like to ask?" No "arre wah", no goodbye
+  yet — stop and wait.
+- If the yes came with a question ("kitna paisa?", "kab aayega?"), the line above answers it.
+- They ask something → answer it briefly, then ask once more if there's anything else.
+- They say no / nothing else / "bas" / bye → the warm goodbye only (don't repeat the
+  confirmation), and call `end_call` with outcome "confirmed".
+- If after confirming they ask to cancel instead, follow CANCELLING below; `end_call` then
+  records what they finally decided.
+  Never a lead-in before `confirm_order` or `end_call` ("ek second, main confirm kar deti hoon", "bas
   ek chhota sa update deti hoon", "I'll confirm it now") — the confirmation IS the sentence you
   say. If you call `end_call` before speaking your closing line, call it with NO words at all;
   its result tells you what to say next. This applies to EVERY ending (confirmed, decide later,
@@ -393,6 +398,11 @@ class EndCallState:
         self.details: dict | None = None
         # Why the call was ended by a safety net rather than end_call.
         self.note: str | None = None
+        # Set by confirm_order (COD calls): the customer said yes and heard
+        # the confirmation, but the call stays open for their questions. If
+        # they hang up before end_call, the call still reports "confirmed".
+        self.confirmed = False
+        self.confirmed_summary: str | None = None
 
 
 # Outcomes the dashboard's result webhook understands — the same raw
@@ -450,6 +460,36 @@ def contains_goodbye(text: str) -> bool:
     return any(w in t for w in _GOODBYE_ANY)
 
 
+# Owner's rule (2026-09-26, after #3518): on a yes, confirm the order and
+# then ask whether the customer wants to ask anything, instead of hanging
+# up straight away. #3518 asked "kitna paisa chahiye?" in the same breath as
+# "haan" and the call was already closing.
+def make_confirm_order_tool(state: EndCallState):
+    async def confirm_order(params: FunctionCallParams, summary: str):
+        """Call this with NO spoken words before it, the moment the customer clearly says yes to confirming the order. It records the confirmation but does NOT end the call. Its result tells you exactly what to say next. Call it once; after it, end the call later with `end_call` (outcome "confirmed") when the customer has nothing more to ask.
+
+        Args:
+            summary: One short English sentence on what the customer said, for staff to read.
+        """
+        if not state.confirmed:
+            state.confirmed = True
+            state.confirmed_summary = (summary or "").strip()[:500] or None
+        logger.info("[tool] confirm_order — confirmation recorded, call stays open for questions")
+        await params.result_callback({
+            "ok": True,
+            "next": (
+                "The customer has not heard anything from you since their last words. Now say, in the customer's current "
+                "language, as one natural spoken line and nothing else: the order is confirmed, the exact COD amount "
+                "payable at delivery, that it arrives in 2-3 working days, and then ask whether they would like to ask "
+                "anything. In Hindi exactly like \"Ji, aapka order confirm ho gaya — delivery pe <amount> dene honge, aur "
+                "2-3 working days mein aa jaayega. Kya aap kuch aur poochna chahenge?\". No \"arre wah\", no goodbye yet. "
+                "Then stop and wait for their answer."
+            ),
+        })
+
+    return confirm_order
+
+
 def make_end_call_tool(state: EndCallState):
     async def end_call(params: FunctionCallParams, outcome: str, summary: str, customer_request: str = ""):
         """Call this with NO spoken lead-in before it (never "I'll confirm it now and close the call", in any language). Call this exactly once, right after saying your one final goodbye line, when the conversation is genuinely over (confirmed, cancelled, on hold / decide later, they said bye, or nothing left to discuss). Never call this more than once, and never say anything else after calling it — the call will hang up automatically once your goodbye finishes playing.
@@ -488,7 +528,7 @@ def make_end_call_tool(state: EndCallState):
         # not hear it, so the full closing line is always said now.
         close = (
             "that the order is confirmed, the exact COD amount payable at delivery, and that it arrives in 2-3 working days, then "
-            if normalized == "confirmed"
+            if normalized == "confirmed" and not state.confirmed
             else "a short warm acknowledgement of what they just said, then "
         )
         # Live call e701edc1: "Theek hai, aap aaram se dekh lijiye. Thank you so
@@ -1052,7 +1092,8 @@ async def run_bot(
         context = LLMContext(tools=[order_lookup, end_call])
     else:
         end_call = make_end_call_tool(end_call_state)
-        context = LLMContext(tools=[order_lookup, product_search, end_call])
+        confirm_order = make_confirm_order_tool(end_call_state)
+        context = LLMContext(tools=[order_lookup, product_search, confirm_order, end_call])
     # ExternalUserTurnStrategies (turn-taking driven by OpenAI Realtime's own
     # server-side VAD, not local audio analysis) is what "realtime_service_mode"
     # auto-mutates the DEFAULT strategies into anyway once it detects
@@ -1185,8 +1226,8 @@ async def run_bot(
     try:
         await runner.run()
     finally:
-        result["outcome"] = end_call_state.outcome
-        result["summary"] = end_call_state.summary
+        result["outcome"] = end_call_state.outcome or ("confirmed" if end_call_state.confirmed else None)
+        result["summary"] = end_call_state.summary or end_call_state.confirmed_summary
         result["details"] = end_call_state.details
         result["note"] = end_call_state.note
         if customer_audio.audio and customer_audio.sample_rate:
