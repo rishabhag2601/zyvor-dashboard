@@ -87,16 +87,17 @@
 /* Zyvor — deep navy sidebar. Every sidebar token above gets a navy-safe
    value here; main content is untouched since it never reads these tokens. */
 [data-store="zyvor"] {
-  --sidebar-bg: var(--grad-navy);
-  --sidebar-bg-solid: #0b2a4f;
-  --sidebar-border: rgba(255, 255, 255, 0.1);
-  --sidebar-text: rgba(255, 255, 255, 0.7);
-  --sidebar-text-muted: rgba(255, 255, 255, 0.46);
-  --sidebar-text-strong: #ffffff;
-  --sidebar-icon-active: #e3c77e;
-  --sidebar-active-bg: linear-gradient(90deg, rgba(201, 162, 74, 0.22), rgba(255, 255, 255, 0.06));
-  --sidebar-active-border: rgba(227, 199, 126, 0.35);
-  --sidebar-hover-bg: rgba(255, 255, 255, 0.07);
+  /* "Forged" theme (2026-09-26): graphite sidebar, brushed-brass marker. */
+  --sidebar-bg: linear-gradient(180deg, #202329 0%, #17191d 55%, #111316 100%);
+  --sidebar-bg-solid: #17191d;
+  --sidebar-border: rgba(255, 255, 255, 0.08);
+  --sidebar-text: rgba(236, 238, 241, 0.72);
+  --sidebar-text-muted: rgba(236, 238, 241, 0.45);
+  --sidebar-text-strong: #f4f5f7;
+  --sidebar-icon-active: #d3a54c;
+  --sidebar-active-bg: rgba(211, 165, 76, 0.1);
+  --sidebar-active-border: rgba(211, 165, 76, 0.22);
+  --sidebar-hover-bg: rgba(255, 255, 255, 0.06);
   --sidebar-switcher-bg-alpha: 26;
   --sidebar-switcher-border-alpha: 66;
 }
@@ -350,3 +351,178 @@ tbody td {
   font-size: 12px;
 }
 .main-content .recharts-legend-item-text { color: #4a5670 !important; }
+
+
+/* ══════════════════════════════════════════════════════════════════════════
+   Zyvor "Forged" theme (2026-09-26, Zyvor only)
+   Built from what Zyvor sells: stainless steel, onyx, brushed brass. Steel
+   page, white panels with crisp 1px edges (no blurred colour blobs), a
+   graphite sidebar (tokens above), graphite primary buttons, brass for the
+   active/selected state and links, Archivo for headings and numbers.
+   Applied only under <main data-store="zyvor"> (MainFrame.tsx). Pages style
+   inline, so this remaps the shared inline palette by matching the style
+   attribute. Every rule lists BOTH forms: server-rendered HTML keeps the
+   source text ("background:#4a54e1"), elements React renders in the browser
+   get the normalised form ("background: rgb(74, 84, 225)").
+     accent #4a54e1 rgb(74, 84, 225)   ink   #101a33 rgb(16, 26, 51)
+     text2  #4a5670 rgb(74, 86, 112)   muted #8a94aa rgb(138, 148, 170)
+     line   #e6e9f1 rgb(230, 233, 241) line+ #d6dbe6 rgb(214, 219, 230)
+   Status colours (green/red/amber) and chart series colours are unchanged.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+main.main-content[data-store="zyvor"] {
+  --z-steel: #eceef1;
+  --z-panel: #ffffff;
+  --z-line: #dde0e5;
+  --z-line-strong: #c8ccd3;
+  --z-ink: #15171b;
+  --z-ink-2: #4a505a;
+  --z-ink-3: #6b717b;
+  --z-graphite: #1c1f24;
+  --z-graphite-hover: #2b2f36;
+  --z-brass: #c4953f;
+  --z-brass-ink: #8a5d12;
+  --z-brass-tint: rgba(196, 149, 63, 0.12);
+  --z-brass-line: rgba(196, 149, 63, 0.45);
+  --accent: #8a5d12;
+  --accent-tint: rgba(196, 149, 63, 0.12);
+  --accent-glow: rgba(196, 149, 63, 0.22);
+  --text-primary: #15171b;
+  --text-secondary: #4a505a;
+  --text-muted: #6b717b;
+  --border: #dde0e5;
+  --border-bright: #c8ccd3;
+  background: var(--z-steel);
+}
+main.main-content[data-store="zyvor"] ::selection { background: rgba(196, 149, 63, 0.25); }
+
+/* Decorative blurred blobs (tiles, hero banner) go. */
+main.main-content[data-store="zyvor"] [aria-hidden][style*="radial-gradient"] { display: none !important; }
+
+/* Palette remap: text. */
+main.main-content[data-store="zyvor"] [style*="color: rgb(16, 26, 51)"],
+main.main-content[data-store="zyvor"] [style*="color:#101a33"] { color: var(--z-ink) !important; }
+main.main-content[data-store="zyvor"] [style*="color: rgb(74, 86, 112)"],
+main.main-content[data-store="zyvor"] [style*="color:#4a5670"] { color: var(--z-ink-2) !important; }
+main.main-content[data-store="zyvor"] [style*="color: rgb(138, 148, 170)"],
+main.main-content[data-store="zyvor"] [style*="color:#8a94aa"] { color: var(--z-ink-3) !important; }
+main.main-content[data-store="zyvor"] [style*="color: rgb(74, 84, 225)"],
+main.main-content[data-store="zyvor"] [style*="color:#4a54e1"] { color: var(--z-brass-ink) !important; }
+
+/* Palette remap: lines and accent tints. */
+main.main-content[data-store="zyvor"] [style*="solid rgb(230, 233, 241)"],
+main.main-content[data-store="zyvor"] [style*="solid #e6e9f1"] { border-color: var(--z-line) !important; }
+main.main-content[data-store="zyvor"] [style*="solid rgb(214, 219, 230)"],
+main.main-content[data-store="zyvor"] [style*="solid #d6dbe6"] { border-color: var(--z-line-strong) !important; }
+main.main-content[data-store="zyvor"] [style*="solid rgb(74, 84, 225)"],
+main.main-content[data-store="zyvor"] [style*="solid #4a54e1"],
+main.main-content[data-store="zyvor"] [style*="solid rgba(74, 84, 225"],
+main.main-content[data-store="zyvor"] [style*="solid rgba(74,84,225"] { border-color: var(--z-brass-line) !important; }
+main.main-content[data-store="zyvor"] [style*="background: rgba(74, 84, 225"],
+main.main-content[data-store="zyvor"] [style*="background:rgba(74, 84, 225"],
+main.main-content[data-store="zyvor"] [style*="background:rgba(74,84,225"] { background: var(--z-brass-tint) !important; }
+
+/* Panels: crisp, flat, one radius. */
+main.main-content[data-store="zyvor"] div[style*="background: rgb(255, 255, 255)"][style*="solid rgb(230, 233, 241)"],main.main-content[data-store="zyvor"] div[style*="background:#ffffff"][style*="solid #e6e9f1"],main.main-content[data-store="zyvor"] div[style*="background:#fff;"][style*="solid #e6e9f1"] {
+  border-radius: 10px !important;
+  box-shadow: none !important;
+  border-color: var(--z-line) !important;
+}
+
+/* Primary buttons: graphite with white text and a brass underline. */
+main.main-content[data-store="zyvor"] button[style*="background: rgb(74, 84, 225)"],
+main.main-content[data-store="zyvor"] button[style*="background:#4a54e1"],
+main.main-content[data-store="zyvor"] a[style*="background: rgb(74, 84, 225)"],
+main.main-content[data-store="zyvor"] a[style*="background:#4a54e1"] {
+  background: var(--z-graphite) !important;
+  color: #ffffff !important;
+  box-shadow: inset 0 -2px 0 var(--z-brass) !important;
+  border-color: transparent !important;
+  border-radius: 8px !important;
+}
+main.main-content[data-store="zyvor"] button[style*="background: rgb(74, 84, 225)"]:not(:disabled):hover,main.main-content[data-store="zyvor"] button[style*="background:#4a54e1"]:not(:disabled):hover,main.main-content[data-store="zyvor"] a[style*="background: rgb(74, 84, 225)"]:not(:disabled):hover,main.main-content[data-store="zyvor"] a[style*="background:#4a54e1"]:not(:disabled):hover {
+  background: var(--z-graphite-hover) !important;
+  transform: none;
+  filter: none;
+}
+main.main-content[data-store="zyvor"] button[style*="solid rgb(214, 219, 230)"]:not(:disabled):hover,main.main-content[data-store="zyvor"] button[style*="solid rgb(230, 233, 241)"]:not(:disabled):hover,main.main-content[data-store="zyvor"] button[style*="solid #d6dbe6"]:not(:disabled):hover,main.main-content[data-store="zyvor"] button[style*="solid #e6e9f1"]:not(:disabled):hover {
+  border-color: var(--z-ink-3) !important;
+  box-shadow: none;
+  color: var(--z-ink) !important;
+}
+
+/* Focus and form fields in brass. */
+main.main-content[data-store="zyvor"] button:focus-visible,
+main.main-content[data-store="zyvor"] a:focus-visible { outline: 2px solid var(--z-brass); outline-offset: 2px; }
+main.main-content[data-store="zyvor"] input:not([type="checkbox"]):not([type="radio"]):focus,
+main.main-content[data-store="zyvor"] select:focus,
+main.main-content[data-store="zyvor"] textarea:focus {
+  border-color: var(--z-brass) !important;
+  box-shadow: 0 0 0 3px rgba(196, 149, 63, 0.2) !important;
+}
+main.main-content[data-store="zyvor"] input[type="checkbox"],
+main.main-content[data-store="zyvor"] input[type="radio"] { accent-color: var(--z-graphite); }
+
+/* Type: Archivo for headings and numbers; no tracked-out ALL CAPS labels. */
+main.main-content[data-store="zyvor"] h1, main.main-content[data-store="zyvor"] h2, main.main-content[data-store="zyvor"] h3,
+main.main-content[data-store="zyvor"] [style*="font-weight: 800"],
+main.main-content[data-store="zyvor"] [style*="font-weight:800"],
+main.main-content[data-store="zyvor"] [style*="font-weight: 700"][style*="font-size: 2"],main.main-content[data-store="zyvor"] [style*="font-weight: 700"][style*="font-size:2"],main.main-content[data-store="zyvor"] [style*="font-weight: 700"][style*="font-size: 18px"],main.main-content[data-store="zyvor"] [style*="font-weight: 700"][style*="font-size:18px"],main.main-content[data-store="zyvor"] [style*="font-weight:700"][style*="font-size: 2"],main.main-content[data-store="zyvor"] [style*="font-weight:700"][style*="font-size:2"],main.main-content[data-store="zyvor"] [style*="font-weight:700"][style*="font-size: 18px"],main.main-content[data-store="zyvor"] [style*="font-weight:700"][style*="font-size:18px"] {
+  font-family: var(--font-forged), var(--font-sans), sans-serif !important;
+  letter-spacing: -0.015em;
+  word-spacing: normal;
+}
+main.main-content[data-store="zyvor"] h1 { font-weight: 700 !important; letter-spacing: -0.025em !important; }
+main.main-content[data-store="zyvor"] [style*="text-transform: uppercase"],
+main.main-content[data-store="zyvor"] [style*="text-transform:uppercase"] {
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+}
+main.main-content[data-store="zyvor"] thead th {
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  color: var(--z-ink-2) !important;
+  background: #f5f6f8 !important;
+}
+main.main-content[data-store="zyvor"] tbody tr:hover { background: rgba(196, 149, 63, 0.05); }
+main.main-content[data-store="zyvor"] .recharts-tooltip-cursor { fill: rgba(28, 31, 36, 0.05); }
+
+/* KPI tiles: one joined strip with hairline dividers instead of floating
+   cards. Works on any grid/flex row whose children are StatTiles. */
+main.main-content[data-store="zyvor"] :has(> .stat-tile) {
+  gap: 0 !important;
+  background: var(--z-panel);
+  border: 1px solid var(--z-line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+main.main-content[data-store="zyvor"] .stat-tile {
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: -1px 0 0 var(--z-line) !important;
+  padding: 18px 22px !important;
+}
+main.main-content[data-store="zyvor"] .stat-tile-glow { display: none; }
+main.main-content[data-store="zyvor"] .stat-tile-dot { width: 6px !important; height: 6px !important; box-shadow: none !important; }
+main.main-content[data-store="zyvor"] .stat-tile-label { font-size: 12.5px !important; font-weight: 500 !important; color: var(--z-ink-2) !important; }
+main.main-content[data-store="zyvor"] .stat-tile-value { font-family: var(--font-forged), var(--font-sans), sans-serif !important; font-size: 30px !important; font-weight: 700 !important; letter-spacing: -0.03em !important; }
+@media (max-width: 700px) {
+  main.main-content[data-store="zyvor"] .stat-tile { box-shadow: 0 -1px 0 var(--z-line) !important; }
+}
+
+/* "This month at a glance" hero: navy → onyx, brass rule on top. */
+main.main-content[data-store="zyvor"] div[style*="linear-gradient(135deg, rgb(13, 50, 96)"],
+main.main-content[data-store="zyvor"] div[style*="linear-gradient(135deg, #0d3260"] {
+  background: linear-gradient(160deg, #23262c 0%, #16181c 60%, #101114 100%) !important;
+  border-radius: 12px !important;
+  box-shadow: none !important;
+  border-top: 2px solid var(--z-brass);
+}
+
+/* Assistant button (outside <main>, so keyed on the page having Zyvor main). */
+body:has(main[data-store="zyvor"]) [style*="linear-gradient(135deg, rgb(74, 84, 225)"],body:has(main[data-store="zyvor"]) [style*="linear-gradient(135deg,#4a54e1"] {
+  background: #1c1f24 !important;
+  box-shadow: 0 0 0 1px rgba(196, 149, 63, 0.6), 0 8px 20px rgba(17, 19, 22, 0.28) !important;
+}

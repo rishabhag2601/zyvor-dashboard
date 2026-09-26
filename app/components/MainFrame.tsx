@@ -26,8 +26,13 @@ export default function MainFrame({ children }: { children: React.ReactNode }) {
     return <main style={{ flex: 1, width: "100%", minHeight: "100vh", background: isPublicTowishTrack ? "#FFFBF7" : "#000000" }}>{children}</main>;
   }
 
+  // First URL segment is the store on dashboard routes (/zyvor/...). The
+  // Zyvor "Forged" theme in globals.css keys on this attribute, so it only
+  // applies to Zyvor pages. Rendered on the server too, so no flash.
+  const store = pathname.split("/")[1] || undefined;
   return (
     <main
+      data-store={store}
       style={{
         flex: 1,
         marginLeft: "240px",

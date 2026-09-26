@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useParams } from "next/navigation";
 import { inr, toISTDate, todayIST, fmtDate } from "@/lib/format";
 import DateRangePicker, { computeRange } from "@/app/components/DateRangePicker";
+import { PhoneIcon, BotIcon, BoltIcon, NoteIcon } from "@/app/components/Icons";
 import StatTile from "@/app/components/StatTile";
 import AttemptsFilter, { matchesAttempts, type AttemptsChoice } from "@/app/components/AttemptsFilter";
 import CountedMultiSelect from "@/app/components/MultiSelectFilter";
@@ -363,7 +364,7 @@ function CommentCell({ comment, orderId, saving, onSave }: { comment: string | n
             whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
           }}
         >
-          {saving ? "Saving…" : comment ? `${primaryCall ? "🤖" : "📝"} ${truncateComment(comment)}` : "+ add note"}
+          {saving ? "Saving…" : comment ? <>{primaryCall ? <BotIcon size={12} /> : <NoteIcon size={12} />}{truncateComment(comment)}</> : "+ add note"}
         </button>
         {primaryCall && (
           <button onClick={openEditor} title="Edit note" style={{ background: "none", border: "none", cursor: "pointer", color: C.faint, fontSize: "11px", padding: "2px" }}>
@@ -384,7 +385,7 @@ function CommentCell({ comment, orderId, saving, onSave }: { comment: string | n
                   onClick={() => setModalRef(b.call)}
                   style={{ fontSize: "11px", color: AI_NOTE_COLOR[b.call.kind], whiteSpace: "pre-wrap", wordBreak: "break-word", cursor: "pointer", textDecoration: "underline", textDecorationStyle: "dotted" }}
                 >
-                  🤖 {b.text.replace(/^🤖\s*/, "")}
+                  <BotIcon size={11} />{b.text.replace(/^🤖\s*/, "")}
                 </div>
               ) : (
                 <div key={i} style={{ fontSize: "11px", color: C.ink, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{b.text}</div>
@@ -458,7 +459,7 @@ function AiCallNoteModal({ orderId, callRef, onClose }: { orderId: string; callR
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
           <div>
-            <h2 style={{ fontSize: "15px", fontWeight: 700, color: C.ink, margin: 0 }}>🤖 AI {kind === "confirmed" ? "Confirmation" : "Cancellation"} Call</h2>
+            <h2 style={{ fontSize: "15px", fontWeight: 700, color: C.ink, margin: 0 }}><BotIcon size={15} />AI {kind === "confirmed" ? "Confirmation" : "Cancellation"} Call</h2>
             <div style={{ fontSize: "11px", color: C.faint, marginTop: "2px" }}>{orderId} · call {callNumber}</div>
           </div>
           <button onClick={onClose} style={{ border: "none", background: "none", fontSize: "18px", color: C.faint, cursor: "pointer" }}>×</button>
@@ -3179,7 +3180,7 @@ function NdrAiCallCell({ ai, busy, disabled, onCall }: { ai: NdrAiCallInfo | nul
         title="Call the customer with the AI agent to arrange a re-delivery, then post the agreed slot on the reattempt ticket"
         style={{ ...menuItem, width: "auto", display: "inline-block", border: `1px solid ${C.border}`, borderRadius: "6px", padding: "4px 10px", color: busy || calling || disabled ? C.faint : "#0f766e", cursor: busy || calling || disabled ? "not-allowed" : "pointer" }}
       >
-        {busy ? "Placing…" : calling ? "📞 On call…" : ai ? "📞 Call again" : "📞 AI Call"}
+        {busy ? "Placing…" : <><PhoneIcon size={12} />{calling ? "On call…" : ai ? "Call again" : "AI Call"}</>}
       </button>
       {ai && !calling && (
         <div title={tooltip} style={{ fontSize: "10px", lineHeight: 1.35, maxWidth: "190px", cursor: tooltip ? "help" : "default" }}>
@@ -3771,7 +3772,7 @@ function AiRulesModal({ onClose }: { onClose: () => void }) {
     <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50, padding: "20px" }}>
       <div onClick={(e) => e.stopPropagation()} style={{ background: "#ffffff", border: `1px solid ${C.border}`, borderRadius: "12px", padding: "20px 24px", width: "520px", maxWidth: "95vw", maxHeight: "82vh", display: "flex", flexDirection: "column" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" }}>
-          <div style={{ fontSize: "13px", fontWeight: 600, color: C.ink }}>🤖 AI Ticket-Reply Agent</div>
+          <div style={{ fontSize: "13px", fontWeight: 600, color: C.ink }}><BotIcon />AI Ticket-Reply Agent</div>
           <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", fontSize: "16px", color: C.faint }}>×</button>
         </div>
 
@@ -3920,7 +3921,7 @@ function AutoReplyRulesModal({ onClose }: { onClose: () => void }) {
     <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50, padding: "20px" }}>
       <div onClick={(e) => e.stopPropagation()} style={{ background: "#ffffff", border: `1px solid ${C.border}`, borderRadius: "12px", padding: "20px 24px", width: "620px", maxWidth: "95vw", maxHeight: "85vh", display: "flex", flexDirection: "column" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px" }}>
-          <div style={{ fontSize: "13px", fontWeight: 600, color: C.ink }}>⚡ NDR Auto-Reply</div>
+          <div style={{ fontSize: "13px", fontWeight: 600, color: C.ink }}><BoltIcon />NDR Auto-Reply</div>
           <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", fontSize: "16px", color: C.faint }}>×</button>
         </div>
 
@@ -4312,7 +4313,7 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
           callAll?.running ? (
             <span style={{ display: "inline-flex", alignItems: "center", gap: "10px" }}>
               <span style={{ fontSize: "12px", color: C.ink }}>
-                📞 {callAll.done} of {callAll.total} done{callAll.current ? ` · on call: ${callAll.current}` : ""}
+                <PhoneIcon />{callAll.done} of {callAll.total} done{callAll.current ? ` · on call: ${callAll.current}` : ""}
               </span>
               <button onClick={() => { stopCallAllRef.current = true; }} title="Stop dialling new customers; calls already in progress finish normally" style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: "6px", padding: "6px 12px", fontSize: "12px", fontWeight: 600, color: "#dc2f4a", cursor: "pointer" }}>
                 ■ Stop Call All
@@ -4320,16 +4321,16 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
             </span>
           ) : (
             <button onClick={runCallAll} disabled={loading || trackingLoading || callAllTargets.length === 0} style={btn(!loading && !trackingLoading && callAllTargets.length > 0)} title="AI agent calls each NDR customer in turn to arrange a re-delivery">
-              📞 AI Call All ({callAllTargets.length})
+              <PhoneIcon />AI Call All ({callAllTargets.length})
             </button>
           )
         )}
         <div style={{ display: "flex", gap: "8px" }}>
           <button onClick={() => setAiRulesOpen(true)} style={{ background: "none", border: `1px solid ${C.border}`, borderRadius: "6px", padding: "7px 14px", fontSize: "13px", color: "#4a54e1", cursor: "pointer" }}>
-            🤖 AI Rules
+            <BotIcon />AI Rules
           </button>
           <button onClick={() => setAutoReplyOpen(true)} style={{ background: "none", border: `1px solid ${C.border}`, borderRadius: "6px", padding: "7px 14px", fontSize: "13px", color: "#4a54e1", cursor: "pointer" }}>
-            ⚡ Auto-Reply
+            <BoltIcon />Auto-Reply
           </button>
           <button onClick={() => load(true)} disabled={loading} style={btn(!loading)}>{loading ? "Loading…" : "Refresh"}</button>
         </div>
@@ -4442,7 +4443,7 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
                           </div>
                           {aiCallingAvailable && o.order && (
                             <button onClick={() => setTranscriptOrder(o.order)} style={{ ...menuItem, width: "auto", alignSelf: "flex-start", display: "inline-block", border: `1px solid ${C.border}`, borderRadius: "6px", padding: "4px 10px", color: "#4a54e1" }}>
-                              📝 Call transcript
+                              <NoteIcon size={12} />Call transcript
                             </button>
                           )}
                           {rs?.msg && (
