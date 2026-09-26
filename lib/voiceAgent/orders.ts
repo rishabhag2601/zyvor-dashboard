@@ -101,3 +101,50 @@ export function deriveItemCategory(title: string | null | undefined): string {
   }
   return best?.word ?? "product";
 }
+
+// Spoken product name for the voice agent: "Zyvor" + main material + style
+// word + type + audience, e.g. "Black Onyx Signet Ring for Men – Stainless
+// Steel Statement Ring" → "Zyvor stainless steel signet ring for men". The
+// full Shopify title is long, and the agent read it in broken pieces on
+// #3481 (owner asked for short names, 2026-09-26). Material is searched in
+// the whole title, including the part after "–"/"|", because that is where
+// some titles keep it. First match in this list wins.
+const SPOKEN_MATERIALS: [RegExp, string][] = [
+  [/\b925 silver\b/, "silver"],
+  [/\btungsten\b/, "tungsten"],
+  [/\bstainless steel\b/, "stainless steel"],
+  [/\bsteel\b/, "steel"],
+  [/\bleatherite\b/, "leatherite"],
+  [/\blava\b/, "lava bead"],
+  [/\bhematite\b/, "hematite"],
+  [/\btiger eye\b/, "tiger eye"],
+  [/\blapis\b/, "lapis"],
+  [/\bpyrite\b/, "pyrite"],
+  [/\bturquoise\b/, "turquoise"],
+  [/\bmoss agate\b/, "moss agate"],
+  [/\bevil eye\b/, "evil eye"],
+  [/\bwood(en)?\b/, "wooden"],
+  [/\bsilver\b/, "silver"],
+  [/\bbead(ed)?\b/, "beaded"],
+];
+const SPOKEN_STYLES = ["signet", "cuff", "pendant", "rope chain", "cuban chain", "snake chain"];
+
+export function shortItemName(title: string | null | undefined): string {
+  if (!title) return "Zyvor product";
+  const clean = title.replace(/[^\x20-\x7E–|]/g, " ").replace(/\s+/g, " ").trim();
+  const lower = clean.toLowerCase();
+
+  let type: string = deriveItemCategory(clean);
+  if (type === "product") {
+    if (!/\bear cuff\b/.test(lower)) {
+      // Unknown type: use the title up to the first separator, as it is.
+      const head = clean.split(/\s[–|-]\s/)[0].replace(/^zyvor\s+/i, "");
+      return `Zyvor ${head}`;
+    }
+    type = "ear cuff";
+  }
+  const style = type === "ear cuff" ? undefined : SPOKEN_STYLES.find((s) => new RegExp(`\\b${s} ${type}\\b`).test(lower));
+  const material = SPOKEN_MATERIALS.find(([re]) => re.test(lower))?.[1];
+  const audience = /\bfor women\b/.test(lower) ? "for women" : /\b(for men|men'?s|mens)\b/.test(lower) ? "for men" : undefined;
+  return ["Zyvor", material, style, type, audience].filter(Boolean).join(" ");
+}

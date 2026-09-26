@@ -7,7 +7,7 @@ import {
   raiseReattemptTicket,
 } from "@/app/api/shipmozo/ndr";
 import { smGet, smOk, V1_PRIORITY } from "@/app/api/shipmozo/client";
-import { VOICE_AGENT_BRAND, findOrder, parseItemNames, deriveItemCategory, normalizeOrderName } from "./orders";
+import { VOICE_AGENT_BRAND, findOrder, parseItemNames, deriveItemCategory, shortItemName, normalizeOrderName } from "./orders";
 import { speakAmountDue } from "./format";
 import { logVoiceAgentEvent } from "./log";
 import { checkReattempt } from "./reattemptCheck";
@@ -178,6 +178,7 @@ export async function triggerNdrCall(orderNameRaw: string, opts: TriggerNdrCallO
     order_id: order.name,
     item_name: itemName,
     item_category: deriveItemCategory(itemName),
+    item_short_name: shortItemName(itemName),
     cod_amount: speakAmountDue(shipment?.paymentType ?? null, shipment?.codAmount ?? null),
     courier: ndr.courier ?? "the courier",
     ndr_reason: ndrReason,

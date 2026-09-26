@@ -1,5 +1,5 @@
 import { getDb } from "@/lib/db";
-import { VOICE_AGENT_BRAND, normalizeOrderName, parseItemNames, findOrder, deriveItemCategory } from "./orders";
+import { VOICE_AGENT_BRAND, normalizeOrderName, parseItemNames, findOrder, deriveItemCategory, shortItemName } from "./orders";
 import { speakAmountDue } from "./format";
 import { logVoiceAgentEvent } from "./log";
 
@@ -137,7 +137,13 @@ export async function triggerZyvorCall(orderIdRaw: string): Promise<TriggerCallR
     // delivery_state only goes to our own agent (likely-language hint, see
     // ~/voice-agent/language.py) — Sarvam 422s on any variable its console
     // doesn't declare, as happened with cod_amount.
-    const plivoVariables = shipment?.consigneeState ? { ...agentVariables, delivery_state: shipment.consigneeState } : agentVariables;
+    // item_short_name is the spoken product name (shortItemName). Plivo only,
+    // same reason as delivery_state.
+    const plivoVariables = {
+      ...agentVariables,
+      item_short_name: shortItemName(itemName),
+      ...(shipment?.consigneeState ? { delivery_state: shipment.consigneeState } : {}),
+    };
     return triggerViaPlivoAgent(agentUrl, agentSecret!, wUrl, order.name, userPhone, callAttempt, plivoVariables);
   }
 
