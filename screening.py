@@ -37,11 +37,20 @@ UNAVAILABLE_RE = re.compile(
     re.IGNORECASE,
 )
 
-REGREET_NOTE = (
-    "\n\n# RIGHT NOW\nThe phone assistant has put the call through: the REAL customer has just picked up. "
-    "They have heard NOTHING from you so far. Say your OPENING line now, in full, word for word, exactly as "
-    "written above, and nothing else."
-)
+def regreet_note(instructions: str) -> str:
+    """Instruction for the re-greeting, with the call's own opening line
+    quoted. Pointing at "your OPENING line" was not enough: on #2952
+    (2026-09-26) the model followed the screener's English instead ("Thanks.
+    The delivery partner tried...") and the customer never heard who was
+    calling."""
+    m = re.search(r"# OPENING[^\n]*\n\s*\"(.+?)\"", instructions, re.S)
+    opening = " ".join(m.group(1).split()) if m else None
+    say = f'exactly this, in Hindi, and nothing else: "{opening}"' if opening else \
+        "your OPENING line, in full, word for word, in Hindi, and nothing else"
+    return (
+        "\n\n# RIGHT NOW\nThe phone assistant has put the call through: the REAL customer has just picked up. "
+        f"They have heard NOTHING from you so far. Ignore the assistant's English. Say {say}"
+    )
 UNAVAILABLE_NOTE = (
     "\n\n# RIGHT NOW\nThe phone assistant says the customer is not available (or asks for a message). Say one "
     "short goodbye, in English, and call `end_call` with outcome \"unclear\"."
@@ -80,7 +89,7 @@ class ScreeningController:
             return "still_hold"
         self.on_hold = False
         logger.info(f"[screening] real person picked up ({text!r}) — saying the opening again")
-        await self.llm.screening_release(REGREET_NOTE)
+        await self.llm.screening_release(regreet_note(self.llm.base_instructions))
         return "regreet"
 
     async def on_speech_stopped(self) -> str:
@@ -92,5 +101,5 @@ class ScreeningController:
             return "none"
         self.on_hold = False
         logger.info("[screening] voice on the line during hold — real person picked up, saying the opening again")
-        await self.llm.screening_release(REGREET_NOTE)
+        await self.llm.screening_release(regreet_note(self.llm.base_instructions))
         return "regreet"
