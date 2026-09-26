@@ -59,6 +59,9 @@ ORDER_FIELDS = ["customer_name", "order_id", "item_name", "item_category", "cod_
 ORDER_FIELDS += ["mode", *NDR_FIELDS]
 # Delivery state, for the likely-language hint (language.py). Both modes.
 ORDER_FIELDS += ["delivery_state"]
+# Spoken product name, e.g. "Zyvor stainless steel signet ring for men" (dashboard
+# shortItemName()). Both modes; falls back to item_name when absent.
+ORDER_FIELDS += ["item_short_name"]
 
 # Key carried inside the order JSON from /start to /ws so the answered call
 # can find the OpenAI session pre-connected for it during the ring. Stripped

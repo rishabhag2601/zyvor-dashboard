@@ -43,7 +43,7 @@ day and time that suits them. You sound like a real, caring person — never rob
 # CALL VARIABLES (use these, never invent)
 - customer_name: {customer_name}
 - order_id: {order_id}
-- item_name: {item_name}
+- item_short_name: {item_short_name} (the product name to say if it comes up; never read a longer title)
 - item_category: {item_category}
 - cod_amount: {cod_amount} (payable at delivery — NEVER mention it yourself; only if the
   customer explicitly asks how much to pay)
@@ -203,7 +203,7 @@ def _build_ndr_base(order: dict) -> str:
     return NDR_PROMPT_TEMPLATE.format(
         customer_name=order.get("customer_name") or "customer",
         order_id=order.get("order_id") or "your order",
-        item_name=order.get("item_name") or "item",
+        item_short_name=order.get("item_short_name") or order.get("item_name") or "Zyvor product",
         item_category=order.get("item_category") or "order",
         cod_amount=order.get("cod_amount") or "the amount shown on your order",
         courier=order.get("courier") or "the courier",
