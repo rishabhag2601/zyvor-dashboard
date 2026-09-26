@@ -151,7 +151,8 @@ export function shortItemName(title: string | null | undefined): string {
 // Customer name as the agent should say it. Shopify names arrive as typed,
 // e.g. "FirozShaikh ." (#3480: the agent said "FirozShaikh . ji"). Drops
 // stray punctuation and digits, splits joined names at a lower-to-upper case
-// change ("FirozShaikh" -> "Firoz Shaikh"), and collapses spaces.
+// change ("FirozShaikh" -> "Firoz Shaikh"), collapses spaces, and drops
+// single letters and repeated words.
 export function speakableCustomerName(raw: string | null | undefined): string {
   const name = (raw ?? "")
     .replace(/[^\p{L}\p{M}\s'-]/gu, " ")
@@ -159,5 +160,14 @@ export function speakableCustomerName(raw: string | null | undefined): string {
     .replace(/(^|\s)['-]+|['-]+(?=\s|$)/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  return name || "Customer";
+  // Single letters and repeats read badly ("Mathew j ji", "Jk Jk ji",
+  // 2026-09-26): drop them, unless nothing else is left.
+  const seen = new Set<string>();
+  const parts = name.split(" ").filter((p) => {
+    const key = p.toLowerCase();
+    if (p.length < 2 || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return parts.join(" ") || name || "Customer";
 }
