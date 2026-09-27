@@ -23,7 +23,7 @@ import { getDb } from "../../../lib/db";
 import { THERMAL_PAGE_WIDTH_PT, THERMAL_PAGE_HEIGHT_PT } from "../../../lib/labelSize";
 import { WEBPAREX_BASE, WEBPAREX_PRIORITY, getWebparexToken, webparexFetch, defaultDateRange, floorDateFrom } from "./webparex-client";
 import { getOrderLabelInvoiceBatch } from "./order-management";
-import { buildPickListGrouped, renderPickListPdfPages } from "./pick-list";
+import { buildPickListGrouped, countByCourier, renderPickListPdfPages } from "./pick-list";
 
 // webparex's mode:"p1" label-cum-invoice PDF is A4, but the actual drawn
 // content only occupies the upper-left portion of that page — confirmed
@@ -488,11 +488,13 @@ export async function generateGroupedThermalPdf({
     const finalDoc = await PDFDocument.create();
     const countPerProduct = new Map<string, number>();
     const succeeded: { order: string | null; awb: string | null }[] = [];
+    const succeededCouriers: (string | null)[] = [];
     for (const order of flatOrders) {
       const page = order.awb ? pageByAwb.get(order.awb) : undefined;
       if (!page) continue; // already recorded in `failed` above
       await addThermalLabelPage(finalDoc, page);
       succeeded.push({ order: order.order, awb: order.awb });
+      succeededCouriers.push(order.courier);
       countPerProduct.set(order.product, (countPerProduct.get(order.product) ?? 0) + 1);
     }
 
@@ -521,7 +523,8 @@ export async function generateGroupedThermalPdf({
       const orderSequence = flatOrders.map((o) => o.order).filter((n): n is string => Boolean(n));
       const pickList = await buildPickListGrouped({ store, orderSequence });
       if (pickList.ok) {
-        await renderPickListPdfPages(finalDoc, pickList, STORES[store].name);
+        // Courier counts cover only orders whose label is in this PDF.
+        await renderPickListPdfPages(finalDoc, pickList, STORES[store].name, countByCourier(succeededCouriers));
       } else {
         console.error(`[print-labels] pick-list build failed, PDF will have labels only: ${pickList.error}`);
       }

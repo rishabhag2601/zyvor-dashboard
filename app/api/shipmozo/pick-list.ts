@@ -414,7 +414,28 @@ function wrapPdfText(font: PDFFont, text: string, size: number, maxWidth: number
   return lines;
 }
 
-export async function renderPickListPdfPages(destDoc: PDFDocument, result: PickListGroupedResult, brandLabel: string): Promise<void> {
+// Courier summary under the pick list: shipments per courier company, so
+// the pickup handover can be checked per courier. Grouped by the first word
+// of the panel's courier service name ("BlueDart Air-Prime 0.5 Kg" and
+// "Bluedart Surface Prime 0.5KG" both count as BlueDart), case-insensitive.
+// Orders with no courier on the panel row count as "Unknown", never dropped.
+export interface CourierCount {
+  courier: string;
+  count: number;
+}
+
+export function countByCourier(couriers: (string | null)[]): CourierCount[] {
+  const groups = new Map<string, CourierCount>();
+  for (const raw of couriers) {
+    const first = (raw ?? "").trim().split(/\s+/)[0] ?? "";
+    const key = first.toLowerCase() || "unknown";
+    if (!groups.has(key)) groups.set(key, { courier: first || "Unknown", count: 0 });
+    groups.get(key)!.count += 1;
+  }
+  return [...groups.values()].sort((a, b) => b.count - a.count || a.courier.localeCompare(b.courier));
+}
+
+export async function renderPickListPdfPages(destDoc: PDFDocument, result: PickListGroupedResult, brandLabel: string, courierCounts: CourierCount[] = []): Promise<void> {
   void brandLabel; // no title in the table-only layout — kept as a param for call-site compatibility
   const font = await destDoc.embedFont(StandardFonts.Helvetica);
   const bold = await destDoc.embedFont(StandardFonts.HelveticaBold);
@@ -469,5 +490,37 @@ export async function renderPickListPdfPages(destDoc: PDFDocument, result: PickL
     ensureSpace(PDF_META_SIZE + 4);
     page.drawText(`Skipped (no local order data): ${result.missingLocalData.join(", ")}`, { x: PDF_MARGIN, y: y - PDF_META_SIZE, size: PDF_META_SIZE, font, color: warn });
     y -= PDF_META_SIZE + 4;
+  }
+
+  if (courierCounts.length > 0) {
+    // Own 2-column table (Courier | Shipments) plus a Total row. Page breaks
+    // here start a fresh page without the item-table header.
+    const COL_COUNT_W = 60;
+    const COL_COURIER_W = PDF_CONTENT_WIDTH - COL_COUNT_W;
+    const rowHeight = PDF_LINE_HEIGHT + PDF_CELL_PAD * 2;
+    const fitOrNewPage = (h: number) => {
+      if (y - h < PDF_MARGIN) {
+        page = destDoc.addPage([PDF_PAGE_WIDTH, PDF_PAGE_HEIGHT]);
+        y = PDF_PAGE_HEIGHT - PDF_MARGIN;
+      }
+    };
+    const drawCourierRow = (courier: string, count: string, header: boolean) => {
+      fitOrNewPage(rowHeight);
+      const size = header ? PDF_HEADER_SIZE : PDF_BODY_SIZE;
+      const f = header ? bold : font;
+      const cells: [number, number, string][] = [[PDF_MARGIN, COL_COURIER_W, courier], [PDF_MARGIN + COL_COURIER_W, COL_COUNT_W, count]];
+      for (const [x, w, text] of cells) {
+        page.drawRectangle({ x, y: y - rowHeight, width: w, height: rowHeight, borderWidth: 0.6, borderColor: grid, color: header ? headerFill : undefined });
+        page.drawText(text, { x: x + PDF_CELL_PAD, y: y - PDF_CELL_PAD - size, size, font: f, color: ink });
+      }
+      y -= rowHeight;
+    };
+
+    const gap = 12;
+    fitOrNewPage(gap + rowHeight * 2);
+    y -= gap;
+    drawCourierRow("Courier", "Shipments", true);
+    for (const c of courierCounts) drawCourierRow(c.courier, String(c.count), false);
+    drawCourierRow("Total", String(courierCounts.reduce((sum, c) => sum + c.count, 0)), true);
   }
 }
