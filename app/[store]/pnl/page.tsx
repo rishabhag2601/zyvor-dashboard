@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, memo } from "react";
 import { useParams } from "next/navigation";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine, ResponsiveContainer, Cell,
@@ -102,6 +102,76 @@ function statusColor(status: string) {
     default: return "#4a5670";
   }
 }
+
+// Shipment list, memoized and capped. The list holds every shipment ever
+// synced (2,000+ and growing) and does not depend on the date range, so
+// rendering it in full on every range change froze the page for seconds: it
+// added ~29k DOM nodes, and each Recharts label measurement then forced a
+// layout of all of them. Now it re-renders only when shipments change, and
+// shows the first SHIPMENT_LIST_INITIAL rows until "Show all" is clicked.
+const SHIPMENT_LIST_INITIAL = 100;
+const ShipmentList = memo(function ShipmentList({ shipments, onDelete }: { shipments: Shipment[]; onDelete: (id: number) => void }) {
+  const [showAll, setShowAll] = useState(false);
+  if (shipments.length === 0) return null;
+  const visible = showAll ? shipments : shipments.slice(0, SHIPMENT_LIST_INITIAL);
+  return (
+    <>
+      <div style={{ overflowX: "auto", maxHeight: "280px", overflowY: "auto" }}>
+        <table style={{ width: "100%", borderCollapse: "collapse" }}>
+          <thead style={{ position: "sticky", top: 0, background: "#ffffff", zIndex: 10 }}>
+            <tr>
+              {["Shopify Order", "Order ID", "AWB", "Courier", "Ship Cost", "Status", "Last Synced", ""].map((h) => (
+                <th key={h} style={{ textAlign: "left", padding: "10px 14px", fontSize: "11px", fontWeight: 600, letterSpacing: "0.05em", textTransform: "uppercase", color: "#8a94aa", borderBottom: "1px solid #e6e9f1", whiteSpace: "nowrap" }}>
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {visible.map((s) => (
+              <tr key={s.id} style={{ borderBottom: "1px solid #e6e9f1" }}>
+                <td style={{ padding: "10px 14px", fontSize: "13px", color: "#101a33" }}>{s.shopifyOrderName ?? "—"}</td>
+                <td style={{ padding: "10px 14px", fontSize: "12px", color: "#4a5670", fontFamily: "monospace" }}>{s.trackingId}</td>
+                <td style={{ padding: "10px 14px", fontSize: "12px", color: "#4a5670", fontFamily: "monospace" }}>{s.awbNumber ?? "—"}</td>
+                <td style={{ padding: "10px 14px", fontSize: "12px", color: "#4a5670" }}>{s.courier ?? "—"}</td>
+                <td style={{ padding: "10px 14px", fontSize: "12px", color: s.shippingCost ? "#101a33" : "#8a94aa" }}>
+                  {s.shippingCost ? inr(s.shippingCost) : "—"}
+                </td>
+                <td style={{ padding: "10px 14px" }}>
+                  <span style={{ padding: "2px 8px", borderRadius: "4px", fontSize: "11px", fontWeight: 600, background: statusColor(s.status) + "22", color: statusColor(s.status) }}>
+                    {statusLabel(s.status)}
+                  </span>
+                </td>
+                <td style={{ padding: "10px 14px", fontSize: "11px", color: "#8a94aa", whiteSpace: "nowrap" }}>
+                  {s.lastSynced ? new Date(s.lastSynced).toLocaleDateString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "Never"}
+                </td>
+                <td style={{ padding: "10px 14px" }}>
+                  <button
+                    onClick={() => onDelete(s.id)}
+                    style={{ padding: "3px 8px", borderRadius: "4px", border: "1px solid #d6dbe6", background: "transparent", color: "#8a94aa", fontSize: "11px", cursor: "pointer" }}
+                  >
+                    Remove
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {!showAll && shipments.length > SHIPMENT_LIST_INITIAL && (
+        <div style={{ padding: "10px 18px", borderTop: "1px solid #e6e9f1", fontSize: "12px", color: "#4a5670" }}>
+          Showing {SHIPMENT_LIST_INITIAL} of {shipments.length} shipments.{" "}
+          <button
+            onClick={() => setShowAll(true)}
+            style={{ padding: 0, border: "none", background: "transparent", color: "#4a54e1", fontSize: "12px", fontWeight: 600, cursor: "pointer" }}
+          >
+            Show all
+          </button>
+        </div>
+      )}
+    </>
+  );
+});
 
 export default function PnLPage() {
   const params = useParams<{ store: string }>();
@@ -951,50 +1021,7 @@ export default function PnLPage() {
           )}
 
           {/* Shipment list */}
-          {shipments.length > 0 && (
-            <div style={{ overflowX: "auto", maxHeight: "280px", overflowY: "auto" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse" }}>
-                <thead style={{ position: "sticky", top: 0, background: "#ffffff", zIndex: 10 }}>
-                  <tr>
-                    {["Shopify Order", "Order ID", "AWB", "Courier", "Ship Cost", "Status", "Last Synced", ""].map((h) => (
-                      <th key={h} style={{ textAlign: "left", padding: "10px 14px", fontSize: "11px", fontWeight: 600, letterSpacing: "0.05em", textTransform: "uppercase", color: "#8a94aa", borderBottom: "1px solid #e6e9f1", whiteSpace: "nowrap" }}>
-                        {h}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {shipments.map((s) => (
-                    <tr key={s.id} style={{ borderBottom: "1px solid #e6e9f1" }}>
-                      <td style={{ padding: "10px 14px", fontSize: "13px", color: "#101a33" }}>{s.shopifyOrderName ?? "—"}</td>
-                      <td style={{ padding: "10px 14px", fontSize: "12px", color: "#4a5670", fontFamily: "monospace" }}>{s.trackingId}</td>
-                      <td style={{ padding: "10px 14px", fontSize: "12px", color: "#4a5670", fontFamily: "monospace" }}>{s.awbNumber ?? "—"}</td>
-                      <td style={{ padding: "10px 14px", fontSize: "12px", color: "#4a5670" }}>{s.courier ?? "—"}</td>
-                      <td style={{ padding: "10px 14px", fontSize: "12px", color: s.shippingCost ? "#101a33" : "#8a94aa" }}>
-                        {s.shippingCost ? inr(s.shippingCost) : "—"}
-                      </td>
-                      <td style={{ padding: "10px 14px" }}>
-                        <span style={{ padding: "2px 8px", borderRadius: "4px", fontSize: "11px", fontWeight: 600, background: statusColor(s.status) + "22", color: statusColor(s.status) }}>
-                          {statusLabel(s.status)}
-                        </span>
-                      </td>
-                      <td style={{ padding: "10px 14px", fontSize: "11px", color: "#8a94aa", whiteSpace: "nowrap" }}>
-                        {s.lastSynced ? new Date(s.lastSynced).toLocaleDateString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "Never"}
-                      </td>
-                      <td style={{ padding: "10px 14px" }}>
-                        <button
-                          onClick={() => handleDeleteShipment(s.id)}
-                          style={{ padding: "3px 8px", borderRadius: "4px", border: "1px solid #d6dbe6", background: "transparent", color: "#8a94aa", fontSize: "11px", cursor: "pointer" }}
-                        >
-                          Remove
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          <ShipmentList shipments={shipments} onDelete={handleDeleteShipment} />
 
           {/* Add new shipment */}
           <div style={{ padding: "14px 18px", borderTop: "1px solid #e6e9f1", display: "flex", gap: "8px", alignItems: "center" }}>
