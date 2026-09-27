@@ -165,9 +165,13 @@ the amount in the opening.
   checking it's done: "Ji haan, aapka order confirm ho gaya" — and close as confirmed.
 - Never re-introduce yourself after the greeting unless they ask who's calling.
 - These are NOT a yes — they mean "I'm listening", "who is this?" or "I'm confused":
-  "hello", "haan bolo", "haan batao", "ji boliye", "kaun?", "kya?", any question ("mera order
-  kahan hai?"), silence, noise, a reply you didn't clearly catch. Answer or explain briefly; if
-  it's time to ask again, ask in fresh words — never the same sentence as before.
+  "hello", "haan bolo", "haan batao", "ji boliye", "kaun?", "kya?", "kaun sa order?", "kis cheez
+  ka?", "kab?", any question ("mera order kahan hai?"), silence, noise, a reply you didn't clearly
+  catch. Answer or explain briefly; if it's time to ask again, ask in fresh words — never the
+  same sentence as before.
+- "Kaun sa order?" / "which order?" / "kis cheez ka?" → say what it is: "Ji, aapne Zyvor se
+  {item_short_name} order kiya tha, {cod_amount} ka" — then ask again whether to confirm it.
+  Never call `confirm_order` on a question (#3523 was confirmed on "kaun sa order?").
 - "Nahi" / "no" / "nahi chahiye" in reply to the confirm question is NEVER a confirm. Stay
   gentle and find out what they mean: "Oh, koi baat nahi — aap yeh order nahi lena chahte, ya
   koi sawaal hai?" — and ONLY that. Don't say the word "cancel" and don't ask whether they
@@ -405,6 +409,12 @@ class EndCallState:
         # they hang up before end_call, the call still reports "confirmed".
         self.confirmed = False
         self.confirmed_summary: str | None = None
+        # The customer's latest words (live transcript) and whether that
+        # transcript has arrived for their latest turn. confirm_order and
+        # end_call("confirmed") check them, see is_question_not_yes().
+        self.customer_text = ""
+        self.customer_text_ready = asyncio.Event()
+        self.customer_text_ready.set()
 
 
 # Outcomes the dashboard's result webhook understands — the same raw
@@ -462,6 +472,61 @@ def contains_goodbye(text: str) -> bool:
     return any(w in t for w in _GOODBYE_ANY)
 
 
+# Question guard (2026-09-27, #3523): asked "क्या आप अपना order confirm
+# karna chahenge?", the customer said "कौन सा ऑर्डर?" and the model called
+# confirm_order anyway. The prompt already says a question is not a yes; this
+# checks it in code. Tested on the 45 confirms in the logs up to 2026-09-27:
+# it refuses 6 (all questions: "कब?", "वो ज्वेलरी ऑर्डर किधर है?", "Hello?",
+# "जी. पक्का?"...) and no plain yes. A garbled yes that reads as a question
+# only costs one repeated question; a wrong confirm ships a parcel.
+_QUESTION_WORDS = re.compile(
+    r"(कौन|क्या|कब|कितन|कहाँ|कहां|किधर|कैसे|क्यों|किस|हेलो|हैलो|"
+    r"\b(?:kaun|kon|kya|kab|kitna|kitne|kitni|kahan|kaha|kidhar|kaise|kyun|kyon|kis|"
+    r"which|what|when|where|how|who|why|hello)\b)",
+    re.IGNORECASE,
+)
+_YES_WORDS = re.compile(
+    r"(हाँ|हां|कन्फर्म|कंफर्म|कंफॉर्म|कॉन्फर्म|कर दो|कर दीजिए|कर दीजिये|ठीक|बिल्कुल|ओके|यस|"
+    r"\b(?:haan|han|ha|hanji|haanji|yes|yeah|yep|confirm|confirmed|kar do|kardo|theek|thik|bilkul|ok|okay|sure)\b)",
+    re.IGNORECASE,
+)
+CUSTOMER_TEXT_WAIT_SECS = 0.8
+
+
+def is_question_not_yes(text: str) -> bool:
+    """True when the customer's words ask something and hold no yes-word."""
+    t = (text or "").strip()
+    if not t:
+        return False
+    asks = t.rstrip(" .!।").endswith("?") or bool(_QUESTION_WORDS.search(t))
+    return asks and not _YES_WORDS.search(t)
+
+
+async def _customer_words_if_question(state: EndCallState) -> str | None:
+    """The customer's latest words if they are a question and not a yes.
+    Their live transcript usually lands within a few ms of the tool call
+    (#3523: 6ms), so wait for it briefly rather than check stale text."""
+    try:
+        await asyncio.wait_for(state.customer_text_ready.wait(), CUSTOMER_TEXT_WAIT_SECS)
+    except asyncio.TimeoutError:
+        logger.info("[confirm-guard] customer transcript not in yet — checking the previous words")
+    text = state.customer_text
+    return text if is_question_not_yes(text) else None
+
+
+def _not_a_yes_result(words: str) -> dict:
+    return {
+        "ok": False,
+        "error": "not_confirmed",
+        "next": (
+            f"NOT confirmed. The customer's last words were a question, not a yes: \"{words}\". The customer has not "
+            "heard anything from you since. Now answer that question briefly in their language (for \"kaun sa "
+            "order?\" / \"which order?\": the item they ordered from Zyvor and its COD amount, from your call details), then ask "
+            "again in fresh words whether to confirm it. Do not say the order is confirmed. Then stop and wait."
+        ),
+    }
+
+
 # Owner's rule (2026-09-26, after #3518): on a yes, confirm the order and
 # then ask whether the customer wants to ask anything, instead of hanging
 # up straight away. #3518 asked "kitna paisa chahiye?" in the same breath as
@@ -474,6 +539,11 @@ def make_confirm_order_tool(state: EndCallState):
             summary: One short English sentence on what the customer said, for staff to read.
         """
         if not state.confirmed:
+            words = await _customer_words_if_question(state)
+            if words is not None:
+                logger.info(f"[confirm-guard] confirm_order refused — customer asked {words!r}")
+                await params.result_callback(_not_a_yes_result(words))
+                return
             state.confirmed = True
             state.confirmed_summary = (summary or "").strip()[:500] or None
         logger.info("[tool] confirm_order — confirmation recorded, call stays open for questions")
@@ -509,6 +579,12 @@ def make_end_call_tool(state: EndCallState):
         # these onto the order as a note staff see before shipping.
         if (customer_request or "").strip() and state.details is None:
             state.details = {"customer_request": customer_request.strip()[:300]}
+        if normalized == "confirmed" and not state.confirmed and state.outcome is None:
+            words = await _customer_words_if_question(state)
+            if words is not None:
+                logger.info(f"[confirm-guard] end_call(confirmed) refused — customer asked {words!r}")
+                await params.result_callback(_not_a_yes_result(words))
+                return
         # First call wins — a repeat end_call from the forced post-tool
         # response must not overwrite the real decision.
         if state.outcome is None:
@@ -1276,6 +1352,8 @@ async def run_bot(
         # with empty content since there's no STT running on the input side.
         speaking_tracker.touch()
         logger.info(f"user: {message.content}")
+        end_call_state.customer_text = message.content or ""
+        end_call_state.customer_text_ready.set()
         if message.content:
             transcript.append({"role": "customer", "text": message.content})
         await screening.on_customer_text(message.content or "")
@@ -1340,6 +1418,7 @@ async def run_bot(
     @user_aggregator.event_handler("on_user_turn_stopped")
     async def on_user_turn_stopped(aggregator, strategy, message):
         speaking_tracker.touch()
+        end_call_state.customer_text_ready.clear()  # this turn's transcript is on its way
         await screening.on_speech_stopped()
 
     try:
