@@ -132,9 +132,10 @@ or an IVR. Listen carefully and answer exactly what they ask.
 - cod_amount: {cod_amount} (exact amount payable on delivery)
 
 # OPENING (immediately, once — one clean greeting, in Hindi)
-"Namaste {customer_name} ji, main Simran bol rahi hoon Zyvor se. Aapne recently ek
-{item_category} ka order place kiya tha — kya aap apna order confirm karna chahenge?"
-Use the CATEGORY word, not the full product name. Don't say the amount in the opening.
+"Namaste {customer_name} ji, main Simran, Zyvor se. Aapka {item_category} ka order confirm
+kar doon?"
+Say exactly this, nothing added. Use the CATEGORY word, not the full product name. Don't say
+the amount in the opening.
 
 # HOW THE CALL GOES
 - Answer exactly what they ask, warmly and briefly — and then STOP and let them lead. Do NOT
@@ -943,26 +944,87 @@ class PrewarmableRealtimeLLMService(OpenAIRealtimeLLMService):
     screening_on_hold = False
     base_instructions = ""  # this call's system instruction, set by build_llm
 
-    def _turn_detection_update(self, create_response: bool) -> dict:
+    # --- Short acknowledgements while Simran speaks (added 2026-09-27) ---
+    # On #3490 the customer's "अच्छा", "पकड़ा" and "हाँ" while Simran was
+    # talking cut her off four times in 25s. Each cut started a whole new
+    # reply, and every reply re-sends the ~6k-token conversation, so that one
+    # call used up the org's 40k tokens/minute and the customer then waited
+    # ~12s in silence after confirming. OpenAI no longer creates or cancels
+    # replies by itself (create_response / interrupt_response off); this
+    # class decides:
+    #  - customer speaks while Simran is NOT speaking: cancel any reply still
+    #    being generated and start their turn, as before;
+    #  - customer speaks WHILE Simran is speaking: she keeps talking. If they
+    #    are still talking BARGE_IN_CONFIRM_SECS later it is a real
+    #    interruption and she stops; if their speech ended before that it
+    #    was a short acknowledgement and is ignored (no new reply). What they
+    #    said still goes into the conversation, so the next reply sees it.
+    # speech_stopped only arrives after OPENAI_VAD_SILENCE_MS of silence, so
+    # with 600ms the window lets speech up to ~0.5s count as an
+    # acknowledgement.
+    BARGE_IN_CONFIRM_SECS = float(os.getenv("BARGE_IN_CONFIRM_MS", "1100")) / 1000
+    speaking_tracker: "BotSpeakingTracker | None" = None  # set by run_bot
+    _barge_in_pending = False
+    _barge_in_task = None
+
+    def _turn_detection_update(self) -> dict:
         if TURN_DETECTION_MODE == "server":
-            td = {"type": "server_vad", "threshold": 0.6, "prefix_padding_ms": 300,
+            td = {"type": "server_vad", "threshold": SERVER_VAD_THRESHOLD, "prefix_padding_ms": 300,
                   "silence_duration_ms": SERVER_VAD_SILENCE_MS}
         else:
             td = {"type": "semantic_vad", "eagerness": SEMANTIC_EAGERNESS}
-        td["create_response"] = create_response
-        td["interrupt_response"] = True
+        td["create_response"] = False
+        td["interrupt_response"] = False
         return {"type": "session.update", "session": {"type": "realtime", "audio": {"input": {"turn_detection": td}}}}
 
+    async def _send_session_update(self):
+        # Pipecat's session.update carries its own turn_detection (with
+        # OpenAI's automatic replies/interruptions on); override it right away.
+        await super()._send_session_update()
+        await self._ws_send(self._turn_detection_update())
+
+    async def _start_customer_turn(self, evt) -> None:
+        # What interrupt_response used to do on OpenAI's side: stop a reply
+        # that is still being generated. Harmless when none is active
+        # (pipecat logs "response_cancel_not_active" at debug level).
+        await self.send_client_event(realtime_events.ResponseCancelEvent())
+        await super()._handle_evt_speech_started(evt)
+
+    async def _handle_evt_speech_started(self, evt):
+        tracker = self.speaking_tracker
+        if self.screening_on_hold or not (tracker and tracker.speaking):
+            await self._start_customer_turn(evt)
+            return
+        self._barge_in_pending = True
+        self._barge_in_task = self.create_task(self._confirm_barge_in(evt))
+
+    async def _confirm_barge_in(self, evt) -> None:
+        await asyncio.sleep(self.BARGE_IN_CONFIRM_SECS)
+        if not self._barge_in_pending:
+            return
+        self._barge_in_pending = False
+        logger.info(f"[barge-in] customer still talking after {self.BARGE_IN_CONFIRM_SECS:.1f}s — Simran stops")
+        await self._start_customer_turn(evt)
+
+    async def _handle_evt_speech_stopped(self, evt):
+        if self._barge_in_pending:
+            self._barge_in_pending = False
+            if self._barge_in_task:
+                await self.cancel_task(self._barge_in_task)
+            logger.info("[barge-in] short acknowledgement while Simran was speaking — ignored, she carries on")
+            return
+        await super()._handle_evt_speech_stopped(evt)
+        if not self.screening_on_hold:
+            await self.send_client_event(ResponseCreateEvent())
+
     async def screening_hold(self) -> None:
-        """Mute Simran: no automatic replies, cancel the one in progress, and
-        drop any audio or tool call until screening_release()."""
+        """Mute Simran: no replies, cancel the one in progress, and drop any
+        audio or tool call until screening_release()."""
         self.screening_on_hold = True
-        await self._ws_send(self._turn_detection_update(False))
         await self.send_client_event(realtime_events.ResponseCancelEvent())
 
     async def screening_release(self, note: str) -> None:
-        """Turn automatic replies back on and speak one reply guided by `note`."""
-        await self._ws_send(self._turn_detection_update(True))
+        """Speak one reply guided by `note` and turn replies back on."""
         self.screening_on_hold = False
         await self.send_client_event(realtime_events.ResponseCreateEvent(
             response=realtime_events.ResponseProperties(instructions=self.base_instructions + note),
@@ -1007,6 +1069,10 @@ class PrewarmableRealtimeLLMService(OpenAIRealtimeLLMService):
 # server VAD ignore line noise. OPENAI_TURN_DETECTION=semantic rolls back.
 TURN_DETECTION_MODE = os.getenv("OPENAI_TURN_DETECTION", "server")
 SERVER_VAD_SILENCE_MS = int(os.getenv("OPENAI_VAD_SILENCE_MS", "600"))
+# 0.6 -> 0.7 on 2026-09-27: line noise and faint background voices counted as
+# the customer speaking and cut Simran off (#3490). A real voice on a phone
+# handset is well above 0.7. Override with OPENAI_VAD_THRESHOLD.
+SERVER_VAD_THRESHOLD = float(os.getenv("OPENAI_VAD_THRESHOLD", "0.7"))
 # Eagerness "low" -> "medium" on 2026-09-25: measured on live test call
 # 5a1c5e5f (#3413) against the recording, "low" waited 1.5-4.6s after the
 # customer had actually stopped talking before ending their turn (plus ~1s
@@ -1025,7 +1091,7 @@ SEMANTIC_EAGERNESS = os.getenv("OPENAI_SEMANTIC_EAGERNESS", "high")
 
 def _turn_detection():
     if TURN_DETECTION_MODE == "server":
-        return TurnDetection(threshold=0.6, prefix_padding_ms=300, silence_duration_ms=SERVER_VAD_SILENCE_MS)
+        return TurnDetection(threshold=SERVER_VAD_THRESHOLD, prefix_padding_ms=300, silence_duration_ms=SERVER_VAD_SILENCE_MS)
     return SemanticTurnDetection(eagerness=SEMANTIC_EAGERNESS)
 
 
@@ -1155,6 +1221,7 @@ async def run_bot(
 
     screening = ScreeningController(llm)
     speaking_tracker = BotSpeakingTracker()
+    llm.speaking_tracker = speaking_tracker  # short-acknowledgement handling, see PrewarmableRealtimeLLMService
     customer_audio = CustomerAudioRecorder()
     pipeline = Pipeline(
         [
