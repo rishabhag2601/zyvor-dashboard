@@ -1020,6 +1020,8 @@ async function syncPickupPendingReconcile() {
       awbNumber: row.awb_number,
       courier: row.courier || undefined,
       shimozoInternalId: row.id || undefined,
+      // Pickup warehouse, for the Print Labels warehouse filter.
+      warehouseId: row.warehouse_detail?.id ? String(row.warehouse_detail.id) : undefined,
     };
     let count = 0;
     if (row.order_id) {

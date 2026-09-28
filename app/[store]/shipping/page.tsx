@@ -4660,6 +4660,8 @@ function OutForDeliveryTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: str
 
 /* ─────────────────────────── Print Labels ─────────────────────────── */
 
+const WAREHOUSE_FILTER_KEY = "print-labels:warehouse";
+
 interface PrintLabelsSummary {
   total: number;
   products: { name: string; count: number }[];
@@ -4723,6 +4725,14 @@ function PrintLabelsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string
   // Part 2 — "Not Printed" is the default/prominent view so the common
   // action (print only what's new) needs no extra clicks.
   const [printFilter, setPrintFilter] = useState<"not_printed" | "printed" | "all">("not_printed");
+  // Pickup warehouse filter: orders ship from more than one warehouse, and
+  // each warehouse prints only its own labels. "all", a Shipmozo warehouse
+  // id, or "none" (warehouse not known yet). Remembered per browser, since
+  // each warehouse prints from its own computer.
+  const [warehouseFilter, setWarehouseFilterState] = useState<string>("all");
+  useEffect(() => {
+    try { const v = localStorage.getItem(WAREHOUSE_FILTER_KEY); if (v) setWarehouseFilterState(v); } catch {}
+  }, []);
 
   // DB-first (2026-08-26 rebuild) — this GET makes ZERO external calls. The
   // pickup-pending set is kept fresh by a background cron stage
@@ -4742,6 +4752,8 @@ function PrintLabelsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string
         setLastSyncedAt(d.lastSyncedAt ?? null);
         // Default selection = the not-printed subset (the common action is
         // "print only what's new") — user can still tick/untick freely.
+        // Rows of other warehouses may be ticked here; selectedRows below
+        // only ever takes the chosen warehouse's.
         setSelectedIds(new Set(d.rows.filter((row: ManagedOrderRow) => !row.labelPrinted).map((row: ManagedOrderRow) => row.id)));
       }
     } catch {
@@ -4772,9 +4784,34 @@ function PrintLabelsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string
 
   const patchRow = (id: number, patch: Partial<ManagedOrderRow>) => setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
 
-  const notPrintedCount = rows.filter((r) => !r.labelPrinted).length;
-  const printedCount = rows.length - notPrintedCount;
-  const visibleRows = rows.filter((r) => (printFilter === "not_printed" ? !r.labelPrinted : printFilter === "printed" ? r.labelPrinted : true));
+  const inWarehouse = (r: ManagedOrderRow) => warehouseFilter === "all" || (warehouseFilter === "none" ? !r.warehouseId : r.warehouseId === warehouseFilter);
+  const warehouseOptions = (() => {
+    const m = new Map<string, { label: string; count: number }>();
+    for (const r of rows) {
+      if (r.labelPrinted) continue; // count what still needs printing
+      const key = r.warehouseId ?? "none";
+      const cur = m.get(key) ?? { label: r.warehouseName ?? "Warehouse not known yet", count: 0 };
+      cur.count++;
+      m.set(key, cur);
+    }
+    if (warehouseFilter !== "all" && !m.has(warehouseFilter)) {
+      const r = rows.find((x) => (x.warehouseId ?? "none") === warehouseFilter);
+      m.set(warehouseFilter, { label: r?.warehouseName ?? (warehouseFilter === "none" ? "Warehouse not known yet" : `Warehouse ${warehouseFilter}`), count: 0 });
+    }
+    return [...m.entries()].sort((a, b) => b[1].count - a[1].count);
+  })();
+  const warehouseRows = rows.filter(inWarehouse);
+  const notPrintedCount = warehouseRows.filter((r) => !r.labelPrinted).length;
+  const printedCount = warehouseRows.length - notPrintedCount;
+  const visibleRows = warehouseRows.filter((r) => (printFilter === "not_printed" ? !r.labelPrinted : printFilter === "printed" ? r.labelPrinted : true));
+  // Picking a warehouse re-selects its not-printed orders only, so nothing
+  // from another warehouse can stay ticked out of sight.
+  const setWarehouseFilter = (v: string) => {
+    setWarehouseFilterState(v);
+    try { localStorage.setItem(WAREHOUSE_FILTER_KEY, v); } catch {}
+    const match = (r: ManagedOrderRow) => v === "all" || (v === "none" ? !r.warehouseId : r.warehouseId === v);
+    setSelectedIds(new Set(rows.filter((r) => match(r) && !r.labelPrinted).map((r) => r.id)));
+  };
 
   const toggleRow = (id: number) => setSelectedIds((prev) => {
     const next = new Set(prev);
@@ -4790,10 +4827,11 @@ function PrintLabelsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string
     return next;
   });
 
-  const selectedRows = rows.filter((r) => selectedIds.has(r.id));
+  // Only orders of the chosen warehouse ever go to labels/manifest.
+  const selectedRows = warehouseRows.filter((r) => selectedIds.has(r.id));
   const selectedOrderNames = selectedRows.map((r) => r.shopifyOrderName).filter((n): n is string => Boolean(n));
   const selectedShipmentIds = selectedRows.map((r) => r.id);
-  const nothingSelected = selectedIds.size === 0;
+  const nothingSelected = selectedRows.length === 0;
 
   const loadSummary = useCallback(async () => {
     if (!dateFrom || !dateTo) return; // shared range not resolved yet (first paint) — wait rather than double-fetch
@@ -4911,7 +4949,21 @@ Pickup-pending list is pulled live from the panel and reconciled into our DB on 
 
       <div style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: "12px", padding: "18px", marginBottom: "18px" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px", flexWrap: "wrap", gap: "8px" }}>
-          <span style={{ fontSize: "13px", fontWeight: 600, color: C.ink }}>Bulk Actions — {rowsLoading ? "…" : `${selectedIds.size} of ${rows.length} selected`}</span>
+          <span style={{ fontSize: "13px", fontWeight: 600, color: C.ink }}>Bulk Actions — {rowsLoading ? "…" : `${selectedRows.length} of ${warehouseRows.length} selected`}</span>
+          <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12px", color: C.dim }}>
+            Ship from
+            <select
+              value={warehouseFilter}
+              onChange={(e) => setWarehouseFilter(e.target.value)}
+              disabled={generating || manifestBulkBusy}
+              style={{ padding: "6px 10px", borderRadius: "8px", border: `1px solid ${C.fieldBorder}`, background: C.field, color: C.ink, fontSize: "12px" }}
+            >
+              <option value="all">All warehouses ({rows.filter((r) => !r.labelPrinted).length} to print)</option>
+              {warehouseOptions.map(([id, o]) => (
+                <option key={id} value={id}>{o.label} ({o.count} to print)</option>
+              ))}
+            </select>
+          </label>
         </div>
         {rowsErr && <Note kind="err">{rowsErr}</Note>}
         {manifestBulkMsg && <Note kind={manifestBulkMsg.kind}>{manifestBulkMsg.text}</Note>}
@@ -4922,10 +4974,10 @@ Pickup-pending list is pulled live from the panel and reconciled into our DB on 
           <button onClick={generate} disabled={generating || nothingSelected} style={btn(!generating && !nothingSelected)}>
             {generating
               ? (progress ? `Fetching labels… (${progress.done}/${progress.total})` : "Starting…")
-              : printFilter === "not_printed" ? `Generate Labels (Not Printed) (${selectedIds.size})` : `Generate Labels (${selectedIds.size})`}
+              : printFilter === "not_printed" ? `Generate Labels (Not Printed) (${selectedRows.length})` : `Generate Labels (${selectedRows.length})`}
           </button>
           <button onClick={generateManifestBulk} disabled={manifestBulkBusy || nothingSelected} style={btn(!manifestBulkBusy && !nothingSelected)}>
-            {manifestBulkBusy ? "Generating…" : `Generate Manifest (${selectedIds.size})`}
+            {manifestBulkBusy ? "Generating…" : `Generate Manifest (${selectedRows.length})`}
           </button>
         </div>
       </div>
@@ -4984,7 +5036,7 @@ Pickup-pending list is pulled live from the panel and reconciled into our DB on 
 
       <OrderManagementSection
         rows={visibleRows}
-        totalRows={rows.length}
+        totalRows={warehouseRows.length}
         loading={rowsLoading}
         err={rowsErr}
         warn={rowsWarn}
@@ -4992,7 +5044,7 @@ Pickup-pending list is pulled live from the panel and reconciled into our DB on 
         refreshing={refreshing}
         lastSyncedAt={lastSyncedAt}
         patchRow={patchRow}
-        selectedIds={selectedIds}
+        selectedIds={new Set(selectedRows.map((r) => r.id))}
         onToggleRow={toggleRow}
         onToggleAll={toggleAll}
         printFilter={printFilter}
@@ -5023,6 +5075,8 @@ interface ManagedOrderRow {
   orderDate: string | null;
   labelPrinted: boolean; // AWB-aware: false again after a re-book even if labelPrintedAt is still set server-side
   labelPrintedAt: string | null;
+  warehouseId: string | null; // pickup warehouse (Shipmozo id), from the pickup-pending reconcile
+  warehouseName: string | null;
 }
 
 interface InvoiceProduct { id: number | string; name?: string; hsn?: string; gst?: string }

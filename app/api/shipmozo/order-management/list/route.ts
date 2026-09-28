@@ -68,6 +68,11 @@ export async function GET(req: NextRequest) {
     : [];
   const orderMap = Object.fromEntries(orders.map((o) => [o.name, o]));
 
+  // Pickup warehouse names for the Print Labels warehouse filter. The
+  // Warehouse table is the cache GET /api/shipmozo/warehouses keeps.
+  const warehouses = await db.warehouse.findMany({ where: { brand }, select: { shipmozoId: true, addressTitle: true, city: true } });
+  const warehouseName = Object.fromEntries(warehouses.map((w) => [w.shipmozoId, [w.addressTitle, w.city].filter(Boolean).join(", ")]));
+
   const rows = shipments.map((s) => {
     const o = s.shopifyOrderName ? orderMap[s.shopifyOrderName] : undefined;
     // A re-book (cancel + rebook under a new AWB) must NOT read as
@@ -91,6 +96,8 @@ export async function GET(req: NextRequest) {
       orderDate: s.orderDate,
       labelPrinted,
       labelPrintedAt: labelPrinted ? s.labelPrintedAt : null,
+      warehouseId: s.warehouseId,
+      warehouseName: s.warehouseId ? (warehouseName[s.warehouseId] ?? `Warehouse ${s.warehouseId}`) : null,
     };
   });
 

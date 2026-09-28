@@ -147,6 +147,7 @@ export interface PickupPendingRow {
   product_name?: string;
   courier?: string;
   buyer_detail?: WebparexBuyerDetail;
+  warehouse_detail?: { id?: number | string; address_title?: string; city?: string }; // pickup warehouse — stored as Shipment.warehouseId for the Print Labels warehouse filter
 }
 
 interface PickupPendingResponse {
@@ -223,6 +224,7 @@ export async function reconcilePickupPendingToDb(store: StoreId, rows: PickupPen
       awbNumber: row.awb_number,
       courier: row.courier || undefined,
       shimozoInternalId: row.id || undefined,
+      warehouseId: row.warehouse_detail?.id ? String(row.warehouse_detail.id) : undefined,
     };
     let count = 0;
     if (row.order_id) {
