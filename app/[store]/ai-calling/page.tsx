@@ -25,6 +25,8 @@ interface AiCallableOrder {
   lastCalledAt: string | null;
 }
 
+const EXCLUDED_KEY = "ai-calling:excluded";
+
 interface CallAllStatus {
   run: {
     id: string;
@@ -194,7 +196,7 @@ export default function AiCallingPage() {
   const handleCallAll = async () => {
     const res = await fetch("/api/ai-calling/call-all", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ orderNames: columns.map((o) => o.orderName) }),
+      body: JSON.stringify({ orderNames: selected.map((o) => o.orderName) }),
     }).then((x) => x.json());
     if (!res.ok) setMsg({ kind: "err", text: res.error ?? "Could not start Call All" });
     pollCallAll();
@@ -207,6 +209,28 @@ export default function AiCallingPage() {
 
   // The list and Call All both follow the Attempts filter.
   const columns = useMemo(() => orders.filter((o) => matchesAttempts(o.attempts, attemptsChoice)), [orders, attemptsChoice]);
+  // Every order is ticked by default; unticking excludes it from Call All
+  // (e.g. a customer staff already spoke to). Remembered in this browser.
+  const [excluded, setExcluded] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    try { setExcluded(new Set(JSON.parse(localStorage.getItem(EXCLUDED_KEY) ?? "[]"))); } catch {}
+  }, []);
+  const saveExcluded = (next: Set<string>) => {
+    setExcluded(next);
+    try { localStorage.setItem(EXCLUDED_KEY, JSON.stringify([...next])); } catch {}
+  };
+  const toggleExcluded = (orderName: string) => {
+    const next = new Set(excluded);
+    if (next.has(orderName)) next.delete(orderName); else next.add(orderName);
+    saveExcluded(next);
+  };
+  const selected = useMemo(() => columns.filter((o) => !excluded.has(o.orderName)), [columns, excluded]);
+  const allTicked = columns.length > 0 && selected.length === columns.length;
+  const toggleAll = () => {
+    const next = new Set(excluded);
+    for (const o of columns) { if (allTicked) next.add(o.orderName); else next.delete(o.orderName); }
+    saveExcluded(next);
+  };
 
   return (
     <div style={{ padding: "28px", maxWidth: "1200px", margin: "0 auto" }}>
@@ -246,7 +270,7 @@ export default function AiCallingPage() {
 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
         <div style={{ fontSize: "12px", color: C.dim }}>
-          {columns.length} order{columns.length !== 1 ? "s" : ""} need calling{attemptsChoice.length > 0 ? ` (of ${orders.length})` : ""}
+          {columns.length} order{columns.length !== 1 ? "s" : ""} need calling{attemptsChoice.length > 0 ? ` (of ${orders.length})` : ""}{columns.length - selected.length > 0 ? ` · ${columns.length - selected.length} excluded` : ""}
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
         <AttemptsFilter counts={orders.map((o) => o.attempts)} value={attemptsChoice} onChange={setAttemptsChoice} disabled={running} />
@@ -260,15 +284,15 @@ export default function AiCallingPage() {
         ) : (
           <button
             onClick={handleCallAll}
-            disabled={!enabled || columns.length === 0}
+            disabled={!enabled || selected.length === 0}
             style={{
               padding: "8px 16px", borderRadius: "8px", border: "none", fontSize: "12px", fontWeight: 700,
-              background: !enabled || columns.length === 0 ? C.fieldBorder : C.accent,
-              color: !enabled || columns.length === 0 ? C.faint : "#fff",
-              cursor: !enabled || columns.length === 0 ? "default" : "pointer",
+              background: !enabled || selected.length === 0 ? C.fieldBorder : C.accent,
+              color: !enabled || selected.length === 0 ? C.faint : "#fff",
+              cursor: !enabled || selected.length === 0 ? "default" : "pointer",
             }}
           >
-            {`Call All (${columns.length})`}
+            {selected.length === columns.length ? `Call All (${columns.length})` : `Call Selected (${selected.length} of ${columns.length})`}
           </button>
         )}
         </div>
@@ -280,6 +304,9 @@ export default function AiCallingPage() {
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px", minWidth: "760px" }}>
           <thead>
             <tr style={{ background: C.field, borderBottom: `1px solid ${C.border}` }}>
+              <th style={{ padding: "10px 0 10px 12px", width: "28px" }}>
+                <input type="checkbox" checked={allTicked} onChange={toggleAll} disabled={running || columns.length === 0} title={allTicked ? "Exclude all" : "Include all"} style={{ cursor: "pointer", accentColor: C.accent }} />
+              </th>
               {["Order", "Customer", "Phone", "Item", "COD Amount", "Attempts", "Last Outcome", "Last Called", ""].map((h) => (
                 <th key={h} style={{ padding: "10px 12px", textAlign: "left", color: C.faint, fontWeight: 600, whiteSpace: "nowrap" }}>{h}</th>
               ))}
@@ -287,14 +314,17 @@ export default function AiCallingPage() {
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={9} style={{ padding: "28px", textAlign: "center", color: C.faint }}>Loading…</td></tr>
+              <tr><td colSpan={10} style={{ padding: "28px", textAlign: "center", color: C.faint }}>Loading…</td></tr>
             ) : columns.length === 0 ? (
-              <tr><td colSpan={9} style={{ padding: "28px", textAlign: "center", color: C.faint }}>Nothing needs calling right now.</td></tr>
+              <tr><td colSpan={10} style={{ padding: "28px", textAlign: "center", color: C.faint }}>Nothing needs calling right now.</td></tr>
             ) : columns.map((o) => {
               const label = formatAiCallLabel({ outcome: o.lastOutcome, attempts: o.attempts, outcomeAttempt: null });
               const cancelled = isAiCancelled(o.lastOutcome);
               return (
-                <tr key={o.orderName} style={{ borderBottom: `1px solid ${C.border}`, cursor: "pointer" }} onClick={() => setDrawerOrder(o.orderName)}>
+                <tr key={o.orderName} style={{ borderBottom: `1px solid ${C.border}`, cursor: "pointer", opacity: excluded.has(o.orderName) ? 0.5 : 1 }} onClick={() => setDrawerOrder(o.orderName)}>
+                  <td style={{ padding: "10px 0 10px 12px" }} onClick={(e) => e.stopPropagation()}>
+                    <input type="checkbox" checked={!excluded.has(o.orderName)} onChange={() => toggleExcluded(o.orderName)} disabled={running} title="Include in Call All" style={{ cursor: "pointer", accentColor: C.accent }} />
+                  </td>
                   <td style={{ padding: "10px 12px", fontWeight: 600, color: C.ink }}>{o.orderName}</td>
                   <td style={{ padding: "10px 12px", color: C.dim }}>{o.customerName ?? "—"}</td>
                   <td style={{ padding: "10px 12px", color: C.dim, fontFamily: "monospace", fontSize: "11px" }}>{o.phone ?? "—"}</td>
