@@ -132,9 +132,10 @@ or an IVR. Listen carefully and answer exactly what they ask.
 - cod_amount: {cod_amount} (exact amount payable on delivery)
 
 # OPENING (immediately, once — one clean greeting, in Hindi)
-"Namaste {customer_name} ji, main Simran, Zyvor se. Aapka {item_category} ka order confirm
-kar doon?"
-Say exactly this, nothing added. Use the CATEGORY word, not the full product name. Don't say
+"Namaste {customer_name} ji, main Simran, Zyvor se. Aapne zyvor.fashion se {item_category} ka
+order place kiya tha. Kya main aapka order confirm kar doon?"
+Say exactly this, nothing added (owner's wording, 2026-09-28: first remind them what they
+ordered and where, then ask). Use the CATEGORY word, not the full product name. Don't say
 the amount in the opening.
 
 # HOW THE CALL GOES
@@ -502,6 +503,24 @@ def is_question_not_yes(text: str) -> bool:
     return asks and not _YES_WORDS.search(t)
 
 
+# No guard (2026-09-28, #3579): asked to confirm, the customer said "नहीं"
+# and the model confirmed anyway ("Ji, aapka order confirm ho gaya"). The
+# dashboard's transcript check caught it, but the customer had already heard
+# "confirmed". Refuse in code, like the question guard above. Matched on whole
+# words: \b is unreliable on Devanagari vowel signs, and "ना" is inside "करना".
+_NO_TOKENS = {"नहीं", "नही", "नहि", "ना", "मत", "nahi", "nahin", "nahee", "nai", "na", "no", "nope", "mat"}
+_TOKEN_SPLIT = re.compile(r"[\s,.!?।…'\"()\-—–]+")
+
+
+def is_no_not_yes(text: str) -> bool:
+    """True when the customer's words hold a no-word and no yes-word."""
+    t = (text or "").strip().lower()
+    if not t:
+        return False
+    says_no = any(tok in _NO_TOKENS for tok in _TOKEN_SPLIT.split(t))
+    return says_no and not _YES_WORDS.search(t)
+
+
 async def _customer_words_if_question(state: EndCallState) -> str | None:
     """The customer's latest words if they are a question and not a yes.
     Their live transcript usually lands within a few ms of the tool call
@@ -511,7 +530,7 @@ async def _customer_words_if_question(state: EndCallState) -> str | None:
     except asyncio.TimeoutError:
         logger.info("[confirm-guard] customer transcript not in yet — checking the previous words")
     text = state.customer_text
-    return text if is_question_not_yes(text) else None
+    return text if is_question_not_yes(text) or is_no_not_yes(text) else None
 
 
 def _not_a_yes_result(words: str) -> dict:
@@ -519,10 +538,11 @@ def _not_a_yes_result(words: str) -> dict:
         "ok": False,
         "error": "not_confirmed",
         "next": (
-            f"NOT confirmed. The customer's last words were a question, not a yes: \"{words}\". The customer has not "
-            "heard anything from you since. Now answer that question briefly in their language (for \"kaun sa "
+            f"NOT confirmed. The customer's last words were not a yes: \"{words}\". The customer has not heard "
+            "anything from you since. If they asked a question, answer it briefly in their language (for \"kaun sa "
             "order?\" / \"which order?\": the item they ordered from Zyvor and its COD amount, from your call details), then ask "
-            "again in fresh words whether to confirm it. Do not say the order is confirmed. Then stop and wait."
+            "again in fresh words whether to confirm it. If they said no, gently find out what they mean, exactly as "
+            "your instructions say for a \"nahi\". Do not say the order is confirmed. Then stop and wait."
         ),
     }
 
@@ -1090,8 +1110,32 @@ class PrewarmableRealtimeLLMService(OpenAIRealtimeLLMService):
             logger.info("[barge-in] short acknowledgement while Simran was speaking — ignored, she carries on")
             return
         await super()._handle_evt_speech_stopped(evt)
-        if not self.screening_on_hold:
-            await self.send_client_event(ResponseCreateEvent())
+        if self.screening_on_hold:
+            return
+        if self._tool_output_pending():
+            # Duplicate reply fix (2026-09-28, #3594): the customer said "Yes",
+            # the model called confirm_order, and the customer spoke again
+            # ("हाँ कंफर्म करती") before the tool result went back. This reply
+            # and the post-tool reply both said the confirmation line, back to
+            # back (21s). The post-tool reply comes anyway and sees these words.
+            logger.info("[reply] customer spoke while a tool result is pending — the post-tool reply answers it")
+            return
+        await self.send_client_event(ResponseCreateEvent())
+
+    # call_id -> time its function call finished, until its output is sent
+    # back. While one is pending, a reply is already on its way. Entries count
+    # for TOOL_PENDING_MAX_SECS only, so a result that never gets sent (e.g. a
+    # call cancelled by an interruption) can't leave Simran silent.
+    TOOL_PENDING_MAX_SECS = 6.0
+    _tool_outputs_pending: dict = {}
+
+    def _tool_output_pending(self) -> bool:
+        now = time.monotonic()
+        return any(now - t < self.TOOL_PENDING_MAX_SECS for t in self._tool_outputs_pending.values())
+
+    async def _send_tool_result(self, tool_call_id: str, result: str | None):
+        self._tool_outputs_pending = {k: v for k, v in self._tool_outputs_pending.items() if k != tool_call_id}
+        await super()._send_tool_result(tool_call_id, result)
 
     async def screening_hold(self) -> None:
         """Mute Simran: no replies, cancel the one in progress, and drop any
@@ -1110,6 +1154,8 @@ class PrewarmableRealtimeLLMService(OpenAIRealtimeLLMService):
         if self.screening_on_hold:
             logger.info(f"[screening] dropped tool call during hold: {getattr(evt, 'name', '?')}")
             return
+        if getattr(evt, "call_id", None):
+            self._tool_outputs_pending = {**self._tool_outputs_pending, evt.call_id: time.monotonic()}
         await super()._handle_evt_function_call_arguments_done(evt)
 
     async def close_unused(self) -> None:
