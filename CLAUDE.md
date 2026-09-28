@@ -87,6 +87,7 @@ CLAUDE.md holds only current facts and rules. The full history lives in these fi
 
 ## AI Calling Module (Zyvor-only) — current state (full notes: `docs/ai-calling.md`)
 
+- **Call All runs server-side** (`lib/voiceAgent/aiCallAllRunner.ts`, `/api/ai-calling/call-all`), in memory in the dashboard process: survives closed/background tabs, ends on a dashboard restart. Don't restart the dashboard or voice agent during a run.
 - Admin-only RBAC module `ai-calling` plus a separate kill switch `Setting("zyvor:ai_calling_enabled")` (mainDb). `triggerAiConfirmationCall()` checks the kill switch before any provider contact.
 - Separate from the manual 2-slot `OrderCall` system. The two never share counters. A webhook routes to `applyAiCallOutcome()` only when `AiCallOrder.lastAttemptId` matches the `attempt_id`. Otherwise it goes to the legacy `OrderCall` path.
 - **Uncapped since 2026-09-22.** No daily cap and no attempt limit. `unclear`/`not_reachable` only increment `attempts`. `callsToday`/`dateBucket`/`dailyCapOverride` are unused columns. Historical `exhausted` rows still display correctly.

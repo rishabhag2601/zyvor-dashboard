@@ -25,6 +25,76 @@ interface AiCallableOrder {
   lastCalledAt: string | null;
 }
 
+interface CallAllStatus {
+  run: {
+    id: string;
+    status: "running" | "finished" | "stopped" | "failed";
+    startedAt: string;
+    endedAt: string | null;
+    orderNames: string[];
+    done: number;
+    placed: number;
+    skipped: { orderName: string; error: string }[];
+    current: string | null;
+    stopReason: string | null;
+  };
+  outcomes: Record<string, number>;
+}
+
+const OUTCOME_STYLE: Record<string, { label: string; color: string }> = {
+  confirmed: { label: "Confirmed", color: "#0f9960" },
+  confirmed_partial: { label: "Confirmed (2nd call needed)", color: "#0f9960" },
+  cancelled: { label: "Cancelled", color: "#dc2f4a" },
+  unclear: { label: "Unclear", color: "#b45309" },
+  not_reachable: { label: "Not reachable", color: "#4a5670" },
+  wrong_person: { label: "Wrong person", color: "#dc2f4a" },
+};
+
+function CallAllProgress({ status }: { status: CallAllStatus }) {
+  const { run, outcomes } = status;
+  const total = run.orderNames.length;
+  const pct = total ? Math.round((run.done / total) * 100) : 0;
+  const answered = Object.values(outcomes).reduce((a, b) => a + b, 0);
+  const title =
+    run.status === "running" ? `Calling ${Math.min(run.done + 1, total)} of ${total}${run.current ? ` — ${run.current}` : ""}`
+    : run.status === "finished" ? `Call All finished — ${total} orders`
+    : run.status === "stopped" ? `Call All stopped after ${run.done} of ${total}`
+    : `Call All failed after ${run.done} of ${total}`;
+  const barColor = run.status === "failed" ? "#dc2f4a" : run.status === "stopped" ? "#b45309" : "#4a54e1";
+  return (
+    <div style={{ border: `1px solid ${C.border}`, borderRadius: "10px", padding: "14px 16px", marginBottom: "12px", background: C.bg }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "12px", flexWrap: "wrap", marginBottom: "8px" }}>
+        <span style={{ fontSize: "13px", fontWeight: 700, color: C.ink }}>{title}</span>
+        <span style={{ fontSize: "12px", color: C.dim, fontVariantNumeric: "tabular-nums" }}>
+          {pct}% · {run.placed} placed · {run.skipped.length} skipped · {answered} results back
+        </span>
+      </div>
+      <div style={{ height: "8px", borderRadius: "4px", background: C.field, overflow: "hidden" }}>
+        <div style={{ width: `${pct}%`, height: "100%", background: barColor, transition: "width 0.4s" }} />
+      </div>
+      {answered > 0 && (
+        <div style={{ display: "flex", gap: "14px", flexWrap: "wrap", marginTop: "10px", fontSize: "12px" }}>
+          {Object.entries(outcomes).sort((a, b) => b[1] - a[1]).map(([k, n]) => {
+            const st = OUTCOME_STYLE[k] ?? { label: k, color: C.dim };
+            return (
+              <span key={k} style={{ color: C.dim }}>
+                <span style={{ display: "inline-block", width: "8px", height: "8px", borderRadius: "50%", background: st.color, marginRight: "6px" }} />
+                {st.label} <strong style={{ color: C.ink, fontVariantNumeric: "tabular-nums" }}>{n}</strong>
+              </span>
+            );
+          })}
+        </div>
+      )}
+      {run.stopReason && run.status !== "finished" && (
+        <div style={{ fontSize: "12px", color: run.status === "failed" ? "#dc2f4a" : "#b45309", marginTop: "8px" }}>{run.stopReason}</div>
+      )}
+      {run.status === "running" && (
+        <div style={{ fontSize: "11px", color: C.faint, marginTop: "8px" }}>Runs on the server — you can switch tabs or close this page.</div>
+      )}
+    </div>
+  );
+}
+
 function itemsLabel(items: { title: string; quantity: number }[]): string {
   if (!items.length) return "—";
   return items.map((li) => `${li.title} ×${li.quantity}`).join(", ");
@@ -45,7 +115,7 @@ export default function AiCallingPage() {
   const [loading, setLoading] = useState(true);
   const [callingId, setCallingId] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
-  const [bulk, setBulk] = useState<{ running: boolean; done: number; total: number; skipped: number } | null>(null);
+  const [bulk, setBulk] = useState<CallAllStatus | null>(null);
   const [drawerOrder, setDrawerOrder] = useState<string | null>(null);
   const [attemptsChoice, setAttemptsChoice] = useState<AttemptsChoice>([]);
 
@@ -90,37 +160,49 @@ export default function AiCallingPage() {
     }
   };
 
-  // Sequential, one at a time — not Promise.all. Skips (doesn't error the
-  // whole run on) orders that fail eligibility mid-run, e.g. the 2/day cap
-  // being hit by an order that was also called manually during this run.
-  // No cost-confirmation prompt, per spec. Calls don't wait for each other
-  // to finish, so several ring at once — the Plivo voice agent caps how many
-  // run together and answers "agent_busy" beyond that (nothing dialled);
-  // this loop then waits and retries the same order instead of skipping it.
-  const handleCallAll = async () => {
-    const targets = [...columns];
-    setBulk({ running: true, done: 0, total: targets.length, skipped: 0 });
-    let skipped = 0;
-    for (let i = 0; i < targets.length; i++) {
-      let result = await callOne(targets[i].orderName);
-      for (let tries = 0; !result.ok && result.reason === "agent_busy" && tries < 60; tries++) {
-        await new Promise((res) => setTimeout(res, 10_000));
-        result = await callOne(targets[i].orderName);
-      }
-      if (!result.ok && (result.reason === "agent_unavailable" || result.reason === "db_unavailable")) {
-        // OpenAI unusable (credits / key), or the database can't record
-        // calls: stop instead of working through the list.
-        setBulk({ running: false, done: i, total: targets.length, skipped });
-        setMsg({ kind: "err", text: `Call All stopped after ${i} call(s): ${result.error}` });
-        load();
-        return;
-      }
-      if (!result.ok) skipped++;
-      setBulk({ running: true, done: i + 1, total: targets.length, skipped });
-    }
-    setBulk({ running: false, done: targets.length, total: targets.length, skipped });
-    setMsg({ kind: "ok", text: `Call All finished — ${targets.length - skipped} placed, ${skipped} skipped (already resolved, or a call error)` });
+  // Call All runs on the server (lib/voiceAgent/aiCallAllRunner.ts), so it
+  // keeps going in a background tab or after this page is closed. The page
+  // only starts it, polls its progress and can stop it.
+  const pollCallAll = useCallback(async (): Promise<CallAllStatus | null> => {
+    const r = await fetch("/api/ai-calling/call-all").then((x) => x.json()).catch(() => null);
+    if (!r?.run) { setBulk(null); return null; }
+    const status: CallAllStatus = { run: r.run, outcomes: r.outcomes ?? {} };
+    setBulk(status);
+    return status;
+  }, []);
+
+  const running = bulk?.run.status === "running";
+  useEffect(() => { pollCallAll(); }, [pollCallAll]);
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(pollCallAll, 3000);
+    return () => clearInterval(t);
+  }, [running, pollCallAll]);
+  // Refresh the list once when a run ends, and keep polling a little longer
+  // so results of the last calls show up in the outcome counts.
+  const [lastRunEnded, setLastRunEnded] = useState<string | null>(null);
+  useEffect(() => {
+    const run = bulk?.run;
+    if (!run || run.status === "running" || !run.endedAt || lastRunEnded === run.id) return;
+    setLastRunEnded(run.id);
     load();
+    const t = setInterval(pollCallAll, 5000);
+    const stop = setTimeout(() => clearInterval(t), 5 * 60_000);
+    return () => { clearInterval(t); clearTimeout(stop); };
+  }, [bulk, lastRunEnded, load, pollCallAll]);
+
+  const handleCallAll = async () => {
+    const res = await fetch("/api/ai-calling/call-all", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ orderNames: columns.map((o) => o.orderName) }),
+    }).then((x) => x.json());
+    if (!res.ok) setMsg({ kind: "err", text: res.error ?? "Could not start Call All" });
+    pollCallAll();
+  };
+
+  const handleStopCallAll = async () => {
+    await fetch("/api/ai-calling/call-all", { method: "DELETE" });
+    pollCallAll();
   };
 
   // The list and Call All both follow the Attempts filter.
@@ -167,21 +249,32 @@ export default function AiCallingPage() {
           {columns.length} order{columns.length !== 1 ? "s" : ""} need calling{attemptsChoice.length > 0 ? ` (of ${orders.length})` : ""}
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-        <AttemptsFilter counts={orders.map((o) => o.attempts)} value={attemptsChoice} onChange={setAttemptsChoice} disabled={bulk?.running} />
-        <button
-          onClick={handleCallAll}
-          disabled={!enabled || bulk?.running || columns.length === 0}
-          style={{
-            padding: "8px 16px", borderRadius: "8px", border: "none", fontSize: "12px", fontWeight: 700,
-            background: !enabled || columns.length === 0 ? C.fieldBorder : C.accent,
-            color: !enabled || columns.length === 0 ? C.faint : "#fff",
-            cursor: !enabled || bulk?.running || columns.length === 0 ? "default" : "pointer",
-          }}
-        >
-          {bulk?.running ? `Calling ${bulk.done} of ${bulk.total}…` : `Call All (${columns.length})`}
-        </button>
+        <AttemptsFilter counts={orders.map((o) => o.attempts)} value={attemptsChoice} onChange={setAttemptsChoice} disabled={running} />
+        {running ? (
+          <button
+            onClick={handleStopCallAll}
+            style={{ padding: "8px 16px", borderRadius: "8px", border: "1px solid #dc2f4a44", fontSize: "12px", fontWeight: 700, background: "rgba(220, 47, 74,0.12)", color: "#dc2f4a", cursor: "pointer" }}
+          >
+            Stop Call All
+          </button>
+        ) : (
+          <button
+            onClick={handleCallAll}
+            disabled={!enabled || columns.length === 0}
+            style={{
+              padding: "8px 16px", borderRadius: "8px", border: "none", fontSize: "12px", fontWeight: 700,
+              background: !enabled || columns.length === 0 ? C.fieldBorder : C.accent,
+              color: !enabled || columns.length === 0 ? C.faint : "#fff",
+              cursor: !enabled || columns.length === 0 ? "default" : "pointer",
+            }}
+          >
+            {`Call All (${columns.length})`}
+          </button>
+        )}
         </div>
       </div>
+
+      {bulk && <CallAllProgress status={bulk} />}
 
       <div style={{ border: `1px solid ${C.border}`, borderRadius: "10px", overflow: "hidden", overflowX: "auto" }}>
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px", minWidth: "760px" }}>
