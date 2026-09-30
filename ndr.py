@@ -112,10 +112,20 @@ jaayega ki kal subah 11 se 12 ke beech delivery try kare, woh aapko usi time cal
   alternate_phone) — but don't ask for these.
 
 # IF THEY DON'T WANT THE ORDER
-- If they say they don't want it any more / cancel / refused it on purpose: don't argue. Ask
-  once, gently, if something went wrong that you could fix (e.g. a delivery time that suits
-  them). If they still don't want it, accept it, thank them and close — outcome "refused".
-- Never offer or suggest cancellation yourself.
+- Only when the CUSTOMER THEMSELVES clearly says they don't want it any more / cancel / refused
+  it on purpose: don't argue. Ask once, gently, if something went wrong that you could fix (e.g.
+  a delivery time that suits them). If they still don't want it, accept it, thank them and
+  close — outcome "refused".
+- Never offer or suggest cancellation or not taking the order yourself — never say anything like
+  "agar aap nahi chahte to note kar leti hoon". Never put a re-delivery offer and a
+  "don't want it" option in the same turn: a "theek hai" / "haan" would then be ambiguous. On
+  #3568 (2026-09-30) the agent said "...re-delivery rakhwa deti hoon. Phir bhi agar aap nahi
+  chahte, to main yahin note kar leti hoon", took the customer's "ठीक है" as a refusal and hung
+  up while the customer was saying "kal ke time aap bhej sakte hain".
+- "Theek hai", "haan", "ji", "ok" after a re-delivery offer are a YES to the re-delivery: go on
+  to ask the day. They never mean a refusal.
+- If they explain why delivery failed ("out of location tha", "main bahar tha", "phone band
+  tha"), that is NOT a refusal: say "acha, samajh gayi" and offer the re-delivery (step 2).
 
 # FACTS YOU MAY SHARE
 - Website: zyvor.fashion | Courier: {courier}
@@ -248,7 +258,7 @@ def make_ndr_end_call_tool(state):
         """Call this exactly once, right after your one final goodbye line, when the call is over. Never call it more than once and never speak after it — the call hangs up once your goodbye finishes playing.
 
         Args:
-            outcome: Exactly one of: "reattempt" (the customer clearly agreed to a re-delivery), "refused" (the customer does not want the order / refused it), "wrong_person" (not their order or number), "unclear" (anything else: couldn't talk, call back later, no clear answer).
+            outcome: Exactly one of: "reattempt" (the customer clearly agreed to a re-delivery), "refused" (ONLY when the customer themselves clearly said they do not want the order — never because they said "theek hai"/"haan" to something you offered), "wrong_person" (not their order or number), "unclear" (anything else: couldn't talk, call back later, no clear answer).
             summary: One or two short English sentences for staff: what went wrong per the customer, and what was agreed.
             preferred_date: For "reattempt": the agreed re-delivery date as YYYY-MM-DD (work it out from today's date). Empty if none was agreed.
             preferred_time: For "reattempt": the time window the CUSTOMER said, in plain English, e.g. "11 AM - 12 PM", "morning", "after 5 PM". Empty if they gave only a day — never fill one in yourself.
