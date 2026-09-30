@@ -11,6 +11,9 @@
 # Selected by /start's "mode": "ndr". Kept in its own module so the COD
 # prompt and tools in bot.py stay untouched.
 
+import asyncio
+import re
+
 from loguru import logger
 
 from language import DIFFICULTY_SIGNALS, language_hint_section
@@ -239,6 +242,50 @@ def _build_ndr_base(order: dict) -> str:
     )
 
 
+# Refusal guard (2026-09-30, #3568): the agent ended the call as "refused"
+# when the customer's last words were "ठीक है" (to the agent's own offer),
+# and hung up while they were saying "कल के टाइम आप भेज सकते हैं". So a
+# "refused" end_call is refused in code, ONCE per call, when the customer's
+# latest words hold no refusal word or do ask for a delivery. The agent then
+# asks one plain question. A real refuser just says no again and the second
+# end_call goes through, so the cost is one extra question, never a loop.
+# The dashboard's transcript check (refuseCheck.ts) still runs afterwards.
+_REFUSE_PHRASES = (
+    "नहीं चाहिए", "नही चाहिए", "नहीं चाहिये", "नहीं लेना", "नही लेना", "नहीं लूंगा", "नहीं लूंगी",
+    "कैंसिल", "कैंसल", "वापस", "मना", "रिफ्यूज", "रिटर्न",
+    "nahi chahiye", "nahin chahiye", "nai chahiye", "nahi chahie", "nahi lena", "nahi lunga", "nahi lungi",
+    "cancel", "wapas", "vapas", "return", "mana kar", "refuse", "don't want", "dont want", "do not want",
+    "not interested", "not needed",
+)
+_REFUSE_TOKENS = {"नहीं", "नही", "नहि", "ना", "nahi", "nahin", "nai", "na", "no", "nope"}
+# Words that ask for the parcel: any of these means it is not a refusal.
+_WANTS_DELIVERY_PHRASES = (
+    "भेज", "ले लूंगा", "ले लूंगी", "ले लेंगे", "डिलीवरी कर", "डिलीवर कर",
+    "bhej", "le lunga", "le lungi", "le lenge", "deliver kar", "delivery kar", "send it", "deliver it",
+)
+_WANTS_DELIVERY_TOKENS = {"कल", "परसों", "सोमवार", "मंगलवार", "बुधवार", "गुरुवार", "शुक्रवार", "शनिवार", "रविवार",
+                          "kal", "parso", "parson", "tomorrow", "monday", "tuesday", "wednesday", "thursday",
+                          "friday", "saturday", "sunday"}
+_NDR_TOKEN_SPLIT = re.compile(r"[\s,.!?।…'\"()\-—–]+")
+NDR_CUSTOMER_TEXT_WAIT_SECS = 0.8
+
+
+def refusal_not_clear(text: str) -> bool:
+    """True when the customer's words do not clearly refuse the parcel:
+    no refusal word at all, or they ask for a delivery / name a day."""
+    t = " ".join((text or "").lower().split())
+    if not t:
+        return True
+    tokens = set(_NDR_TOKEN_SPLIT.split(t))
+    if tokens & _WANTS_DELIVERY_TOKENS:  # names a day: "nahi, kal bhej do"
+        return True
+    if any(p in t for p in _REFUSE_PHRASES):  # before "भेज": "वापस भेज दो" is a refusal
+        return False
+    if any(p in t for p in _WANTS_DELIVERY_PHRASES):
+        return True
+    return not (tokens & _REFUSE_TOKENS)
+
+
 def make_ndr_end_call_tool(state):
     """Same contract as bot.make_end_call_tool (arms the hangup, first call
     wins, tells the forced follow-up response to say only the goodbye), with
@@ -271,6 +318,28 @@ def make_ndr_end_call_tool(state):
         if normalized not in NDR_OUTCOMES:
             logger.warning(f"[tool] ndr end_call got unknown outcome {outcome!r}; recording as unclear")
             normalized = "unclear"
+        if normalized == "refused" and state.outcome is None and not getattr(state, "refuse_guard_used", False):
+            try:
+                await asyncio.wait_for(state.customer_text_ready.wait(), NDR_CUSTOMER_TEXT_WAIT_SECS)
+            except asyncio.TimeoutError:
+                logger.info("[refuse-guard] customer transcript not in yet — checking the previous words")
+            words = state.customer_text
+            if refusal_not_clear(words):
+                state.refuse_guard_used = True
+                logger.info(f"[refuse-guard] blocked end_call('refused'): customer's last words {words!r}")
+                await params.result_callback({
+                    "ok": False,
+                    "error": "refusal_not_clear",
+                    "next": (
+                        f"NOT ended. The customer's last words do not clearly refuse the parcel: \"{words}\". The customer "
+                        "has not heard anything from you since. Do not say goodbye and do not say you noted anything. Ask "
+                        "ONE short, plain question in their language, only about re-delivery — in Hindi like \"Toh kya main "
+                        "aapke liye re-delivery rakhwa doon? Kaunsa din theek rahega?\" Never mention not taking the order. "
+                        "Then stop and wait. If they agree or name a day, carry on with the re-delivery. Only if they then "
+                        "clearly say they don't want it, end the call as \"refused\"."
+                    ),
+                })
+                return
         if state.outcome is None:
             state.outcome = normalized
             state.summary = (summary or "").strip()[:500] or None
