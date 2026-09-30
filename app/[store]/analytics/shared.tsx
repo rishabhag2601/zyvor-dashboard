@@ -174,28 +174,50 @@ export interface OrderFacts {
   value: number;      // order total
   payment: Payment;
   outcome: Outcome;
+  voided: boolean;    // cancelled in Shopify but shipped anyway
   lineItems: ShopifyOrder["lineItems"];
 }
 
-// One row per non-cancelled order (Shopify VOIDED excluded).
+// One row per order that counts as ordered: not cancelled in Shopify (VOIDED),
+// or cancelled in Shopify but shipped anyway (delivered, RTO or with the
+// courier; 6 such orders on 2026-10-01), so RTO totals match the passbook.
+// VOIDED orders that never shipped are left out; cancelledBeforeShipping()
+// returns their dates so the cards can show them.
 // Payment: the shipment's Shipmozo payment type (PPCOD, part-paid COD, ships
 // as COD). An order with no shipment yet: Shopify PAID/REFUNDED = prepaid,
 // anything else = COD (a COD order can't be paid before it ships).
 // Outcome: RTO when the passbook charged an RTO for its shipment (the single
 // source of truth for RTO), else delivered / cancelled from shipment status,
 // else still in progress.
+const WITH_COURIER = new Set(["delivered", "in_transit", "out_for_delivery", "undelivered"]);
+function shippedAnyway(s: PnlShipment | undefined, rtoIds: Set<string>): boolean {
+  return !!s && ((!!s.trackingId && rtoIds.has(s.trackingId)) || WITH_COURIER.has(s.status));
+}
+
+// IST dates of orders cancelled in Shopify that never shipped (the ones
+// orderFacts leaves out).
+export function cancelledBeforeShipping(src: Source): string[] {
+  const rtoIds = new Set(rtoEventsFromPassbook(src.walletTx).events.map((e) => e.trackingId));
+  const shipByName = new Map<string, PnlShipment>();
+  for (const s of src.shipments) if (s.shopifyOrderName) shipByName.set(s.shopifyOrderName, s);
+  return src.orders
+    .filter((o) => o.financialStatus === "VOIDED" && !shippedAnyway(shipByName.get(o.name), rtoIds))
+    .map((o) => toISTDate(o.createdAt));
+}
+
 export function orderFacts(src: Source): OrderFacts[] {
   const rtoIds = new Set(rtoEventsFromPassbook(src.walletTx).events.map((e) => e.trackingId));
   const shipByName = new Map<string, PnlShipment>();
   for (const s of src.shipments) if (s.shopifyOrderName) shipByName.set(s.shopifyOrderName, s);
   const out: OrderFacts[] = [];
   for (const o of src.orders) {
-    if (o.financialStatus === "VOIDED") continue;
     const s = shipByName.get(o.name);
+    const voided = o.financialStatus === "VOIDED";
+    if (voided && !shippedAnyway(s, rtoIds)) continue;
     const pt = s?.paymentType?.toUpperCase();
     const payment: Payment = pt === "PREPAID" ? "prepaid" : pt === "COD" ? "cod" : (o.financialStatus === "PAID" || o.financialStatus === "REFUNDED") ? "prepaid" : "cod";
     const outcome: Outcome = s?.trackingId && rtoIds.has(s.trackingId) ? "rto" : s?.status === "delivered" ? "delivered" : s?.status === "cancelled" ? "cancelled" : "in_progress";
-    out.push({ name: o.name, date: toISTDate(o.createdAt), value: o.totalPrice, payment, outcome, lineItems: o.lineItems ?? [] });
+    out.push({ name: o.name, date: toISTDate(o.createdAt), value: o.totalPrice, payment, outcome, voided, lineItems: o.lineItems ?? [] });
   }
   return out;
 }

@@ -9,7 +9,7 @@ import {
 
 // Analytics → Prepaid vs COD (2026-10-01): how many orders were prepaid and
 // how many cash on delivery, over time and per product. Orders placed in the
-// page's range, cancelled (Shopify VOIDED) excluded; payment type and RTO
+// page's range, cancelled-before-shipping excluded; payment type and RTO
 // rules are in ./shared's orderFacts().
 
 // Dataviz categorical slots 1-2, fixed per payment type.
@@ -115,7 +115,7 @@ export default function PaymentMix({ store, range, src, products }: { store: str
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "12px", flexWrap: "wrap", marginBottom: "14px" }}>
         <div>
           <div style={{ fontSize: "15px", fontWeight: 700, color: C.ink }}>Prepaid vs COD</div>
-          <div style={{ fontSize: "12px", color: C.faint, marginTop: "3px" }}>Orders placed in the period, cancelled orders excluded. Part-paid COD (PPCOD) counts as COD.</div>
+          <div style={{ fontSize: "12px", color: C.faint, marginTop: "3px" }}>Orders placed in the period; orders cancelled before shipping are excluded. Part-paid COD (PPCOD) counts as COD.</div>
         </div>
         <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
           <div role="group" aria-label="Measure" style={{ display: "inline-flex", gap: "2px", padding: "3px", background: C.soft, border: `1px solid ${C.border}`, borderRadius: "10px" }}>

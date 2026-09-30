@@ -1,10 +1,10 @@
 "use client";
 import { useMemo, useState } from "react";
-import { C, card, rangeDates, orderFacts, makeProductLookup, Thumb, pct, type Source, type ProductInfo } from "./shared";
+import { C, card, rangeDates, orderFacts, cancelledBeforeShipping, makeProductLookup, Thumb, pct, type Source, type ProductInfo } from "./shared";
 
 // Analytics → Top RTO products (2026-10-01): products ranked by how many of
 // their orders came back. Orders placed in the page's range (cancelled
-// excluded), each followed to its outcome: RTO = passbook RTO charge (the
+// before shipping excluded, see ./shared's orderFacts), each followed to its outcome: RTO = passbook RTO charge (the
 // single source of truth for RTO), delivered = shipment delivered, the rest
 // cancelled at the courier or still on the way. RTO rate = RTO ÷ (delivered +
 // RTO), i.e. only orders that have finished. An order counts once for every
@@ -27,6 +27,8 @@ export default function RtoRanking({ store, range, src, products }: { store: str
     const lookup = makeProductLookup(products);
     const byProduct = new Map<string, Row>();
     const total = { ordered: 0, delivered: 0, rto: 0, cancelled: 0, inProgress: 0 };
+    const cancelledEarly = cancelledBeforeShipping(src).filter((d) => inRange.has(d)).length;
+    let voidedShipped = 0;
     for (const f of orderFacts(src)) {
       if (!inRange.has(f.date)) continue;
       const bump = (r: { ordered: number; delivered: number; rto: number; cancelled: number; inProgress: number }) => {
@@ -37,6 +39,7 @@ export default function RtoRanking({ store, range, src, products }: { store: str
         else r.inProgress++;
       };
       bump(total);
+      if (f.voided) voidedShipped++;
       const seen = new Set<string>();
       for (const li of f.lineItems) {
         const info = lookup(li);
@@ -47,7 +50,7 @@ export default function RtoRanking({ store, range, src, products }: { store: str
         bump(r);
       }
     }
-    return { rows: [...byProduct.values()], total };
+    return { rows: [...byProduct.values()], total, cancelledEarly, voidedShipped };
   }, [src, range, store, products]);
 
   const ranked = useMemo(() => {
@@ -90,7 +93,11 @@ export default function RtoRanking({ store, range, src, products }: { store: str
       ) : (
         <>
           <div style={{ display: "flex", gap: "18px", flexWrap: "wrap", fontSize: "12px", color: C.dim, marginBottom: "12px" }}>
-            <span>All products: <b style={{ color: C.ink }}>{view.total.ordered.toLocaleString("en-IN")}</b> ordered</span>
+            <span>All products: <b style={{ color: C.ink }}>{(view.total.ordered + view.cancelledEarly).toLocaleString("en-IN")}</b> placed</span>
+            <span><b style={{ color: C.ink }}>{view.cancelledEarly.toLocaleString("en-IN")}</b> cancelled before shipping</span>
+            <span title={view.voidedShipped > 0 ? `Includes ${view.voidedShipped} cancelled in Shopify but shipped anyway` : undefined}>
+              <b style={{ color: C.ink }}>{view.total.ordered.toLocaleString("en-IN")}</b> ordered{view.voidedShipped > 0 ? ` (incl. ${view.voidedShipped} cancelled in Shopify but shipped)` : ""}
+            </span>
             <span><b style={{ color: C.ink }}>{view.total.delivered.toLocaleString("en-IN")}</b> delivered</span>
             <span><b style={{ color: C.ink }}>{view.total.rto.toLocaleString("en-IN")}</b> RTO</span>
             <span><b style={{ color: C.ink }}>{view.total.inProgress.toLocaleString("en-IN")}</b> on the way</span>
