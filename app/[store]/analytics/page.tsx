@@ -5,6 +5,9 @@ import DateRangePicker from "@/app/components/DateRangePicker";
 import StatTile from "@/app/components/StatTile";
 import { useParams } from "next/navigation";
 import TrendChart from "./TrendChart";
+import PaymentMix from "./PaymentMix";
+import RtoRanking from "./RtoRanking";
+import { useAnalyticsSource } from "./shared";
 import { isStoreId } from "@/lib/stores";
 import { inr, inrK } from "@/lib/format";
 
@@ -277,6 +280,8 @@ function ProductTable({ products }: { products: Product[] }) {
 export default function AnalyticsPage() {
   const params = useParams<{ store: string }>();
   const store = isStoreId(params.store) ? params.store : "towish";
+  // P&L data for the admin cards (trend, prepaid vs COD, top RTO), loaded once.
+  const pnl = useAnalyticsSource(store);
   const [range, setRange] = useState<{ since: string; until: string } | null>(null);
   const [data, setData] = useState<Resp | null>(null);
   const [loading, setLoading] = useState(true);
@@ -302,6 +307,7 @@ export default function AnalyticsPage() {
   }, [range]);
 
   const products = data?.products ?? [];
+  const productInfos = useMemo(() => (data?.products ?? []).map((p) => ({ key: p.key, title: p.title, imageUrl: p.imageUrl })), [data]);
   const fastest = products[0];
   const bestDelivery = [...products].filter((p) => p.deliveryRate !== null && p.delivered + p.returned >= 5).sort((a, b) => (b.deliveryRate ?? 0) - (a.deliveryRate ?? 0))[0];
 
@@ -315,9 +321,13 @@ export default function AnalyticsPage() {
         <DateRangePicker defaultPreset="30d" onChange={handleRange} />
       </div>
 
-      <div style={{ marginBottom: "18px" }}>
-        <TrendChart store={store} range={range} />
-      </div>
+      {!pnl.forbidden && (
+        <div style={{ display: "flex", flexDirection: "column", gap: "18px", marginBottom: "18px" }}>
+          <TrendChart store={store} range={range} src={pnl.src} error={pnl.error} />
+          <PaymentMix store={store} range={range} src={pnl.src} products={productInfos} />
+          <RtoRanking store={store} range={range} src={pnl.src} products={productInfos} />
+        </div>
+      )}
 
       {error && <div style={{ ...card, padding: "14px 18px", color: C.bad, fontSize: "13px", marginBottom: "16px" }}>Couldn&apos;t load analytics: {error}</div>}
 

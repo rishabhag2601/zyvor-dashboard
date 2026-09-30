@@ -34,6 +34,7 @@ export async function GET() {
       orderDate: true,
       statusUpdatedAt: true,
       lastSynced: true,
+      paymentType: true,
     },
   });
 
@@ -50,6 +51,7 @@ export async function GET() {
     orderDate: s.orderDate,
     statusUpdatedAt: s.statusUpdatedAt,
     lastSynced: s.lastSynced,
+    paymentType: s.paymentType, // PREPAID | COD, for Analytics' Prepaid vs COD card
   }));
 
   return NextResponse.json({ shipments: result, total: result.length });

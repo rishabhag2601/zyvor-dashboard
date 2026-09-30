@@ -20,6 +20,7 @@ export interface PnlShipment {
   trackingId: string | null;
   shopifyOrderName: string | null;
   status: string;
+  paymentType?: string | null; // PREPAID | COD
 }
 
 const RTO_DEDUCTED_NARRATION = "order rto amount deducted";
