@@ -6,12 +6,12 @@ import {
 } from "recharts";
 import { inr, inrK, pct, todayIST, toISTDate, fmtDate } from "@/lib/format";
 import { GST_RATE, PNL_GST_RATE_BY_BRAND, RTO_PACKAGING_COST, RTO_FALLBACK_SELLING_PRICE, RTO_FALLBACK_PRODUCT_COST } from "@/lib/constants";
-import { makeOrderCostCalc, makeLineMatcher, findUnmatchedProductCosts, getRentalCosts, getPersonalCosts, getAdvertisingExtras, getAIModelCosts, type ProductCostEntry } from "@/lib/costs";
+import { makeOrderCostCalc, findUnmatchedProductCosts, getRentalCosts, getPersonalCosts, getAdvertisingExtras, getAIModelCosts, type ProductCostEntry } from "@/lib/costs";
 import { isStoreId } from "@/lib/stores";
 import DateRangePicker from "@/app/components/DateRangePicker";
 import type { ShopifyOrder, SalesAnalytics } from "@/lib/shopify";
 import type { DailyRow } from "@/lib/data";
-import { dailyPnl, rtoEventsFromPassbook } from "@/lib/pnlDaily";
+import { dailyPnl, rtoByDateFromPassbook } from "@/lib/pnlDaily";
 
 interface Shipment {
   id: number;
@@ -186,7 +186,8 @@ export default function PnLPage() {
   const [shipments, setShipments] = useState<Shipment[]>([]);
   const [walletTx, setWalletTx] = useState<WalletTransaction[]>([]);
   const [walletBalance, setWalletBalance] = useState<WalletBalance | null>(null);
-  const [salesAnalytics, setSalesAnalytics] = useState<SalesAnalytics | null>(null);
+  // `days` = the same figures per date (by=day), for the daily chart/table.
+  const [salesAnalytics, setSalesAnalytics] = useState<(SalesAnalytics & { days?: Record<string, SalesAnalytics> }) | null>(null);
   // Real earliest Order.createdAt for this brand — clamps the analytics query
   // span below (see /api/shopify/orders/earliest). null until fetched.
   const [earliestOrderDate, setEarliestOrderDate] = useState<string | null>(null);
@@ -264,7 +265,7 @@ export default function PnLPage() {
     if (earliestOrderDate === null) return;
     const effectiveSince = startDate < earliestOrderDate ? earliestOrderDate : startDate;
     let cancelled = false;
-    fetch(`/api/shopify/sales-analytics?since=${effectiveSince}&until=${endDate}`)
+    fetch(`/api/shopify/sales-analytics?since=${effectiveSince}&until=${endDate}&by=day`)
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => { if (!cancelled) setSalesAnalytics(d && !d.error ? d : null); })
       .catch(() => { if (!cancelled) setSalesAnalytics(null); });
@@ -486,96 +487,10 @@ export default function PnLPage() {
     rtoRevenueReversalWarnings, rtoRefundedOrderCount, rtoDroppedByNettingCount, rtoDuplicateOrderCount,
     rtoProductCostByDateMap, rtoProductCostMatchedByDateMap, rtoProductCostUnmatchedByDateMap,
     rtoProductCostWarnings,
-  } = useMemo(() => {
-    // Steps 1-2: passbook RTO events with duplicate dedupe and refund
-    // netting (lib/pnlDaily.ts, shared with Analytics).
-    const {
-      events: rtoOrderIds, duplicateOrderCount, refundedOrderCount, droppedByNettingCount,
-    } = rtoEventsFromPassbook(walletTx);
-
-    // Step 3: Shipmozo orderId → Shopify order name, then → Order row.
-    const shopifyNameByTrackingId = new Map(
-      shipments.filter((s) => s.trackingId && s.shopifyOrderName).map((s) => [s.trackingId as string, s.shopifyOrderName as string])
-    );
-
-    const countByDate: Record<string, number> = {};
-    const pkgByDate: Record<string, number> = {};
-    const revByDate: Record<string, number> = {};
-    const warnings: { shopifyOrderName: string; awb: string | null; reason: string }[] = [];
-    // RTO Product Cost Received — same fixed productId-first join as the COGS
-    // Product Cost line (makeLineMatcher); title-substring only as last
-    // resort, never a loose default. Unresolved line items (no ProductCost
-    // row, or a row with product=0) contribute ₹0 and surface in
-    // rtoProductCostWarnings — never silently folded into the total.
-    const findLineItemCost = makeLineMatcher(productCosts);
-    const productCostByDate: Record<string, number> = {};
-    const productCostMatchedByDate: Record<string, number> = {};
-    const productCostUnmatchedByDate: Record<string, number> = {};
-    const productCostWarnings: { shopifyOrderName: string; awb: string | null; reason: string }[] = [];
-
-    for (const { trackingId, eventDate } of rtoOrderIds) {
-      countByDate[eventDate] = (countByDate[eventDate] ?? 0) + 1;
-      pkgByDate[eventDate] = (pkgByDate[eventDate] ?? 0) + RTO_PACKAGING_COST;
-
-      const shopifyName = shopifyNameByTrackingId.get(trackingId);
-      const order = shopifyName ? orderByName.get(shopifyName) : undefined;
-      if (!order) {
-        // No linked Order row at all — e.g. a Shimozo Custom-channel order
-        // placed directly (never synced from Shopify). Still a real RTO,
-        // just nothing to read a selling price or line items from, so both
-        // figures fall back to the flat estimate instead of ₹0. Order still
-        // surfaces in both warning lists so it stays visible, not hidden.
-        warnings.push({ shopifyOrderName: shopifyName ?? trackingId, awb: null, reason: `no matching Order row — using fallback ₹${RTO_FALLBACK_SELLING_PRICE}` });
-        productCostWarnings.push({ shopifyOrderName: shopifyName ?? trackingId, awb: null, reason: `no matching Order row — using fallback ₹${RTO_FALLBACK_PRODUCT_COST}` });
-        revByDate[eventDate] = (revByDate[eventDate] ?? 0) + RTO_FALLBACK_SELLING_PRICE;
-        productCostByDate[eventDate] = (productCostByDate[eventDate] ?? 0) + RTO_FALLBACK_PRODUCT_COST;
-        productCostUnmatchedByDate[eventDate] = (productCostUnmatchedByDate[eventDate] ?? 0) + 1;
-        continue;
-      }
-      if (!order.totalPrice || order.totalPrice <= 0) {
-        warnings.push({ shopifyOrderName: shopifyName!, awb: null, reason: `Order.totalPrice is null/0 — using fallback ₹${RTO_FALLBACK_SELLING_PRICE}` });
-        revByDate[eventDate] = (revByDate[eventDate] ?? 0) + RTO_FALLBACK_SELLING_PRICE;
-      } else {
-        revByDate[eventDate] = (revByDate[eventDate] ?? 0) + order.totalPrice;
-      }
-
-      let orderProductCost = 0;
-      let unresolved = !order.lineItems || order.lineItems.length === 0;
-      let reason = unresolved ? "order has no line items" : "";
-      for (const li of order.lineItems ?? []) {
-        const entry = findLineItemCost(li);
-        const q = li.quantity || 1;
-        if (!entry) { unresolved = true; reason = `no saved ProductCost for "${li.title}"`; continue; }
-        if (entry.product <= 0) { unresolved = true; reason = `ProductCost.product is ₹0 for "${li.title}"`; continue; }
-        orderProductCost += entry.product * q;
-      }
-      if (unresolved) {
-        // Real cost lookup came back empty — commonly a since-discontinued
-        // product with no ProductCost row left. Flat fallback instead of
-        // ₹0/partial; order still listed below so a genuinely-missing cost
-        // on a still-ACTIVE product stays visible and fixable in Settings.
-        orderProductCost = RTO_FALLBACK_PRODUCT_COST;
-        productCostWarnings.push({ shopifyOrderName: shopifyName!, awb: null, reason: `${reason} — using fallback ₹${RTO_FALLBACK_PRODUCT_COST}` });
-        productCostUnmatchedByDate[eventDate] = (productCostUnmatchedByDate[eventDate] ?? 0) + 1;
-      } else {
-        productCostMatchedByDate[eventDate] = (productCostMatchedByDate[eventDate] ?? 0) + 1;
-      }
-      productCostByDate[eventDate] = (productCostByDate[eventDate] ?? 0) + orderProductCost;
-    }
-    return {
-      rtoCountByDateMap: countByDate,
-      rtoPackagingByDateMap: pkgByDate,
-      rtoRevenueReversalByDateMap: revByDate,
-      rtoRevenueReversalWarnings: warnings,
-      rtoRefundedOrderCount: refundedOrderCount,
-      rtoDroppedByNettingCount: droppedByNettingCount,
-      rtoDuplicateOrderCount: duplicateOrderCount,
-      rtoProductCostByDateMap: productCostByDate,
-      rtoProductCostMatchedByDateMap: productCostMatchedByDate,
-      rtoProductCostUnmatchedByDateMap: productCostUnmatchedByDate,
-      rtoProductCostWarnings: productCostWarnings,
-    };
-  }, [walletTx, shipments, orderByName, productCosts]);
+  } = useMemo(
+    () => rtoByDateFromPassbook(walletTx, shipments, orderByName, productCosts),
+    [walletTx, shipments, orderByName, productCosts]
+  );
 
   const rtoOrderCount = sumByDateInRange(rtoCountByDateMap);
   const rtoPackagingInRange = sumByDateInRange(rtoPackagingByDateMap);
@@ -616,15 +531,25 @@ export default function PnLPage() {
   const realCPP = totalQuantity > 0 ? metaSpend / totalQuantity : 0;
   const realROAS = metaSpend > 0 ? netRevenue / metaSpend : 0;
 
-  // Daily chart: same formula as Analytics' trend chart (lib/pnlDaily.ts).
-  const dailyRows = dailyPnl({
-    store, dates: filteredDaily.map((d) => d.date), daysInMonth, orders: filteredOrders,
-    metaSpendByDate: Object.fromEntries(filteredDaily.map((d) => [d.date, d.metaSpend])),
-    shipments, walletTx, productCosts, settings, orderPriceByName: orderByName,
-  });
-  const chartData = dailyRows.map((r) => ({ label: fmtDate(r.date, { day: "2-digit", month: "short" }), profit: Math.round(r.profit), revenue: r.activeRevenue }));
+  // Daily chart and table: the statement's own formula per day
+  // (lib/pnlDaily.ts, shared with Analytics), so the days add up to the
+  // statement above. Every date in the range, from the first order on.
+  const dailyRows = useMemo(() => {
+    const from = earliestOrderDate && startDate < earliestOrderDate ? earliestOrderDate : startDate;
+    const dates: string[] = [];
+    for (let t = Date.parse(`${from}T00:00:00Z`), end = Date.parse(`${endDate}T00:00:00Z`); t <= end; t += 86_400_000) {
+      dates.push(new Date(t).toISOString().slice(0, 10));
+    }
+    return dailyPnl({
+      store, dates, daysInMonth, orders: filteredOrders,
+      metaSpendByDate: Object.fromEntries(filteredDaily.map((d) => [d.date, d.metaSpend])),
+      salesByDate: salesAnalytics?.days ?? null,
+      shipments, walletTx, productCosts, settings, orderByName,
+    });
+  }, [store, startDate, endDate, earliestOrderDate, daysInMonth, filteredOrders, filteredDaily, salesAnalytics, shipments, walletTx, productCosts, settings, orderByName]);
+  const chartData = dailyRows.map((r) => ({ label: fmtDate(r.date, { day: "2-digit", month: "short" }), profit: Math.round(r.profit), revenue: r.netSales }));
 
-  const chartInterval = Math.max(0, Math.floor(filteredDaily.length / 7));
+  const chartInterval = Math.max(0, Math.floor(dailyRows.length / 7));
 
   if (loading) {
     return <div style={{ padding: "40px 28px", color: "#8a94aa", fontSize: "14px" }}>Loading P&L data…</div>;
@@ -838,7 +763,7 @@ export default function PnLPage() {
         <div style={{ background: "#ffffff", border: "1px solid #e6e9f1", borderRadius: "12px", overflow: "hidden" }}>
           <div style={{ padding: "14px 18px", borderBottom: "1px solid #e6e9f1" }}>
             <div style={{ fontSize: "14px", fontWeight: 600, color: "#101a33" }}>Daily Net Profit / Loss</div>
-            <div style={{ fontSize: "11px", color: "#8a94aa", marginTop: "2px" }}>After all costs including fixed cost daily share</div>
+            <div style={{ fontSize: "11px", color: "#8a94aa", marginTop: "2px" }}>Same formula as the statement above (RTOs on the day they are charged), so the days add up to Net Profit</div>
           </div>
           <div style={{ padding: "16px" }}>
             <ResponsiveContainer width="100%" height={220}>
@@ -870,7 +795,7 @@ export default function PnLPage() {
             <table style={{ width: "100%", borderCollapse: "collapse" }}>
               <thead style={{ position: "sticky", top: 0, background: "#ffffff", zIndex: 10 }}>
                 <tr>
-                  {["Date", "Orders", "Revenue", "Ad Spend", "Var. Costs", "ROAS", "Day Profit"].map((h) => (
+                  {["Date", "Orders", "Net Sales", "Ad Spend", "Other Costs", "ROAS", "Day Profit"].map((h) => (
                     <th key={h} style={{ textAlign: "left", padding: "10px 14px", fontSize: "11px", fontWeight: 600, letterSpacing: "0.05em", textTransform: "uppercase", color: "#8a94aa", borderBottom: "1px solid #e6e9f1", whiteSpace: "nowrap" }}>
                       {h}
                     </th>
@@ -879,25 +804,25 @@ export default function PnLPage() {
               </thead>
               <tbody>
                 {[...dailyRows].reverse().map((d) => {
-                  const dayRevenue = d.activeRevenue;
+                  const dayRevenue = d.netSales;
                   const dayAdSpend = d.adSpend;
                   const dayProfit = d.profit;
                   const dayROAS = dayAdSpend > 0 ? dayRevenue / dayAdSpend : 0;
-                  const dayVarCosts = d.varCosts;
+                  const dayVarCosts = d.varCosts + d.fixedCosts;
                   return (
                     <tr key={d.date} style={{ borderBottom: "1px solid #e6e9f1" }}>
                       <td style={{ padding: "11px 14px", fontSize: "13px", fontWeight: 500, color: "#101a33", whiteSpace: "nowrap" }}>
                         {fmtDate(d.date, { day: "2-digit", month: "short" })}
                       </td>
                       <td style={{ padding: "11px 14px", fontSize: "13px", color: "#4a5670" }}>{d.activeOrders}</td>
-                      <td style={{ padding: "11px 14px", fontSize: "13px", fontWeight: 600, color: "#101a33" }}>{dayRevenue > 0 ? inr(dayRevenue) : "—"}</td>
+                      <td style={{ padding: "11px 14px", fontSize: "13px", fontWeight: 600, color: "#101a33" }}>{Math.abs(dayRevenue) >= 1 ? inr(dayRevenue) : "—"}</td>
                       <td style={{ padding: "11px 14px", fontSize: "13px", color: "#b45309" }}>{dayAdSpend > 0 ? inr(dayAdSpend) : "—"}</td>
-                      <td style={{ padding: "11px 14px", fontSize: "13px", color: "#4a5670" }}>{dayVarCosts > 0 ? inr(dayVarCosts) : "—"}</td>
+                      <td style={{ padding: "11px 14px", fontSize: "13px", color: "#4a5670" }}>{Math.abs(dayVarCosts) >= 1 ? inr(dayVarCosts) : "—"}</td>
                       <td style={{ padding: "11px 14px", fontSize: "13px", color: dayROAS >= 3 ? "#0f9960" : "#4a5670" }}>
                         {dayROAS > 0 ? `${dayROAS.toFixed(2)}x` : "—"}
                       </td>
                       <td style={{ padding: "11px 14px", fontSize: "13px", fontWeight: 700, color: dayProfit >= 0 ? "#0f9960" : "#dc2f4a", whiteSpace: "nowrap" }}>
-                        {dayRevenue > 0 || dayAdSpend > 0 ? `${dayProfit >= 0 ? "+" : ""}${inr(dayProfit)}` : "—"}
+                        {Math.abs(dayProfit) >= 1 ? `${dayProfit >= 0 ? "+" : ""}${inr(dayProfit)}` : "—"}
                       </td>
                     </tr>
                   );

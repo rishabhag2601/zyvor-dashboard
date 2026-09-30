@@ -4,14 +4,17 @@ import { ComposedChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLin
 import { inr, todayIST, toISTDate } from "@/lib/format";
 import { dailyPnl, type DailyPnlRow, type PnlShipment, type PnlWalletTx } from "@/lib/pnlDaily";
 import type { ProductCostEntry } from "@/lib/costs";
-import type { ShopifyOrder } from "@/lib/shopify";
+import type { ShopifyOrder, SalesAnalytics } from "@/lib/shopify";
 import type { DailyRow } from "@/lib/data";
 
 // Analytics → Sales, Profit & RTO over time (2026-09-30). One line per metric
-// on one ₹ axis; any metric can be switched off to compare the others. Profit
-// comes from lib/pnlDaily.ts, the same formula as the P&L page's daily chart.
-// All history is fetched once and bucketed in the browser, so changing the
-// date range or the Day/Week/Month grouping needs no new request.
+// on one ₹ axis; any metric can be switched off to compare the others. Every
+// day uses the P&L statement's own formula (lib/pnlDaily.ts) on the same data
+// the P&L page loads, with Shopify net sales per day, so any period on the
+// chart adds up to the P&L statement for that period. All history is fetched
+// once and bucketed in the browser, so changing the date range or the
+// Day/Week/Month grouping needs no new request. Admin-facing: it reads P&L
+// data, so it hides itself for a login without P&L access.
 
 type MetricKey = "sales" | "profit" | "rto";
 type Grain = "day" | "week" | "month";
@@ -19,9 +22,9 @@ type Grain = "day" | "week" | "month";
 // Dataviz categorical slots 1-3, fixed per metric so a colour never moves
 // when another metric is switched off.
 const METRICS: { key: MetricKey; label: string; color: string; hint: string }[] = [
-  { key: "sales", label: "Sales", color: "#2a78d6", hint: "Order value placed, cancelled orders excluded" },
-  { key: "profit", label: "Profit", color: "#eb6834", hint: "Net profit / loss after all costs, as on the P&L" },
-  { key: "rto", label: "RTO", color: "#1baf7a", hint: "Order value of RTOs, dated by the passbook RTO charge" },
+  { key: "sales", label: "Net sales", color: "#2a78d6", hint: "Shopify net sales (after discounts and cancellations, ex-GST), as on the P&L" },
+  { key: "profit", label: "Profit", color: "#eb6834", hint: "Net profit / loss, as on the P&L statement" },
+  { key: "rto", label: "RTO", color: "#1baf7a", hint: "RTO revenue reversal: order value of RTOs, on the day the RTO is charged (as on the P&L)" },
 ];
 
 const C = { ink: "#101a33", dim: "#4a5670", faint: "#8a94aa", border: "#e6e9f1", soft: "#eceff6", good: "#0f9960", bad: "#dc2f4a" };
@@ -39,6 +42,7 @@ interface Source {
   walletTx: PnlWalletTx[];
   productCosts: ProductCostEntry[];
   settings: Record<string, string>;
+  salesByDate: Record<string, SalesAnalytics> | null; // null = Shopify unreachable
 }
 
 interface Point { key: string; label: string; from: string; to: string; fullDays: number; sales: number; profit: number; rto: number; orders: number; rtoCount: number; days: number }
@@ -89,11 +93,22 @@ function autoGrain(days: number): Grain {
   return "day";
 }
 
+class HttpError extends Error {
+  constructor(message: string, public status: number) { super(message); }
+}
+
 async function getJson<T>(url: string): Promise<T> {
   const r = await fetch(url);
   const d = await r.json().catch(() => ({}));
-  if (!r.ok || d?.error) throw new Error(`${url.split("?")[0]}: ${d?.error ?? `HTTP ${r.status}`}`);
+  if (!r.ok || d?.error) throw new HttpError(`${url.split("?")[0]}: ${d?.error ?? `HTTP ${r.status}`}`, r.status);
   return d as T;
+}
+
+function firstOrderDate(store: string, orders: ShopifyOrder[]): string | null {
+  return TREND_START[store] ?? orders.reduce<string | null>((min, o) => {
+    const d = toISTDate(o.createdAt);
+    return min === null || d < min ? d : min;
+  }, null);
 }
 
 function TrendTooltip({ active, payload, shown }: { active?: boolean; payload?: { payload: Point }[]; shown: Set<MetricKey> }) {
@@ -127,6 +142,7 @@ function TrendTooltip({ active, payload, shown }: { active?: boolean; payload?: 
 export default function TrendChart({ store, range }: { store: string; range: { since: string; until: string } | null }) {
   const [src, setSrc] = useState<Source | null>(null);
   const [error, setError] = useState("");
+  const [forbidden, setForbidden] = useState(false);
   const [shown, setShown] = useState<Set<MetricKey>>(new Set(["sales", "profit", "rto"]));
   const [grainChoice, setGrainChoice] = useState<Grain | "auto">("auto");
 
@@ -141,36 +157,45 @@ export default function TrendChart({ store, range }: { store: string; range: { s
       getJson<{ products: ProductCostEntry[] }>("/api/product-costs"),
       getJson<Record<string, string>>("/api/settings/public"),
     ])
-      .then(([o, m, s, w, pc, st]) => {
+      .then(async ([o, m, s, w, pc, st]) => {
+        const orders = o.orders ?? [];
+        const from = firstOrderDate(store, orders) ?? until;
+        // Shopify net sales per day, as the P&L's statement uses. If Shopify
+        // is unreachable the chart falls back to order value and says so.
+        const sales = await getJson<{ days: Record<string, SalesAnalytics> }>(`/api/shopify/sales-analytics?since=${from}&until=${until}&by=day`)
+          .then((d) => d.days ?? {})
+          .catch((e) => { if (e instanceof HttpError && e.status === 403) throw e; return null; });
         if (cancelled) return;
-        setSrc({ orders: o.orders ?? [], daily: m.daily ?? [], shipments: s.shipments ?? [], walletTx: w.transactions ?? [], productCosts: pc.products ?? [], settings: st ?? {} });
+        setSrc({ orders, daily: m.daily ?? [], shipments: s.shipments ?? [], walletTx: w.transactions ?? [], productCosts: pc.products ?? [], settings: st ?? {}, salesByDate: sales });
       })
-      .catch((e) => { if (!cancelled) setError(e instanceof Error ? e.message : String(e)); });
+      .catch((e) => {
+        if (cancelled) return;
+        if (e instanceof HttpError && e.status === 403) setForbidden(true);
+        else setError(e instanceof Error ? e.message : String(e));
+      });
     return () => { cancelled = true; };
-  }, []);
+  }, [store]);
 
   const view = useMemo(() => {
     if (!src || !range) return null;
     // "All-time" asks from 2000-01-01; start at the brand's real start instead.
-    const firstOrder = TREND_START[store] ?? src.orders.reduce<string | null>((min, o) => {
-      const d = toISTDate(o.createdAt);
-      return min === null || d < min ? d : min;
-    }, null);
+    const firstOrder = firstOrderDate(store, src.orders);
     const since = firstOrder && range.since < firstOrder ? firstOrder : range.since;
     if (since > range.until) return { points: [], totals: { sales: 0, profit: 0, rto: 0, orders: 0, rtoCount: 0 }, grain: "day" as Grain };
     const dates = datesBetween(since, range.until);
-    const [sy, sm] = since.split("-").map(Number);
+    // No daysInMonth: each day takes its own month's share of monthly costs,
+    // so a calendar month adds up to the P&L statement for that month.
     const rows: DailyPnlRow[] = dailyPnl({
       store,
       dates,
-      daysInMonth: new Date(sy, sm, 0).getDate(),
       orders: src.orders,
       metaSpendByDate: Object.fromEntries(src.daily.map((d) => [d.date, d.metaSpend])),
       shipments: src.shipments,
       walletTx: src.walletTx,
       productCosts: src.productCosts,
       settings: src.settings,
-      orderPriceByName: new Map(src.orders.map((o) => [o.name, { totalPrice: o.totalPrice }])),
+      salesByDate: src.salesByDate,
+      orderByName: new Map(src.orders.map((o) => [o.name, o])),
     });
     const grain = grainChoice === "auto" ? autoGrain(dates.length) : grainChoice;
     const byKey = new Map<string, Point>();
@@ -178,12 +203,16 @@ export default function TrendChart({ store, range }: { store: string; range: { s
       const key = bucketKey(r.date, grain);
       let p = byKey.get(key);
       if (!p) { p = { key, label: bucketLabel(key, grain), from: r.date, to: r.date, fullDays: grain === "day" ? 1 : grain === "week" ? 7 : new Date(Number(key.slice(0, 4)), Number(key.slice(5, 7)), 0).getDate(), sales: 0, profit: 0, rto: 0, orders: 0, rtoCount: 0, days: 0 }; byKey.set(key, p); }
-      p.to = r.date; p.sales += r.sales; p.profit += r.profit; p.rto += r.rtoValue; p.orders += r.orders; p.rtoCount += r.rtoCount; p.days++;
+      p.to = r.date; p.sales += r.netSales; p.profit += r.profit; p.rto += r.rtoValue; p.orders += r.orders; p.rtoCount += r.rtoCount; p.days++;
     }
-    const points = [...byKey.values()].map((p) => ({ ...p, sales: Math.round(p.sales), profit: Math.round(p.profit), rto: Math.round(p.rto) }));
-    const totals = points.reduce((t, p) => ({ sales: t.sales + p.sales, profit: t.profit + p.profit, rto: t.rto + p.rto, orders: t.orders + p.orders, rtoCount: t.rtoCount + p.rtoCount }), { sales: 0, profit: 0, rto: 0, orders: 0, rtoCount: 0 });
+    const raw = [...byKey.values()];
+    // Totals from unrounded values so they match the P&L to the rupee.
+    const totals = raw.reduce((t, p) => ({ sales: t.sales + p.sales, profit: t.profit + p.profit, rto: t.rto + p.rto, orders: t.orders + p.orders, rtoCount: t.rtoCount + p.rtoCount }), { sales: 0, profit: 0, rto: 0, orders: 0, rtoCount: 0 });
+    const points = raw.map((p) => ({ ...p, sales: Math.round(p.sales), profit: Math.round(p.profit), rto: Math.round(p.rto) }));
     return { points, totals, grain };
   }, [src, range, store, grainChoice]);
+
+  if (forbidden) return null;
 
   const toggle = (k: MetricKey) => setShown((prev) => {
     const next = new Set(prev);
@@ -206,7 +235,10 @@ export default function TrendChart({ store, range }: { store: string; range: { s
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "12px", flexWrap: "wrap", marginBottom: "14px" }}>
         <div>
           <div style={{ fontSize: "15px", fontWeight: 700, color: C.ink }}>Sales, Profit &amp; RTO</div>
-          <div style={{ fontSize: "12px", color: C.faint, marginTop: "3px" }}>Click a metric to hide or show it. Profit uses the same formula as the P&amp;L page.</div>
+          <div style={{ fontSize: "12px", color: C.faint, marginTop: "3px" }}>Click a metric to hide or show it. Same figures as the P&amp;L statement for the same period.</div>
+          {src && !src.salesByDate && (
+            <div style={{ fontSize: "12px", color: C.bad, marginTop: "4px" }}>Shopify sales are unavailable right now, so net sales use order totals and won&apos;t match the P&amp;L exactly.</div>
+          )}
         </div>
         <div role="group" aria-label="Group by" style={{ display: "inline-flex", gap: "2px", padding: "3px", background: C.soft, border: `1px solid ${C.border}`, borderRadius: "10px" }}>
           {(["auto", "day", "week", "month"] as const).map((g) => {

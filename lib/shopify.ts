@@ -296,3 +296,43 @@ export async function fetchSalesAnalytics(brand: StoreId, since: string, until: 
     return null;
   }
 }
+
+// Same Shopify Analytics figures, one row per day (shop timezone), for charts
+// that must add up to the P&L statement (Analytics → Sales, Profit & RTO).
+// Days with no sales are absent from Shopify's reply; callers treat them as 0.
+export async function fetchDailySalesAnalytics(brand: StoreId, since: string, until: string): Promise<Record<string, SalesAnalytics> | null> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(since) || !/^\d{4}-\d{2}-\d{2}$/.test(until)) return null;
+  const cfg = storeCfg(brand);
+  if (!cfg.domain) return null;
+  const token = await resolveToken(cfg, brand);
+  if (!token) return null;
+
+  const gql = `{ shopifyqlQuery(query: "FROM sales SHOW gross_sales, discounts, returns, net_sales, taxes, total_sales GROUP BY day SINCE ${since} UNTIL ${until} ORDER BY day") { __typename ... on ShopifyqlQueryResponse { tableData { rows } } } }`;
+  try {
+    const res = await fetch(`https://${cfg.domain}/admin/api/2024-01/graphql.json`, {
+      method: "POST",
+      headers: { "X-Shopify-Access-Token": token, "Content-Type": "application/json" },
+      body: JSON.stringify({ query: gql }),
+    });
+    const data: { data?: { shopifyqlQuery?: { tableData?: { rows?: Record<string, string>[] } } } } = await res.json();
+    const rows = data?.data?.shopifyqlQuery?.tableData?.rows;
+    if (!Array.isArray(rows)) return null;
+    const num = (v: string | undefined) => (v !== undefined ? parseFloat(v) || 0 : 0);
+    const out: Record<string, SalesAnalytics> = {};
+    for (const row of rows) {
+      const day = String(row.day ?? "").slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
+      out[day] = {
+        grossSales: num(row.gross_sales),
+        discounts: num(row.discounts),
+        returns: num(row.returns),
+        netSales: num(row.net_sales),
+        taxes: num(row.taxes),
+        totalSales: num(row.total_sales),
+      };
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
