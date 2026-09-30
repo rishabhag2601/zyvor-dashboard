@@ -3,6 +3,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LabelList } from "recharts";
 import DateRangePicker from "@/app/components/DateRangePicker";
 import StatTile from "@/app/components/StatTile";
+import { useParams } from "next/navigation";
+import TrendChart from "./TrendChart";
+import { isStoreId } from "@/lib/stores";
 import { inr, inrK } from "@/lib/format";
 
 // Analytics → which products sell fastest (2026-09-25). Built for one
@@ -272,6 +275,8 @@ function ProductTable({ products }: { products: Product[] }) {
 }
 
 export default function AnalyticsPage() {
+  const params = useParams<{ store: string }>();
+  const store = isStoreId(params.store) ? params.store : "towish";
   const [range, setRange] = useState<{ since: string; until: string } | null>(null);
   const [data, setData] = useState<Resp | null>(null);
   const [loading, setLoading] = useState(true);
@@ -305,9 +310,13 @@ export default function AnalyticsPage() {
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "20px", flexWrap: "wrap", gap: "12px" }}>
         <div>
           <h1 style={{ fontSize: "24px", fontWeight: 800, color: C.ink, margin: 0 }}>Analytics</h1>
-          <p style={{ fontSize: "13px", color: C.faint, marginTop: "4px" }}>Which products sell fastest — pick the winners to push</p>
+          <p style={{ fontSize: "13px", color: C.faint, marginTop: "4px" }}>Sales, profit and RTO over time, and which products sell fastest</p>
         </div>
         <DateRangePicker defaultPreset="30d" onChange={handleRange} />
+      </div>
+
+      <div style={{ marginBottom: "18px" }}>
+        <TrendChart store={store} range={range} />
       </div>
 
       {error && <div style={{ ...card, padding: "14px 18px", color: C.bad, fontSize: "13px", marginBottom: "16px" }}>Couldn&apos;t load analytics: {error}</div>}

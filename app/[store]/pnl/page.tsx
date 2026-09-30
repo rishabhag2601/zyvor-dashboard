@@ -11,6 +11,7 @@ import { isStoreId } from "@/lib/stores";
 import DateRangePicker from "@/app/components/DateRangePicker";
 import type { ShopifyOrder, SalesAnalytics } from "@/lib/shopify";
 import type { DailyRow } from "@/lib/data";
+import { dailyPnl, rtoEventsFromPassbook } from "@/lib/pnlDaily";
 
 interface Shipment {
   id: number;
@@ -325,10 +326,11 @@ export default function PnLPage() {
   // design) and by orderId (for the daily/table drill-downs below). The RTO
   // Deductions section reads walletTx directly (narration-matched), not this
   // bucketing — see that useMemo for why.
+  // (RTO shipping by date now lives in lib/pnlDaily.ts, which the daily
+  // chart and table use.)
   const {
-    walletRtoShippingByDate, cancelRefundByDate, walletShippingByOrderId,
+    cancelRefundByDate, walletShippingByOrderId,
   } = useMemo(() => {
-    const rtoByDate: Record<string, number> = {};
     const refundByDate: Record<string, number> = {};
     const fwdByOrderId: Record<string, number> = {};
     for (const t of walletTx) {
@@ -336,14 +338,12 @@ export default function PnLPage() {
       const amt = Math.abs(t.amount);
       if (t.category === "FORWARD_SHIPPING") {
         if (t.orderId) fwdByOrderId[t.orderId] = (fwdByOrderId[t.orderId] ?? 0) + amt;
-      } else if (t.category === "RTO_SHIPPING") {
-        rtoByDate[date] = (rtoByDate[date] ?? 0) + amt;
       } else if (t.category === "CANCEL_REFUND") {
         refundByDate[date] = (refundByDate[date] ?? 0) + amt;
       }
     }
     return {
-      walletRtoShippingByDate: rtoByDate, cancelRefundByDate: refundByDate,
+      cancelRefundByDate: refundByDate,
       walletShippingByOrderId: fwdByOrderId,
     };
   }, [walletTx]);
@@ -487,44 +487,11 @@ export default function PnLPage() {
     rtoProductCostByDateMap, rtoProductCostMatchedByDateMap, rtoProductCostUnmatchedByDateMap,
     rtoProductCostWarnings,
   } = useMemo(() => {
-    const RTO_DEDUCTED_NARRATION = "order rto amount deducted";
-    const RTO_REFUND_NARRATION = "order rto amount refund";
-
-    // Step 1: "Order RTO amount Deducted" rows, grouped by Shipmozo orderId —
-    // total deducted magnitude, row count (for dedupe reporting), earliest date.
-    const deductedByOrderId = new Map<string, { totalDeducted: number; rowCount: number; earliestDate: string }>();
-    for (const t of walletTx) {
-      if ((t.narration ?? "").trim().toLowerCase() !== RTO_DEDUCTED_NARRATION || !t.orderId) continue;
-      const date = toISTDate(t.txnDate);
-      const mag = Math.abs(t.amount);
-      const existing = deductedByOrderId.get(t.orderId);
-      if (existing) {
-        existing.totalDeducted += mag;
-        existing.rowCount += 1;
-        if (date < existing.earliestDate) existing.earliestDate = date;
-      } else {
-        deductedByOrderId.set(t.orderId, { totalDeducted: mag, rowCount: 1, earliestDate: date });
-      }
-    }
-    let duplicateOrderCount = 0;
-    for (const v of deductedByOrderId.values()) if (v.rowCount > 1) duplicateOrderCount++;
-
-    // Step 2: refund netting.
-    const refundedByOrderId = new Map<string, number>();
-    for (const t of walletTx) {
-      if ((t.narration ?? "").trim().toLowerCase() !== RTO_REFUND_NARRATION || !t.orderId) continue;
-      refundedByOrderId.set(t.orderId, (refundedByOrderId.get(t.orderId) ?? 0) + Math.abs(t.amount));
-    }
-    let refundedOrderCount = 0, droppedByNettingCount = 0;
-    const rtoOrderIds: { trackingId: string; eventDate: string }[] = [];
-    for (const [trackingId, info] of deductedByOrderId) {
-      const refunded = refundedByOrderId.get(trackingId) ?? 0;
-      if (refunded > 0) {
-        refundedOrderCount++;
-        if (info.totalDeducted - refunded <= 0) { droppedByNettingCount++; continue; }
-      }
-      rtoOrderIds.push({ trackingId, eventDate: info.earliestDate });
-    }
+    // Steps 1-2: passbook RTO events with duplicate dedupe and refund
+    // netting (lib/pnlDaily.ts, shared with Analytics).
+    const {
+      events: rtoOrderIds, duplicateOrderCount, refundedOrderCount, droppedByNettingCount,
+    } = rtoEventsFromPassbook(walletTx);
 
     // Step 3: Shipmozo orderId → Shopify order name, then → Order row.
     const shopifyNameByTrackingId = new Map(
@@ -649,35 +616,13 @@ export default function PnLPage() {
   const realCPP = totalQuantity > 0 ? metaSpend / totalQuantity : 0;
   const realROAS = metaSpend > 0 ? netRevenue / metaSpend : 0;
 
-  const spendByDate = Object.fromEntries(filteredDaily.map((d) => [d.date, d.metaSpend]));
-  const ordersByDate: Record<string, ShopifyOrder[]> = {};
-  activeOrders.forEach((o) => {
-    const d = toISTDate(o.createdAt);
-    if (!ordersByDate[d]) ordersByDate[d] = [];
-    ordersByDate[d].push(o);
+  // Daily chart: same formula as Analytics' trend chart (lib/pnlDaily.ts).
+  const dailyRows = dailyPnl({
+    store, dates: filteredDaily.map((d) => d.date), daysInMonth, orders: filteredOrders,
+    metaSpendByDate: Object.fromEntries(filteredDaily.map((d) => [d.date, d.metaSpend])),
+    shipments, walletTx, productCosts, settings, orderPriceByName: orderByName,
   });
-  const chartData = filteredDaily.map((d) => {
-    const dayOrders = ordersByDate[d.date] ?? [];
-    const dayRevenue = dayOrders.reduce((s, o) => s + o.totalPrice, 0); // activeOrders only (no VOIDED/RTO)
-    const dayCOGS = dayOrders.reduce((s, o) => {
-      const c = calcOrderCosts(o);
-      const actualShipping = walletShippingByOrderName[o.name] ?? c.shipping;
-      return s + c.productCost + c.transport + c.packaging + actualShipping + o.totalPrice * TXN_FEE_RATE;
-    }, 0);
-    const dayRtoShipping = walletRtoShippingByDate[d.date] ?? 0;
-    const dayRtoPackaging = rtoPackagingByDateMap[d.date] ?? 0;
-    // Note: dayRevenue (above) already excludes RTO'd orders entirely (built
-    // from activeOrders), unlike the top Income Statement's Net Revenue
-    // (Shopify aggregate, includes them pre-reversal) — so RTO Revenue
-    // Reversal isn't subtracted here too, that revenue was never added in
-    // the first place at this daily granularity.
-    const dayCancelRefund = cancelRefundByDate[d.date] ?? 0;
-    const dayAdSpend = (spendByDate[d.date] ?? 0) + adExtras.goKwikEngage / daysInMonth;
-    const dayRental = rental.total / daysInMonth;
-    const dayAI = aiModels.total / daysInMonth;
-    const dayProfit = dayRevenue - dayCOGS - dayRtoShipping + dayRtoPackaging + dayCancelRefund - dayAdSpend - dayRental - dayAI;
-    return { label: fmtDate(d.date, { day: "2-digit", month: "short" }), profit: Math.round(dayProfit), revenue: dayRevenue };
-  });
+  const chartData = dailyRows.map((r) => ({ label: fmtDate(r.date, { day: "2-digit", month: "short" }), profit: Math.round(r.profit), revenue: r.activeRevenue }));
 
   const chartInterval = Math.max(0, Math.floor(filteredDaily.length / 7));
 
@@ -933,29 +878,18 @@ export default function PnLPage() {
                 </tr>
               </thead>
               <tbody>
-                {[...filteredDaily].reverse().map((d) => {
-                  const dayOrders = ordersByDate[d.date] ?? [];
-                  const dayRevenue = dayOrders.reduce((s, o) => s + o.totalPrice, 0);
-                  const dayCOGS = dayOrders.reduce((s, o) => {
-                    const c = calcOrderCosts(o);
-                    const actualShipping = walletShippingByOrderName[o.name] ?? c.shipping;
-                    return s + c.productCost + c.transport + c.packaging + actualShipping + o.totalPrice * TXN_FEE_RATE;
-                  }, 0);
-                  const dayRtoShipping = walletRtoShippingByDate[d.date] ?? 0;
-                  const dayRtoPackaging = rtoPackagingByDateMap[d.date] ?? 0;
-                  const dayCancelRefund = cancelRefundByDate[d.date] ?? 0;
-                  const dayAdSpend = (spendByDate[d.date] ?? 0) + adExtras.goKwikEngage / daysInMonth;
-                  const dayRental = rental.total / daysInMonth;
-                  const dayAI = aiModels.total / daysInMonth;
-                  const dayProfit = dayRevenue - dayCOGS - dayRtoShipping + dayRtoPackaging + dayCancelRefund - dayAdSpend - dayRental - dayAI;
+                {[...dailyRows].reverse().map((d) => {
+                  const dayRevenue = d.activeRevenue;
+                  const dayAdSpend = d.adSpend;
+                  const dayProfit = d.profit;
                   const dayROAS = dayAdSpend > 0 ? dayRevenue / dayAdSpend : 0;
-                  const dayVarCosts = dayCOGS + dayRtoShipping - dayRtoPackaging - dayCancelRefund;
+                  const dayVarCosts = d.varCosts;
                   return (
                     <tr key={d.date} style={{ borderBottom: "1px solid #e6e9f1" }}>
                       <td style={{ padding: "11px 14px", fontSize: "13px", fontWeight: 500, color: "#101a33", whiteSpace: "nowrap" }}>
                         {fmtDate(d.date, { day: "2-digit", month: "short" })}
                       </td>
-                      <td style={{ padding: "11px 14px", fontSize: "13px", color: "#4a5670" }}>{dayOrders.length}</td>
+                      <td style={{ padding: "11px 14px", fontSize: "13px", color: "#4a5670" }}>{d.activeOrders}</td>
                       <td style={{ padding: "11px 14px", fontSize: "13px", fontWeight: 600, color: "#101a33" }}>{dayRevenue > 0 ? inr(dayRevenue) : "—"}</td>
                       <td style={{ padding: "11px 14px", fontSize: "13px", color: "#b45309" }}>{dayAdSpend > 0 ? inr(dayAdSpend) : "—"}</td>
                       <td style={{ padding: "11px 14px", fontSize: "13px", color: "#4a5670" }}>{dayVarCosts > 0 ? inr(dayVarCosts) : "—"}</td>
