@@ -12,6 +12,7 @@ import { VOICE_AGENT_BRAND, findOrder, parseItemNames, deriveItemCategory, short
 import { speakAmountDue } from "./format";
 import { logVoiceAgentEvent } from "./log";
 import { checkReattempt } from "./reattemptCheck";
+import { transcriptConfirmsRefusal } from "./refuseCheck";
 import { transcriptForChecks, connectedButNotReached } from "./checkTranscript";
 
 // AI re-delivery calls for NDR orders (added 2026-09-24). The NDR tab's
@@ -402,6 +403,16 @@ export async function applyNdrCallResult(body: NdrCallWebhookBody): Promise<{ ht
         check.time && !check.time.confirmed ? `time ("${preferredTime}")` : null,
       ].filter(Boolean).join(" and ");
       blockedAction = `Nothing posted — the recorded ${what} doesn't match what the customer said on the call. Please confirm with the customer.`;
+    }
+  }
+  // A "refused" is only recorded if a separate transcript check agrees the
+  // customer clearly didn't want the order (#3568 — see refuseCheck.ts).
+  if (outcome === "refused") {
+    const check = await transcriptConfirmsRefusal(transcriptForChecks(transcript, body.customer_audio_transcript));
+    noteParts.push(check.note);
+    if (!check.confirmed) {
+      outcome = "unclear";
+      blockedAction = "Nothing posted — the agent recorded a refusal, but the transcript doesn't show the customer clearly refusing. Please call the customer.";
     }
   }
   let ticketAction: string;
