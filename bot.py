@@ -20,6 +20,7 @@ import re
 import time
 
 import aiohttp
+import numpy as np
 from dotenv import load_dotenv
 from loguru import logger
 
@@ -45,6 +46,7 @@ from pipecat.services.openai.realtime.events import (
     TurnDetection,
     SemanticTurnDetection,
     InputAudioNoiseReduction,
+    InputAudioBufferCommitEvent,
     ResponseCreateEvent,
 )
 from pipecat.services.openai.realtime import events as realtime_events
@@ -681,11 +683,25 @@ class CustomerAudioRecorder(FrameProcessor):
     consumes input audio, so it never reaches the end of the pipeline."""
 
     MAX_SECS = 900
+    # Voiced frames (local level check) for the stall check, see
+    # _vad_stall_watchdog. Kept for STALL_HISTORY_SECS only.
+    VOICE_RMS = float(os.getenv("STALL_VOICE_RMS", "500"))
+    STALL_HISTORY_SECS = 30.0
 
     def __init__(self):
         super().__init__()
         self.audio = bytearray()
         self.sample_rate: int | None = None
+        self.voiced: list[tuple[float, float]] = []  # (monotonic end time, seconds) per voiced frame
+
+    def voiced_after(self, t: float) -> tuple[float, float | None]:
+        """Seconds of voiced customer audio since monotonic time t, and when the first of it arrived."""
+        total, first = 0.0, None
+        for end, secs in self.voiced:
+            if end > t:
+                total += secs
+                first = first if first is not None else end - secs
+        return total, first
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
@@ -693,6 +709,15 @@ class CustomerAudioRecorder(FrameProcessor):
             self.sample_rate = self.sample_rate or frame.sample_rate
             if frame.sample_rate == self.sample_rate and len(self.audio) < self.MAX_SECS * self.sample_rate * 2:
                 self.audio.extend(frame.audio)
+            try:
+                pcm = np.frombuffer(frame.audio, dtype=np.int16)
+                if pcm.size and float(np.sqrt(np.mean(pcm.astype(np.float32) ** 2))) >= self.VOICE_RMS:
+                    now = time.monotonic()
+                    self.voiced.append((now, pcm.size / frame.sample_rate))
+                    while self.voiced and now - self.voiced[0][0] > self.STALL_HISTORY_SECS:
+                        self.voiced.pop(0)
+            except Exception:
+                pass
         await self.push_frame(frame, direction)
 
 
@@ -709,6 +734,7 @@ class BotSpeakingTracker(FrameProcessor):
         self.first_turn_done = asyncio.Event()
         self.last_activity = time.monotonic()
         self.user_spoke = False  # set on the customer's first turn
+        self.stopped_at = 0.0  # monotonic time bot audio last stopped
 
     def touch(self) -> None:
         self.last_activity = time.monotonic()
@@ -720,6 +746,7 @@ class BotSpeakingTracker(FrameProcessor):
             self.touch()
         elif isinstance(frame, BotStoppedSpeakingFrame):
             self.speaking = False
+            self.stopped_at = time.monotonic()
             self.first_turn_done.set()
             self.touch()
         await self.push_frame(frame, direction)
@@ -781,12 +808,47 @@ async def _dead_air_watchdog(worker_holder: dict, call_uuid: str | None, state: 
         elif not tracker.user_spoke and time.monotonic() - tracker.last_activity > NO_REPLY_AFTER_GREETING_SECS:
             reason = f"no reply after the greeting for {NO_REPLY_AFTER_GREETING_SECS:.0f}s (voicemail or silent line)"
         elif time.monotonic() - tracker.last_activity > DEAD_AIR_SECS:
-            reason = f"no speech from either side for {DEAD_AIR_SECS:.0f}s"
+            reason = f"no speech from either side for {DEAD_AIR_SECS:.0f}s ({llm.event_age_note()})"
         if reason:
             logger.warning(f"[dead-air] ending call: {reason}")
             state.note = reason
             await _finish_call(worker_holder.get("worker"), call_uuid, state)
             return
+
+
+# Stall recovery (added 2026-10-01, #3576, see PrewarmableRealtimeLLMService).
+# OpenAI normally sends speech_started within ~0.5s of the customer starting
+# to talk. If our own level check heard at least STALL_VOICE_SECS of speech
+# after Simran stopped, the first of it STALL_WAIT_SECS ago, they have paused,
+# and OpenAI has sent nothing since, commit the audio and ask for a reply. At most
+# STALL_MAX_RECOVERIES per call; if OpenAI is truly stuck, the dead-air
+# timer still ends the call.
+# 1.5s: the noisy #3225 line had 1.14s of loud frames OpenAI rightly ignored;
+# #3576's answer reached 1.8s within 3s.
+STALL_VOICE_SECS = float(os.getenv("STALL_VOICE_SECS", "1.5"))
+STALL_PAUSE_SECS = 0.6  # wait for a pause, so the reply doesn't talk over them
+STALL_WAIT_SECS = float(os.getenv("STALL_WAIT_SECS", "3.0"))
+STALL_MAX_RECOVERIES = int(os.getenv("STALL_MAX_RECOVERIES", "2"))
+
+
+async def _vad_stall_watchdog(state: EndCallState, tracker: BotSpeakingTracker,
+                              llm: "PrewarmableRealtimeLLMService", recorder: CustomerAudioRecorder) -> None:
+    await tracker.first_turn_done.wait()
+    while not state.ended:
+        await asyncio.sleep(0.5)
+        if (state.ending or tracker.speaking or llm.customer_speaking or llm.screening_on_hold
+                or llm.retry_pending or llm._tool_output_pending() or llm.fatal_error or llm.connection_lost
+                or llm.stall_recoveries >= STALL_MAX_RECOVERIES):
+            continue
+        since = max(tracker.stopped_at, llm.last_event_at, llm.last_recovery_at)
+        voiced, first = recorder.voiced_after(since)
+        if first is None or voiced < STALL_VOICE_SECS:
+            continue
+        now = time.monotonic()
+        if now - first < STALL_WAIT_SECS or now - recorder.voiced[-1][0] < STALL_PAUSE_SECS:
+            continue
+        await llm.recover_stalled_turn(f"{voiced:.1f}s of customer speech with no OpenAI turn")
+        tracker.touch()
 
 
 async def _unpause_audio_input_after_greeting(llm: OpenAIRealtimeLLMService, tracker: BotSpeakingTracker) -> None:
@@ -899,8 +961,63 @@ def _parse_server_event_noting_commentary(message):
 realtime_events.parse_server_event = _parse_server_event_noting_commentary
 
 
+_EVT_TYPE_RE = re.compile(r'"type"\s*:\s*"([^"]+)"')
+
+
+class _EventClock:
+    """Wraps the OpenAI Realtime socket and notes when each server event
+    arrives (added 2026-10-01, #3576). Everything else passes through."""
+
+    def __init__(self, ws, owner: "PrewarmableRealtimeLLMService"):
+        self._ws = ws
+        self._owner = owner
+
+    def __getattr__(self, name):
+        return getattr(self._ws, name)
+
+    def __aiter__(self):
+        return self._iter()
+
+    async def _iter(self):
+        async for message in self._ws:
+            self._owner.note_server_event(message)
+            yield message
+
+
 class PrewarmableRealtimeLLMService(OpenAIRealtimeLLMService):
     _prewarmed = False
+
+    # --- OpenAI event clock + stall recovery (added 2026-10-01) ---
+    # NDR #3576 (call 47a73375): after Simran asked "Kya hua tha?" the
+    # customer answered clearly for ~4s and kept talking for a minute, but
+    # no speech_started / anything at all came back from OpenAI and the call
+    # died on the 60s dead-air timer. Replaying the recording through the
+    # same VAD settings detected every utterance, so the turn was lost on the
+    # live session, not by the VAD. _vad_stall_watchdog uses these to notice
+    # customer speech that OpenAI never reacted to and asks for a reply.
+    last_event_at: float = 0.0
+    last_event_type: str = ""
+    customer_speaking = False  # between OpenAI speech_started and speech_stopped
+    stall_recoveries = 0
+    last_recovery_at: float = 0.0  # a second recovery needs new speech after this
+
+    def note_server_event(self, message) -> None:
+        self.last_event_at = time.monotonic()
+        m = _EVT_TYPE_RE.search(message[:200] if isinstance(message, str) else "")
+        self.last_event_type = m.group(1) if m else "?"
+
+    def event_age_note(self) -> str:
+        if not self.last_event_at:
+            return "no OpenAI event received"
+        return f"last OpenAI event {self.last_event_type} {time.monotonic() - self.last_event_at:.0f}s ago"
+
+    async def recover_stalled_turn(self, reason: str) -> None:
+        self.stall_recoveries += 1
+        self.last_recovery_at = time.monotonic()
+        logger.warning(f"[stall] {reason} — committing the customer's audio and asking for a reply "
+                       f"({self.event_age_note()}, recovery {self.stall_recoveries})")
+        await self.send_client_event(InputAudioBufferCommitEvent())
+        await self.send_client_event(ResponseCreateEvent())
 
     async def prewarm(self, timeout: float = 15.0) -> None:
         """Open the Realtime socket and apply the session config before the
@@ -1001,6 +1118,11 @@ class PrewarmableRealtimeLLMService(OpenAIRealtimeLLMService):
         if getattr(err, "code", None) == "invalid_value" and "already shorter than" in (getattr(err, "message", "") or ""):
             logger.warning(f"[realtime] ignoring truncate error: {err.message}")
             return True
+        # The stall recovery's commit finds an empty buffer when OpenAI had
+        # already taken the audio: harmless, the reply is still requested.
+        if getattr(err, "code", None) == "input_audio_buffer_commit_empty":
+            logger.warning(f"[stall] commit found an empty buffer: {getattr(err, 'message', '')}")
+            return True
         return await super()._maybe_handle_evt_retrieve_conversation_item_error(evt)
 
     async def _retry_response_after(self, wait: float) -> None:
@@ -1022,6 +1144,8 @@ class PrewarmableRealtimeLLMService(OpenAIRealtimeLLMService):
         # hangup — so the customer would sit in silence until the 5-minute
         # pipeline idle timeout. Record it so the dead-air watchdog in
         # run_bot ends the call straight away.
+        if self._websocket is not None and not isinstance(self._websocket, _EventClock):
+            self._websocket = _EventClock(self._websocket, self)
         try:
             await super()._receive_task_handler()
         except Exception as e:
@@ -1087,6 +1211,7 @@ class PrewarmableRealtimeLLMService(OpenAIRealtimeLLMService):
         await super()._handle_evt_speech_started(evt)
 
     async def _handle_evt_speech_started(self, evt):
+        self.customer_speaking = True
         tracker = self.speaking_tracker
         if self.screening_on_hold or not (tracker and tracker.speaking):
             await self._start_customer_turn(evt)
@@ -1103,6 +1228,7 @@ class PrewarmableRealtimeLLMService(OpenAIRealtimeLLMService):
         await self._start_customer_turn(evt)
 
     async def _handle_evt_speech_stopped(self, evt):
+        self.customer_speaking = False
         if self._barge_in_pending:
             self._barge_in_pending = False
             if self._barge_in_task:
@@ -1452,6 +1578,7 @@ async def run_bot(
 
     asyncio.create_task(_end_call_fallback_watchdog(worker_holder, call_uuid, end_call_state, speaking_tracker, llm))
     asyncio.create_task(_dead_air_watchdog(worker_holder, call_uuid, end_call_state, speaking_tracker, llm))
+    asyncio.create_task(_vad_stall_watchdog(end_call_state, speaking_tracker, llm, customer_audio))
 
     # A customer turn starting or stopping is activity too — but a turn that
     # starts and never stops (the 70aa4625 case) must still time out, so
