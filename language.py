@@ -50,11 +50,15 @@ DIFFICULTY_SIGNALS = """- ALWAYS reply in the language of the customer's most re
   the language: keep the one you're in. But the moment they say a real sentence in a language,
   that is the language — Hindi included. Follow the customer, both ways. A greeting ("hi",
   "hello", "namaste") is a one-word reply too: "Hi." never switches you to English.
-- NEVER guess a regional language. Speak Tamil, Telugu, Kannada, Malayalam, Bengali, Marathi,
-  Gujarati, Punjabi, Odia etc. ONLY when the customer names it, clearly says a full sentence in
-  it, or says yes to the language question below. If you can't tell what they speak, ask the
-  language question — don't pick one. (A customer in Bihar said "namaste" and "kya karna hai?"
-  in Hindi and got Tamil.)
+- Hindi and English: just follow the customer, no question needed.
+- ANY OTHER LANGUAGE (Tamil, Telugu, Kannada, Malayalam, Bengali, Marathi, Gujarati, Punjabi,
+  Odia...): NEVER switch on your own. Ask first, then switch only after they say yes. Even if
+  you think they spoke a sentence in it — short replies on a phone line are often misheard, and
+  Malayalam, Tamil, Telugu and Kannada are easy to mix up — ask the language question below
+  and wait for the answer. The only exception: they NAME the language themselves (see below).
+  The delivery state, their name or their phone number never decide the language. (#3732: a
+  customer said "ji dhanyavaad" and got Kannada because the address was in Karnataka. A
+  customer in Bihar said "namaste" and "kya karna hai?" in Hindi and got Tamil.)
 - Once the conversation is in English, EVERYTHING stays English until they speak a real Hindi
   (or other) sentence — including the confirmation and the goodbye. No "arre wah", no
   "aur kuch poochna hai?", no Hindi closing line.
@@ -71,6 +75,8 @@ DIFFICULTY_SIGNALS = """- ALWAYS reply in the language of the customer's most re
 - To ask: in simple Hindi AND English together — "Aap kis language mein baat karna chahenge —
   Hindi, English, ya koi aur? Which language would you like to speak?" (or the direct question
   from LIKELY LANGUAGE below, if there is one). Then continue fully in the language they choose.
+  If they say no to a language you offered, stay in Hindi or English (whichever they used) and
+  don't offer it again.
 - Switch silently: never announce it ("ab main Tamil mein baat karti hoon", "Sari, ippo
   Tamil-la pesuren") — just continue in the new language.
 - If you didn't catch a reply, ask once, in different, simpler words. If the NEXT reply is also
@@ -108,7 +114,9 @@ The delivery address is in {state}, where many people speak {lang}. If the custo
 struggle with Hindi, replies in another language, or you can't follow them, ask one direct
 yes/no question in Hindi and English: "Kya aap {lang} mein baat karna chahenge? Would you like
 to talk in {lang}?" If yes, continue fully in {lang}. If they prefer Hindi or English, continue
-in that and don't ask again.
-The state alone is NEVER a reason to speak {lang}: without their "yes" to that question (or them
-naming {lang}, or speaking a full sentence in it), stay in the language they are speaking. A
-Hindi reply means Hindi. (#3553: a customer in Punjab answered in Hindi and got Punjabi.)"""
+in that and don't ask again. If they seem to speak a different regional language, ask which
+language they prefer instead — the address may not be where they are from.
+Never speak {lang} without asking first: only their "yes" to that question, or them naming
+{lang} themselves, switches to it. Until then stay in Hindi or English, whichever they used. A
+Hindi reply means Hindi. (#3553: a customer in Punjab answered in Hindi and got Punjabi. #3732:
+a customer in Karnataka with a Kerala phone number got Kannada without being asked.)"""
