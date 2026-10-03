@@ -42,7 +42,7 @@ function buildTransport(port: number): Transporter {
 // rejection (bad password) is NOT retried on the other port, only transport-
 // level failures are, since retrying an auth failure on another port can't
 // fix it and would just double the error noise.
-async function getWorkingTransport(): Promise<Transporter> {
+export async function getWorkingTransport(): Promise<Transporter> {
   if (cachedTransport && cachedPort) return cachedTransport;
 
   const configuredPort = Number(process.env.ZYVOR_SMTP_PORT ?? 465);

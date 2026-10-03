@@ -1032,3 +1032,79 @@ model AiCallOrder {
   @@unique([brand, orderName])
   @@index([brand, outcome])
 }
+
+// Customer Support — email inbox (2026-10-03, Zyvor only). One row per mail
+// in the brand's mailbox (INBOX = customer mail in, Sent = our replies out,
+// whether sent from this dashboard or from webmail). Read over IMAP with
+// BODY.PEEK, so syncing never marks anything read in the real mailbox.
+// The full raw RFC822 source lives in SupportEmailRaw (kept out of this
+// table so list queries stay small).
+model SupportEmail {
+  id                Int       @id @default(autoincrement())
+  brand             String
+  mailbox           String // IMAP folder path: "INBOX" | "Sent"
+  uidValidity       String
+  uid               Int
+  direction         String // "in" (INBOX) | "out" (Sent)
+  messageId         String    @default("")
+  inReplyTo         String    @default("")
+  referencesJson    String    @default("[]")
+  threadId          String    @default("") // first References id, else In-Reply-To, else own Message-ID
+  fromAddress       String    @default("")
+  fromName          String    @default("")
+  toJson            String    @default("[]") // [{address,name}]
+  ccJson            String    @default("[]")
+  bccJson           String    @default("[]")
+  replyToJson       String    @default("[]")
+  deliveredTo       String    @default("")
+  subject           String    @default("")
+  date              DateTime
+  textBody          String    @default("")
+  htmlBody          String    @default("")
+  headersJson       String    @default("[]") // every header line, in order: [{key,value}]
+  attachmentsJson   String    @default("[]") // [{index,filename,contentType,size,contentId,inline}]
+  size              Int       @default(0)
+  // Inbound only. category "" = not classified yet.
+  category          String    @default("") // CUSTOMER | SPAM | MARKETING | AUTOMATED | OTHER
+  categoryReason    String    @default("")
+  status            String    @default("new") // new | replied | dismissed
+  repliedAt         DateTime?
+  matchedOrdersJson String    @default("[]") // order names the drafter matched, e.g. ["#3023"]
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@unique([brand, mailbox, uidValidity, uid])
+  @@index([brand, direction, date])
+  @@index([brand, messageId])
+  @@index([brand, threadId])
+  @@index([brand, inReplyTo])
+}
+
+model SupportEmailRaw {
+  emailId Int   @id
+  raw     Bytes
+}
+
+// AI-drafted (or staff-written) reply to one inbound SupportEmail. Nothing is
+// ever sent without a person pressing Approve & Send.
+model SupportEmailDraft {
+  id            Int       @id @default(autoincrement())
+  brand         String
+  emailId       Int
+  toAddress     String
+  ccJson        String    @default("[]")
+  subject       String
+  body          String
+  status        String    @default("pending") // pending | sent | rejected | failed | superseded
+  model         String    @default("")
+  contextJson   String    @default("{}") // the order facts the model was given
+  error         String    @default("")
+  createdBy     String    @default("ai")
+  approvedBy    String    @default("")
+  sentAt        DateTime?
+  sentMessageId String    @default("")
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([brand, emailId])
+}

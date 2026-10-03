@@ -19,7 +19,9 @@
     "bcryptjs": "^3.0.3",
     "dotenv": "^17.4.2",
     "exceljs": "^4.4.0",
+    "imapflow": "^2.2.1",
     "jose": "^6.2.3",
+    "mailparser": "^3.9.33",
     "next": "16.2.6",
     "nodemailer": "^10.0.1",
     "openai": "^6.42.0",
@@ -31,6 +33,7 @@
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
+    "@types/mailparser": "^3.9.0",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",

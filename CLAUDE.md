@@ -98,6 +98,13 @@ CLAUDE.md holds only current facts and rules. The full history lives in these fi
 - Known gap: the RTO-risk check reads `Shipment.status`, not the passbook.
 - Never test cancel paths on real orders. Use disposable fixtures with a non-cancellable shipment status, then delete every fixture row.
 
+## Customer Support (Zyvor-only, 2026-10-03)
+
+- `/support` (RBAC module `support`): Email Inbox + Ad Comments tabs (Ad Comments still gated by `meta`; `/comments` redirects). Code in `lib/supportEmail/`, API `app/api/support/email/`.
+- Mailbox `support@zyvor.fashion` on GoDaddy (`ZYVOR_IMAP_*` + the OTP `ZYVOR_SMTP_*`). IMAP is read-only (BODY.PEEK). Tables `SupportEmail` / `SupportEmailRaw` / `SupportEmailDraft` in `zyvor.db`.
+- AI drafts use `docs/zyvor-agent-policy.md` as brand facts. **Nothing is sent without a person pressing Approve & Send.** Never add an auto-send path.
+- Cron `scripts/support-email-sync-cron.mjs` (`4-59/5`) only POSTs to `/api/internal/support-email-sync` (Bearer `AUTH_SECRET`), so it takes no `zyvor-db.lock`.
+
 ## Gotchas (full write-ups: `docs/gotchas.md`)
 
 - **Print Labels / Pick List:** webparex `PICKUP_PENDING` filters by order date. `floorDateFrom()` (`app/api/shipmozo/webparex-client.ts`) keeps `dateFrom` at a 31-day floor or earlier, so older still-pending orders are not dropped.

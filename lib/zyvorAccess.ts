@@ -9,7 +9,8 @@ export const PAGE_MODULE_MAP: Record<string, ModuleKey> = {
   "/pnl": "pnl",
   "/meta": "meta",
   "/analytics": "analytics", // product sales speed (2026-09-25)
-  "/comments": "meta", // ad-post comment moderation — sub-feature of Meta Ads, same gate
+  "/support": "support", // Customer Support: email inbox + AI reply drafts; its Ad Comments tab still needs "meta" (API rule below)
+  "/comments": "meta", // old Ad Comments URL, now redirects to /support?tab=comments
   "/inventory": "inventory",
   "/shipping": "shipping",
   "/expenses": "expenses",
@@ -67,6 +68,8 @@ export const API_RULES: ApiRule[] = [
   { prefix: "/api/meta", modules: ["today", "meta"] },
   { prefix: "/api/analytics", modules: ["analytics"] },
   { prefix: "/api/ad-comments", modules: ["meta"] },
+  // Customer Support email: reads customer mail, sends approved replies.
+  { prefix: "/api/support", modules: ["support"] },
 
   // Cost/price data feeds Today + P&L + Settings.
   { prefix: "/api/product-costs", modules: ["today", "pnl", "settings"] },
