@@ -85,7 +85,7 @@ CLAUDE.md holds only current facts and rules. The full history lives in these fi
 - `VoiceAgentLog` is the append-only audit trail for every endpoint and trigger (`requestJson`/`responseJson`/`transcript`/`interactionId`). NDR calls log as `ndr-trigger-call`/`ndr-call-webhook`, deliberately NOT in `CALL_RESULT_ENDPOINTS`.
 - All responses are speakable (`lib/voiceAgent/format.ts`). `send-product-link` only queues a `VoiceAgentPendingShare` row for staff to send by hand (by design).
 - NDR AI calls (`lib/voiceAgent/ndrCalling.ts`, `~/voice-agent/ndr.py`) always use the Plivo agent. Only an incomplete/incorrect-address reason (`isAddressIssue()`) gets the address read-back, and that address is fetched live from Shipmozo v1 because `Shipment.consigneeAddressLine1/2` is never populated. For any other reason the agent never states the courier's reason or the amount.
-- Language rule: open in Hindi, then switch only when the customer struggles or speaks another language. Ticket comments are always in English.
+- Language rule: open in Hindi. Follow the customer into English or Hinglish directly. Any other regional language only after the customer says yes to the language question, or names the language themselves (#3732 got Kannada from the Karnataka address hint). Ticket comments are always in English.
 
 ## AI Calling Module (Zyvor-only) — current state (full notes: `docs/ai-calling.md`)
 
