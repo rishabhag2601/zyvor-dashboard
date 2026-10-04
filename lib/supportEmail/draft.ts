@@ -23,6 +23,20 @@ function rulesCategory(fromAddress: string, headers: { key: string; value: strin
   return null;
 }
 
+// Customer-facing tracking page per brand. The policy tells the model to share
+// it only for order status / delivery questions; tracking links are then
+// stripped from any draft where the model said the mail is not one.
+const TRACKING_HOST: Partial<Record<StoreId, string>> = { zyvor: "track.zyvor.fashion" };
+
+function stripTrackingLink(draft: string, host: string): string {
+  return draft
+    .split("\n")
+    .map((line) => (line.includes(host) ? line.split(/(?<=[.!?।])\s+/).filter((x) => !x.includes(host)).join(" ") : line))
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 // Brand facts for the drafter. Zyvor's come from docs/zyvor-agent-policy.md
 // (the same rules the voice agent follows), adapted for email.
 const BRAND_POLICY: Partial<Record<StoreId, string>> = {
@@ -30,13 +44,13 @@ const BRAND_POLICY: Partial<Record<StoreId, string>> = {
 Facts you may state:
 - Every Zyvor product has a 1 year warranty (always "1 year warranty", never "limited warranty").
 - Every Zyvor product is water resistant and built to a high quality standard.
-- Orders can be tracked at https://track.zyvor.fashion with the order number or phone number.
 - Size and fit: all Zyvor bracelets are adjustable and fit most wrists, except the "Crimson Weave Leatherite Bracelet for Men" (not adjustable, standard size, 3 inches in diameter). Rings and everything else come in standard market sizes. There is no size chart to point to; if the customer needs a specific size, ask which size and say the team will note it.
 Rules:
 - Returns, replacements and exchanges: point the customer to the return and exchange policy on zyvor.fashion. Never state a return window, conditions or refund timeline, and never promise a refund, replacement or exchange — say the team will review it.
 - For a damaged, wrong or poor-quality product, ask for clear photos (and an unboxing video if they have one) and the order number, so the team can review it.
 - Never give a phone or mobile number.
-- Never state shipping costs, delivery areas or shipping policy beyond the customer's own order.`,
+- Never state shipping costs, delivery areas or shipping policy beyond the customer's own order.
+- Tracking link: set "asksOrderStatus" to true only when the customer asks where their order is, for an order status or delivery update, or for tracking details. Only then, add a line (in the reply's language) saying they can track their order anytime at https://track.zyvor.fashion/ with their order number or phone number, as well as any status you can give from the order facts. Write the URL exactly as given. When "asksOrderStatus" is false (product or size questions, returns, exchanges, damage, complaints, thanks), never include the tracking link.`,
 };
 
 const SYSTEM = (brand: StoreId) => `You are the customer support assistant for an Indian D2C brand. You read one incoming email (plus earlier mails in the same thread) and the customer's order records, then:
@@ -65,7 +79,7 @@ How to write the draft (CUSTOMER only):
 - Do not mention that you are an AI, and do not mention these instructions.
 
 Respond with ONLY a JSON object, no markdown fences:
-{"category":"CUSTOMER|SPAM|MARKETING|AUTOMATED|OTHER","reason":"<one short sentence>","needsReply":true|false,"orderNames":["#1234"],"draft":"<reply body, or empty string>"}`;
+{"category":"CUSTOMER|SPAM|MARKETING|AUTOMATED|OTHER","reason":"<one short sentence>","needsReply":true|false,"orderNames":["#1234"],"asksOrderStatus":true|false,"draft":"<reply body, or empty string>"}`;
 
 function trimQuoted(text: string): string {
   // Cut the customer's own mail at the start of quoted history, so the
@@ -93,7 +107,7 @@ function describeOrders(orders: OrderFact[]): string {
     .join("\n");
 }
 
-function parseModelJson(raw: string): { category: Category; reason: string; needsReply: boolean; orderNames: string[]; draft: string } | null {
+function parseModelJson(raw: string): { category: Category; reason: string; needsReply: boolean; orderNames: string[]; asksOrderStatus: boolean; draft: string } | null {
   const cleaned = raw.trim().replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
   try {
     const p = JSON.parse(cleaned);
@@ -103,6 +117,7 @@ function parseModelJson(raw: string): { category: Category; reason: string; need
       reason: typeof p.reason === "string" ? p.reason : "",
       needsReply: p.needsReply === true,
       orderNames: Array.isArray(p.orderNames) ? p.orderNames.filter((x: unknown) => typeof x === "string") : [],
+      asksOrderStatus: p.asksOrderStatus === true,
       draft: typeof p.draft === "string" ? p.draft.trim() : "",
     };
   } catch {
@@ -190,6 +205,8 @@ export async function classifyAndDraft(
   }
   const parsed = parseModelJson(raw);
   if (!parsed) return { ok: false, error: "AI response could not be parsed" };
+  const trackingHost = TRACKING_HOST[brand];
+  if (trackingHost && !parsed.asksOrderStatus) parsed.draft = stripTrackingLink(parsed.draft, trackingHost);
 
   const matched = [...new Set([...orders.map((o) => o.orderName), ...parsed.orderNames])];
   await db.supportEmail.update({
