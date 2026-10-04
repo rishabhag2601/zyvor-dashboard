@@ -279,7 +279,7 @@ function ConversationView({ address, onBack, onChanged }: { address: string; onB
         .map((d) => (
           <div key={d.id} style={{ ...card, padding: "12px 14px", borderColor: "rgba(15,153,96,0.35)" }}>
             <div style={{ fontSize: "12px", color: "#0f9960", fontWeight: 700, marginBottom: "6px" }}>
-              <SendIcon size={12} />Sent {d.sentAt ? fullDate(d.sentAt) : ""} to {d.toAddress} · approved by {d.approvedBy.replace(/^user:/, "")}
+              <SendIcon size={12} />Sent {d.sentAt ? fullDate(d.sentAt) : ""} to {d.toAddress} · {d.approvedBy === "auto" ? "sent automatically (order status reply)" : `approved by ${d.approvedBy.replace(/^user:/, "")}`}
             </div>
             <pre style={{ whiteSpace: "pre-wrap", fontFamily: "inherit", fontSize: "13.5px", margin: 0, color: "#101a33" }}>{d.body}</pre>
           </div>
@@ -356,7 +356,7 @@ function MailCard({ mail, sentBy, startCollapsed }: { mail: Mail; sentBy?: strin
         {row("Bcc", mail.bcc.map(fmtAddr).join(", "))}
         {row("Reply-To", mail.replyTo.map(fmtAddr).join(", "))}
         {row("Delivered-To", mail.deliveredTo)}
-        {out && sentBy && row("Sent by", `${sentBy.replace(/^user:/, "")} (from the dashboard)`)}
+        {out && sentBy && row("Sent by", sentBy === "auto" ? "Automatic order status reply" : `${sentBy.replace(/^user:/, "")} (from the dashboard)`)}
         {!out && mail.categoryReason && row("AI note", mail.categoryReason)}
       </div>
 

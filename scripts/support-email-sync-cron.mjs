@@ -29,7 +29,7 @@ try {
   });
   const data = await res.json();
   if (!res.ok || !data.ok) throw new Error(JSON.stringify(data));
-  log(`support email sync: fetched=${JSON.stringify(data.fetched)} markedReplied=${data.markedReplied} classified=${data.classified} drafted=${data.drafted} errors=${data.draftErrors?.length ?? 0}`);
+  log(`support email sync: fetched=${JSON.stringify(data.fetched)} markedReplied=${data.markedReplied} classified=${data.classified} drafted=${data.drafted} autoSent=${data.autoSent ?? 0} errors=${data.draftErrors?.length ?? 0}`);
   if (data.draftErrors?.length) log("errors:", JSON.stringify(data.draftErrors));
 } catch (err) {
   log("FATAL:", err instanceof Error ? err.message : String(err));

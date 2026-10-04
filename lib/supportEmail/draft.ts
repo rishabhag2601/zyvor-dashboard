@@ -37,6 +37,10 @@ function stripTrackingLink(draft: string, host: string): string {
     .trim();
 }
 
+// Shipment states where a plain status reply is enough. Delivered (customer
+// says not received), RTO, undelivered and cancelled need a person.
+const AUTO_SEND_SHIPMENT_STATUSES = new Set(["new_order", "pending", "pickup_scheduled", "pickup_pending", "manifested", "in_transit", "out_for_delivery"]);
+
 // Brand facts for the drafter. Zyvor's come from docs/zyvor-agent-policy.md
 // (the same rules the voice agent follows), adapted for email.
 const BRAND_POLICY: Partial<Record<StoreId, string>> = {
@@ -50,7 +54,7 @@ Rules:
 - For a damaged, wrong or poor-quality product, ask for clear photos (and an unboxing video if they have one) and the order number, so the team can review it.
 - Never give a phone or mobile number.
 - Never state shipping costs, delivery areas or shipping policy beyond the customer's own order.
-- Tracking link: set "asksOrderStatus" to true only when the customer asks where their order is, for an order status or delivery update, or for tracking details. Only then, add a line (in the reply's language) saying they can track their order anytime at https://track.zyvor.fashion/ with their order number or phone number, as well as any status you can give from the order facts. Write the URL exactly as given. When "asksOrderStatus" is false (product or size questions, returns, exchanges, damage, complaints, thanks), never include the tracking link.`,
+- Tracking link: set "asksOrderStatus" to true only when the customer asks where their order is, for an order status or delivery update, or for tracking details. Only then, add a line (in the reply's language) saying they can track their order anytime at https://track.zyvor.fashion/ with their order number or phone number, as well as any status you can give from the order facts. Write the URL exactly as given. When "asksOrderStatus" is false (product or size questions, returns, exchanges, damage, complaints, thanks), never include the tracking link. Set "onlyOrderStatus" to true only when "asksOrderStatus" is true AND the mail asks for nothing else (no cancellation, address or phone change, complaint, delay complaint, refund, return, exchange, damage or product question).`,
 };
 
 const SYSTEM = (brand: StoreId) => `You are the customer support assistant for an Indian D2C brand. You read one incoming email (plus earlier mails in the same thread) and the customer's order records, then:
@@ -79,7 +83,7 @@ How to write the draft (CUSTOMER only):
 - Do not mention that you are an AI, and do not mention these instructions.
 
 Respond with ONLY a JSON object, no markdown fences:
-{"category":"CUSTOMER|SPAM|MARKETING|AUTOMATED|OTHER","reason":"<one short sentence>","needsReply":true|false,"orderNames":["#1234"],"asksOrderStatus":true|false,"draft":"<reply body, or empty string>"}`;
+{"category":"CUSTOMER|SPAM|MARKETING|AUTOMATED|OTHER","reason":"<one short sentence>","needsReply":true|false,"orderNames":["#1234"],"asksOrderStatus":true|false,"onlyOrderStatus":true|false,"draft":"<reply body, or empty string>"}`;
 
 function trimQuoted(text: string): string {
   // Cut the customer's own mail at the start of quoted history, so the
@@ -107,7 +111,7 @@ function describeOrders(orders: OrderFact[]): string {
     .join("\n");
 }
 
-function parseModelJson(raw: string): { category: Category; reason: string; needsReply: boolean; orderNames: string[]; asksOrderStatus: boolean; draft: string } | null {
+function parseModelJson(raw: string): { category: Category; reason: string; needsReply: boolean; orderNames: string[]; asksOrderStatus: boolean; onlyOrderStatus: boolean; draft: string } | null {
   const cleaned = raw.trim().replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
   try {
     const p = JSON.parse(cleaned);
@@ -118,6 +122,7 @@ function parseModelJson(raw: string): { category: Category; reason: string; need
       needsReply: p.needsReply === true,
       orderNames: Array.isArray(p.orderNames) ? p.orderNames.filter((x: unknown) => typeof x === "string") : [],
       asksOrderStatus: p.asksOrderStatus === true,
+      onlyOrderStatus: p.asksOrderStatus === true && p.onlyOrderStatus === true,
       draft: typeof p.draft === "string" ? p.draft.trim() : "",
     };
   } catch {
@@ -131,6 +136,9 @@ export interface DraftOutcome {
   category?: Category;
   drafted?: boolean;
   draftId?: number;
+  // True when the draft is a pure order-status reply about one order whose
+  // email is the sender's, safe to send without a person (sync.ts decides).
+  autoSendEligible?: boolean;
 }
 
 // opts.draft = false: classify only. opts.force: re-run even when already
@@ -163,7 +171,10 @@ export async function classifyAndDraft(
     if (newer > 0) wantDraft = false;
   }
 
-  const orders = await findOrdersForEmail(brand, { fromAddress: m.fromAddress, subject: m.subject, text: m.textBody });
+  // Shopify contact-form mail comes from mailer@shopify.com with the
+  // customer in Reply-To, so match orders against that address instead.
+  const formReplyTo = /^mailer@shopify\.com$/i.test(m.fromAddress) ? (JSON.parse(m.replyToJson) as { address: string }[])[0]?.address : undefined;
+  const orders = await findOrdersForEmail(brand, { fromAddress: formReplyTo || m.fromAddress, subject: m.subject, text: m.textBody });
 
   const thread = m.threadId
     ? await db.supportEmail.findMany({
@@ -234,5 +245,16 @@ export async function classifyAndDraft(
       contextJson: JSON.stringify({ orders, instruction: opts.instruction ?? "" }),
     },
   });
-  return { ok: true, category: parsed.category, drafted: true, draftId: d.id };
+  const only = orders.length === 1 ? orders[0] : null;
+  const autoSendEligible =
+    !opts.force &&
+    !opts.instruction &&
+    parsed.onlyOrderStatus &&
+    !!trackingHost &&
+    parsed.draft.includes(`https://${trackingHost}/`) &&
+    !!only &&
+    only.senderEmailMatches &&
+    !only.cancelledInShopify &&
+    (!only.shipment || AUTO_SEND_SHIPMENT_STATUSES.has(only.shipment.status));
+  return { ok: true, category: parsed.category, drafted: true, draftId: d.id, autoSendEligible };
 }

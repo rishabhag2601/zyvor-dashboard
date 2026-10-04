@@ -6,11 +6,12 @@
 // Each folder resumes from the highest UID already stored for its current
 // UIDVALIDITY; if the server ever resets UIDVALIDITY, the folder is read again
 // from scratch and the (brand, mailbox, uidValidity, uid) key keeps it unique.
-import { getDb } from "../db";
+import { getDb, mainDb } from "../db";
 import type { StoreId } from "../stores";
 import { INBOX, SENT, imapClient, mailboxConfig, notConfiguredMessage } from "./config";
 import { parseRaw } from "./parse";
 import { classifyAndDraft } from "./draft";
+import { sendDraft } from "./reply";
 
 // First sync of a folder only goes this far back. INBOX had 121 mails (all
 // from Sept 2026) when this shipped, so this covers everything there.
@@ -20,6 +21,18 @@ const DRAFTS_PER_RUN = 15;
 // Mail older than this is classified but never auto-drafted (staff can still
 // press "Draft reply" on it).
 const AUTO_DRAFT_MAX_AGE_DAYS = 14;
+// Pure order-status replies (see autoSendEligible in draft.ts) are sent
+// without a person, only for mail this fresh, at most one per sender per
+// window, and only while Setting "{brand}:support_auto_send_status" (mainDb)
+// is "true". Every other draft still waits for Approve & Send.
+const AUTO_SEND_MAX_AGE_MS = 24 * 3600_000;
+const AUTO_SEND_PER_SENDER_WINDOW_MS = 24 * 3600_000;
+export const AUTO_SEND_ACTOR = "auto";
+
+async function autoSendEnabled(brand: StoreId): Promise<boolean> {
+  const row = await mainDb.setting.findUnique({ where: { key: `${brand}:support_auto_send_status` } });
+  return row?.value === "true";
+}
 
 export interface SyncResult {
   ok: boolean;
@@ -28,6 +41,7 @@ export interface SyncResult {
   markedReplied: number;
   classified: number;
   drafted: number;
+  autoSent: number;
   draftErrors: string[];
 }
 
@@ -150,7 +164,7 @@ async function markRepliedFromSent(brand: StoreId): Promise<number> {
 }
 
 async function doSync(brand: StoreId): Promise<SyncResult> {
-  const result: SyncResult = { ok: false, fetched: {}, markedReplied: 0, classified: 0, drafted: 0, draftErrors: [] };
+  const result: SyncResult = { ok: false, fetched: {}, markedReplied: 0, classified: 0, drafted: 0, autoSent: 0, draftErrors: [] };
   const cfg = mailboxConfig(brand);
   if (!cfg) return { ...result, error: notConfiguredMessage(brand) };
 
@@ -175,12 +189,26 @@ async function doSync(brand: StoreId): Promise<SyncResult> {
     orderBy: { date: "desc" },
     take: DRAFTS_PER_RUN,
   });
+  const autoSendOn = pending.length > 0 && (await autoSendEnabled(brand));
   for (const m of pending) {
     const recent = Date.now() - m.date.getTime() < AUTO_DRAFT_MAX_AGE_DAYS * 86400_000;
     const r = await classifyAndDraft(brand, m.id, { draft: recent && m.status === "new" });
     if (r.ok) {
       result.classified++;
       if (r.drafted) result.drafted++;
+      if (autoSendOn && r.autoSendEligible && r.draftId && Date.now() - m.date.getTime() < AUTO_SEND_MAX_AGE_MS) {
+        const d = await db.supportEmailDraft.findUnique({ where: { id: r.draftId } });
+        const recentAuto = d
+          ? await db.supportEmailDraft.count({
+              where: { brand, approvedBy: AUTO_SEND_ACTOR, toAddress: d.toAddress, status: { in: ["sending", "sent"] }, updatedAt: { gt: new Date(Date.now() - AUTO_SEND_PER_SENDER_WINDOW_MS) } },
+            })
+          : 1;
+        if (d && recentAuto === 0) {
+          const sent = await sendDraft(brand, d.id, { subject: d.subject, body: d.body, toAddress: d.toAddress, cc: [] }, AUTO_SEND_ACTOR);
+          if (sent.ok) result.autoSent++;
+          else result.draftErrors.push(`#${m.id}: auto-send failed: ${sent.error}`);
+        }
+      }
     } else {
       result.draftErrors.push(`#${m.id}: ${r.error}`);
     }
