@@ -613,8 +613,8 @@ function MultiSelectFilter({ options, selected, onChange, labelFor }: {
 }
 
 // Searchable single-select combobox — click to see the full option list,
-// type to narrow it. Used for the Confirmed Shipment queue's Items filter
-// where the option list (distinct product titles) can get long.
+// type to narrow it. Used for the Shipments tab's Items filter (server-side,
+// one `item` param) where the option list (distinct product titles) can get long.
 function ItemSearchFilter({ options, value, onChange }: { options: string[]; value: string; onChange: (v: string) => void }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -667,6 +667,81 @@ function ItemSearchFilter({ options, value, onChange }: { options: string[]; val
               >
                 {o}
               </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Searchable multi-select combobox — same look as ItemSearchFilter, but
+// with checkboxes so several products can be picked at once. Used for the
+// Confirmed Shipment queue's Items filter, so staff can select every order
+// for a set of products and assign a courier in one go.
+function ItemMultiSearchFilter({ options, selected, onChange }: { options: string[]; selected: Set<string>; onChange: (next: Set<string>) => void }) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDocClick = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, [open]);
+
+  const searchLower = search.trim().toLowerCase();
+  const filteredOptions = searchLower ? options.filter((o) => o.toLowerCase().includes(searchLower)) : options;
+  const active = selected.size > 0;
+  const summary = selected.size === 0 ? "All items" : selected.size === 1 ? [...selected][0] : `${selected.size} items`;
+  const toggle = (v: string) => {
+    const next = new Set(selected);
+    if (next.has(v)) next.delete(v); else next.add(v);
+    onChange(next);
+  };
+  // Adds every option the search currently shows (keeps earlier picks).
+  const selectShown = () => onChange(new Set([...selected, ...filteredOptions]));
+
+  return (
+    <div ref={ref} style={{ position: "relative" }}>
+      <button
+        onClick={() => { setOpen((v) => !v); setSearch(""); }}
+        title={active ? [...selected].join("\n") : undefined}
+        style={{
+          background: active ? "rgba(74, 84, 225,0.15)" : C.field, border: `1px solid ${active ? C.accent : C.fieldBorder}`,
+          borderRadius: "5px", padding: "4px 6px", fontSize: "10px", color: active ? "#4a54e1" : C.faint,
+          cursor: "pointer", width: "100%", textAlign: "left", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "4px",
+          overflow: "hidden",
+        }}
+      >
+        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{summary}</span>
+        <span style={{ fontSize: "8px", flexShrink: 0 }}>▾</span>
+      </button>
+      {open && (
+        <div style={{ position: "absolute", left: 0, top: "100%", marginTop: "2px", zIndex: 25, background: "#ffffff", border: `1px solid ${C.border}`, borderRadius: "8px", width: "260px", maxHeight: "320px", display: "flex", flexDirection: "column", boxShadow: "0 8px 24px rgba(16, 24, 40, 0.12)" }}>
+          <input
+            autoFocus
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search items…"
+            style={{ margin: "6px", padding: "5px 8px", fontSize: "11px", border: `1px solid ${C.fieldBorder}`, borderRadius: "5px", outline: "none" }}
+          />
+          <div style={{ display: "flex", borderBottom: `1px solid ${C.border}` }}>
+            <button onClick={selectShown} disabled={filteredOptions.length === 0} style={{ ...menuItem, color: "#4a54e1", fontWeight: 600 }}>
+              {searchLower ? "Select shown" : "Select all"}
+            </button>
+            <button onClick={() => onChange(new Set())} disabled={!active} style={{ ...menuItem, color: active ? "#dc2f4a" : C.faint, fontWeight: 600, textAlign: "right" }}>
+              Clear{active ? ` (${selected.size})` : ""}
+            </button>
+          </div>
+          <div style={{ overflowY: "auto" }}>
+            {filteredOptions.length === 0 && <div style={{ padding: "8px 10px", fontSize: "11px", color: C.faint }}>No matches</div>}
+            {filteredOptions.map((o) => (
+              <label key={o} title={o} style={{ display: "flex", alignItems: "center", gap: "6px", padding: "6px 10px", fontSize: "11px", color: C.ink, cursor: "pointer" }}>
+                <input type="checkbox" checked={selected.has(o)} onChange={() => toggle(o)} />
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: selected.has(o) ? 600 : 400 }}>{o}</span>
+              </label>
             ))}
           </div>
         </div>
@@ -2171,7 +2246,7 @@ function ConfirmedShipmentTab() {
   const [fCustomerText, setFCustomerText] = useState("");
   const [fMobileText, setFMobileText] = useState("");
   const [fPaymentType, setFPaymentType] = useState<Set<string>>(new Set());
-  const [fItem, setFItem] = useState("");
+  const [fItems, setFItems] = useState<Set<string>>(new Set());
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -2209,9 +2284,9 @@ function ConfirmedShipmentTab() {
     if (fCustomerText && !(o.customerName ?? "").toLowerCase().includes(fCustomerText.toLowerCase())) return false;
     if (fMobileText && !(o.customerPhone ?? "").toLowerCase().includes(fMobileText.toLowerCase())) return false;
     if (fPaymentType.size && !fPaymentType.has(o.paymentType || NONE_VALUE)) return false;
-    if (fItem && !o.lineItems.some((li) => li.title === fItem)) return false;
+    if (fItems.size && !o.lineItems.some((li) => fItems.has(li.title))) return false;
     return true;
-  }), [orders, globalSearchLower, fOrderText, fCustomerText, fMobileText, fPaymentType, fItem]);
+  }), [orders, globalSearchLower, fOrderText, fCustomerText, fMobileText, fPaymentType, fItems]);
 
   const toggleSelect = (id: number) => setSelected((prev) => {
     const next = new Set(prev);
@@ -2318,7 +2393,7 @@ function ConfirmedShipmentTab() {
                   <td style={{ padding: "6px 12px" }}><TextColumnFilter value={fOrderText} onChange={setFOrderText} placeholder="Filter…" /></td>
                   <td style={{ padding: "6px 12px" }}><TextColumnFilter value={fCustomerText} onChange={setFCustomerText} placeholder="Filter…" /></td>
                   <td style={{ padding: "6px 12px" }}><TextColumnFilter value={fMobileText} onChange={setFMobileText} placeholder="Filter…" /></td>
-                  <td style={{ padding: "6px 12px", minWidth: "150px" }}><ItemSearchFilter options={distinctItems} value={fItem} onChange={setFItem} /></td>
+                  <td style={{ padding: "6px 12px", minWidth: "150px" }}><ItemMultiSearchFilter options={distinctItems} selected={fItems} onChange={setFItems} /></td>
                   <td style={{ padding: "6px 12px", minWidth: "100px" }}><MultiSelectFilter options={distinctPaymentType} selected={fPaymentType} onChange={setFPaymentType} /></td>
                   <td /><td /><td />
                 </tr>
