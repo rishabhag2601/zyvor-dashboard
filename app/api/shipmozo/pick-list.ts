@@ -136,8 +136,9 @@ export async function buildPickList({ store, dateFrom, dateTo, selectedOrderName
 }
 
 // Grouped pick-list model for the combined-PDF table (renderPickListPdfPages
-// below) — one row PER ITEM (not per order): the order IDs that contain it,
-// comma-listed, and the summed quantity across those orders. Replaces the
+// below) — one row PER ITEM for single-item orders: the order IDs that
+// contain it, comma-listed, and the summed quantity across those orders.
+// Multi-item orders go to multiItemOrders, one entry per order. Replaces the
 // 2026-08-30 flat one-row-per-order-item model with this table-friendly
 // shape per the same day's follow-up request. Deliberately separate from
 // PickListResult/buildPickList above, which stays as-is for the standalone
@@ -149,9 +150,18 @@ export interface PickListGroupedRow {
   quantity: number; // sum of this item's line-item quantity across those orders
 }
 
+// One multi-item order (2+ products, or 2+ units of one product): listed on
+// its own with every item, so the packer packs them into one parcel.
+export interface PickListMultiItemOrder {
+  orderId: string; // # stripped
+  items: { itemName: string; quantity: number }[];
+  totalQuantity: number;
+}
+
 export interface PickListGroupedResult {
   ok: boolean;
-  rows: PickListGroupedRow[];
+  rows: PickListGroupedRow[]; // Section A: single-item orders only (one product, qty 1)
+  multiItemOrders: PickListMultiItemOrder[]; // Section B, in label-sequence order
   missingLocalData: string[]; // orders in orderSequence with no local line-item match — excluded, reported not silently dropped
   error?: string;
 }
@@ -170,7 +180,7 @@ export interface PickListGroupedResult {
 export async function buildPickListGrouped({ store, orderSequence }: { store: StoreId; orderSequence: string[] }): Promise<PickListGroupedResult> {
   try {
     const names = [...new Set(orderSequence)];
-    if (names.length === 0) return { ok: true, rows: [], missingLocalData: [] };
+    if (names.length === 0) return { ok: true, rows: [], multiItemOrders: [], missingLocalData: [] };
 
     const db = getDb(store);
     const orders = await db.order.findMany({ where: { name: { in: names } }, select: { name: true, lineItems: true } });
@@ -180,6 +190,7 @@ export async function buildPickListGrouped({ store, orderSequence }: { store: St
     orderSequence.forEach((ref, i) => seqIndex.set(ref.replace(/^#/, ""), i));
 
     const groups = new Map<string, { display: string; orderIds: Set<string>; quantity: number; minRank: number }>();
+    const multiItemOrders: PickListMultiItemOrder[] = [];
     const missingLocalData: string[] = [];
 
     for (const name of names) {
@@ -187,14 +198,25 @@ export async function buildPickListGrouped({ store, orderSequence }: { store: St
       if (!items || items.length === 0) { missingLocalData.push(name); continue; }
       const orderId = name.replace(/^#/, "");
       const rank = seqIndex.get(orderId) ?? Number.MAX_SAFE_INTEGER;
-      for (const li of items) {
-        const key = li.title.toLowerCase();
-        if (!groups.has(key)) groups.set(key, { display: li.title, orderIds: new Set(), quantity: 0, minRank: Number.MAX_SAFE_INTEGER });
-        const g = groups.get(key)!;
-        g.orderIds.add(orderId);
-        g.quantity += li.quantity;
-        g.minRank = Math.min(g.minRank, rank);
+      // Classify the ORDER first (same rule as buildPickList's Section 1):
+      // only one product at quantity 1 goes into the item groups. Grouping
+      // every line item by title put each item of a multi-item order into a
+      // different group (#3834's bracelet and necklace, 2026-10-05).
+      if (items.length !== 1 || items[0].quantity !== 1) {
+        multiItemOrders.push({
+          orderId,
+          items: items.map((li) => ({ itemName: li.title, quantity: li.quantity })),
+          totalQuantity: items.reduce((sum, li) => sum + li.quantity, 0),
+        });
+        continue;
       }
+      const li = items[0];
+      const key = li.title.toLowerCase();
+      if (!groups.has(key)) groups.set(key, { display: li.title, orderIds: new Set(), quantity: 0, minRank: Number.MAX_SAFE_INTEGER });
+      const g = groups.get(key)!;
+      g.orderIds.add(orderId);
+      g.quantity += li.quantity;
+      g.minRank = Math.min(g.minRank, rank);
     }
 
     const rank = (orderId: string) => seqIndex.get(orderId) ?? Number.MAX_SAFE_INTEGER;
@@ -206,9 +228,11 @@ export async function buildPickListGrouped({ store, orderSequence }: { store: St
         quantity: g.quantity,
       }));
 
-    return { ok: true, rows, missingLocalData };
+    multiItemOrders.sort((a, b) => rank(a.orderId) - rank(b.orderId) || Number(a.orderId) - Number(b.orderId));
+
+    return { ok: true, rows, multiItemOrders, missingLocalData };
   } catch (err) {
-    return { ok: false, rows: [], missingLocalData: [], error: err instanceof Error ? err.message : String(err) };
+    return { ok: false, rows: [], multiItemOrders: [], missingLocalData: [], error: err instanceof Error ? err.message : String(err) };
   }
 }
 
@@ -360,10 +384,11 @@ export async function buildPickListWorkbook(result: PickListResult, brandLabel: 
  * Appends the pick list as the LAST page(s) of the combined label PDF
  * (print-labels.ts's finalDoc, passed in as destDoc — already holding every
  * label page in the correct product-grouped sequence) instead of a separate
- * .xlsx download. Rendered as a bordered 3-column table (Order IDs | Item
- * Name | Qty), one row per item — no title, no sections, no totals, no
- * generated-timestamp header, just the table (2026-08-30 follow-up: table
- * instead of plain text lines).
+ * .xlsx download. Three sections of bordered 3-column tables: A. single-item
+ * orders, one row per item (Order IDs | Item Name | Qty); B. multi-item
+ * orders, one row per order with all its items (Order ID | Items | Qty);
+ * C. shipments per courier (2026-10-05: before this, multi-item orders were
+ * split across the item rows of section A).
  *
  * Page size is THE SAME 100×150mm (288×432pt) thermal size the labels use
  * (imported from labelSize.ts, single source of truth — never a second,
@@ -454,7 +479,8 @@ export async function renderPickListPdfPages(destDoc: PDFDocument, result: PickL
     const size = opts.header ? PDF_HEADER_SIZE : PDF_BODY_SIZE;
     const f = opts.header ? bold : font;
     const ordersLines = wrapPdfText(f, ordersText, size, COL_ORDERS_W - PDF_CELL_PAD * 2);
-    const itemLines = wrapPdfText(f, itemText, size, COL_ITEM_W - PDF_CELL_PAD * 2);
+    // "\n" in itemText = one line per item (Section B lists each item of the order).
+    const itemLines = itemText.split("\n").flatMap((part) => wrapPdfText(f, part, size, COL_ITEM_W - PDF_CELL_PAD * 2));
     const qtyLines = wrapPdfText(f, qtyText, size, COL_QTY_W - PDF_CELL_PAD * 2);
     const rowHeight = Math.max(ordersLines.length, itemLines.length, qtyLines.length, 1) * PDF_LINE_HEIGHT + PDF_CELL_PAD * 2;
 
@@ -470,7 +496,10 @@ export async function renderPickListPdfPages(destDoc: PDFDocument, result: PickL
     y -= rowHeight;
   };
 
-  const drawHeaderRow = () => drawTableRow("Order IDs", "Item Name", "Qty", { header: true });
+  // The header repeated on a continuation page belongs to whichever table
+  // is being drawn (Section A or Section B).
+  let headerCells: [string, string, string] = ["Order IDs", "Item Name", "Qty"];
+  const drawHeaderRow = () => drawTableRow(...headerCells, { header: true });
 
   // newPage() redraws the header immediately so it's the first thing on
   // every continuation page, per the "repeat header on each page" spec.
@@ -481,10 +510,32 @@ export async function renderPickListPdfPages(destDoc: PDFDocument, result: PickL
   };
   const ensureSpace = (h: number) => { if (y - h < PDF_MARGIN) newPage(); };
 
+  const drawSectionTitle = (title: string) => {
+    const h = PDF_HEADER_SIZE + 6;
+    if (y - h - (PDF_LINE_HEIGHT + PDF_CELL_PAD * 2) * 2 < PDF_MARGIN) {
+      page = destDoc.addPage([PDF_PAGE_WIDTH, PDF_PAGE_HEIGHT]);
+      y = PDF_PAGE_HEIGHT - PDF_MARGIN;
+    }
+    page.drawText(title, { x: PDF_MARGIN, y: y - PDF_HEADER_SIZE, size: PDF_HEADER_SIZE, font: bold, color: ink });
+    y -= h;
+  };
+
+  drawSectionTitle("A. Single-item orders");
   drawHeaderRow();
   for (const row of result.rows) {
     drawTableRow(row.orderIds.join(", "), row.itemName, String(row.quantity));
   }
+  if (result.rows.length === 0) drawTableRow("-", "(none)", "0");
+
+  y -= 12;
+  drawSectionTitle("B. Multi-item orders (pack all items together)");
+  headerCells = ["Order ID", "Items", "Qty"];
+  drawHeaderRow();
+  for (const order of result.multiItemOrders) {
+    const itemText = order.items.map((it) => (it.quantity > 1 ? `${it.quantity} x ${it.itemName}` : it.itemName)).join("\n");
+    drawTableRow(order.orderId, itemText, String(order.totalQuantity));
+  }
+  if (result.multiItemOrders.length === 0) drawTableRow("-", "(none)", "0");
 
   if (result.missingLocalData.length > 0) {
     ensureSpace(PDF_META_SIZE + 4);
@@ -519,6 +570,7 @@ export async function renderPickListPdfPages(destDoc: PDFDocument, result: PickL
     const gap = 12;
     fitOrNewPage(gap + rowHeight * 2);
     y -= gap;
+    drawSectionTitle("C. Shipments by courier");
     drawCourierRow("Courier", "Shipments", true);
     for (const c of courierCounts) drawCourierRow(c.courier, String(c.count), false);
     drawCourierRow("Total", String(courierCounts.reduce((sum, c) => sum + c.count, 0)), true);
