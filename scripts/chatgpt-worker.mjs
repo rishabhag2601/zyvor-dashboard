@@ -32,13 +32,21 @@ const GEN_TIMEOUT = Number(process.env.GEN_TIMEOUT_MS || 300_000);
 const MAX_CONCURRENCY = Number(process.env.MAX_CONCURRENCY || 1);
 
 const SEL = {
-  editor: process.env.SEL_EDITOR || "#prompt-textarea",
+  // 2026-10-08: chatgpt.com's composer is now a ProseMirror div with no id
+  // (a plain #pending-home-input textarea shows while the app loads; typing
+  // into that one is lost). Old id kept in case the layout comes back.
+  editor: process.env.SEL_EDITOR || "#prompt-textarea, div.ProseMirror[contenteditable='true']",
   fileInput: process.env.SEL_FILE_INPUT || "input[type='file']",
-  send: process.env.SEL_SEND || "button[data-testid='send-button'], button[aria-label='Send prompt']",
+  send: process.env.SEL_SEND || "button[data-testid='send-button'], button[aria-label='Send prompt'], button[aria-label='Send']",
   resultImg: process.env.SEL_RESULT_IMG || "img[alt*='Generated' i], img[src*='oaiusercontent'], img[src*='blob:']",
 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Conversation turns. The 2026-10-08 layout dropped data-message-author-role;
+// turns are now marked data-content-search-unit-key="...:user" / "...:assistant".
+const USER_TURN_SEL = "[data-message-author-role='user'], [data-content-search-unit-key$=':user']";
+const ASSISTANT_TURN_SEL = "[data-message-author-role='assistant'], [data-content-search-unit-key$=':assistant']";
 
 // Account-level throttle: ChatGPT rejects rapid image requests with an error
 // bubble ("Too many requests", "creating images too quickly", …) and never
@@ -48,11 +56,11 @@ const RATE_LIMIT_RE = /too many requests|creating images too (?:quickly|fast)|(?
 // Scan only assistant turns so the user's own prompt text can't false-match.
 async function detectRateLimit(pg) {
   try {
-    const text = await pg.evaluate(() => {
-      const turns = document.querySelectorAll("[data-message-author-role='assistant']");
+    const text = await pg.evaluate((sel) => {
+      const turns = document.querySelectorAll(sel);
       const last = turns[turns.length - 1];
       return last ? last.innerText : "";
-    });
+    }, ASSISTANT_TURN_SEL);
     const m = text.match(RATE_LIMIT_RE);
     return m ? m[0] : null;
   } catch { return null; }
@@ -60,17 +68,17 @@ async function detectRateLimit(pg) {
 
 async function countUserTurns(pg) {
   try {
-    return await pg.evaluate(() => document.querySelectorAll("[data-message-author-role='user']").length);
+    return await pg.evaluate((sel) => document.querySelectorAll(sel).length, USER_TURN_SEL);
   } catch { return -1; }
 }
 
 async function lastAssistantText(pg) {
   try {
-    return await pg.evaluate(() => {
-      const turns = document.querySelectorAll("[data-message-author-role='assistant']");
+    return await pg.evaluate((sel) => {
+      const turns = document.querySelectorAll(sel);
       const last = turns[turns.length - 1];
       return last ? last.innerText.trim() : "";
-    });
+    }, ASSISTANT_TURN_SEL);
   } catch { return ""; }
 }
 
@@ -110,14 +118,14 @@ function releaseSlot() {
 // Keep the conversation pinned to the bottom while waiting.
 async function scrollConversationToBottom(pg) {
   try {
-    await pg.evaluate(() => {
-      const turns = document.querySelectorAll("[data-message-author-role='assistant'], main article");
+    await pg.evaluate((sel) => {
+      const turns = document.querySelectorAll(sel);
       const last = turns[turns.length - 1];
       if (last) last.scrollIntoView({ block: "end" });
       const scroller = document.querySelector("main [class*='overflow-y-auto']");
       if (scroller) scroller.scrollTop = scroller.scrollHeight;
       window.scrollTo(0, document.body.scrollHeight);
-    });
+    }, `${ASSISTANT_TURN_SEL}, main article`);
   } catch {}
 }
 
@@ -357,6 +365,7 @@ async function _generateOnce({ prompt, sources }) {
         "button[data-testid='send-button']:not([disabled])",
         "button[aria-label='Send prompt']:not([disabled])",
         "button[aria-label='Send message']:not([disabled])",
+        "button[aria-label='Send']:not([disabled])",
       ].join(", ");
       const sendBtn = await pg.waitForSelector(enabledSendSel, { timeout: 15_000 });
       submittedToChatGPT = true; // set before click — a click that lands must never be retried
@@ -488,6 +497,7 @@ async function generateInThread({ threadId, prompt }) {
     "button[data-testid='send-button']:not([disabled])",
     "button[aria-label='Send prompt']:not([disabled])",
     "button[aria-label='Send message']:not([disabled])",
+    "button[aria-label='Send']:not([disabled])",
   ].join(", ");
   const userTurnsBefore = await countUserTurns(pg);
   await paceSubmit();
@@ -554,14 +564,11 @@ async function generateInThread({ threadId, prompt }) {
   seenImageKeys.add(urlKey(pick.url));
 
   // Wait for ChatGPT to finish so composer is ready for next turn
-  try {
-    const enabledSendSel = [
-      "button[data-testid='send-button']:not([disabled])",
-      "button[aria-label='Send prompt']:not([disabled])",
-    ].join(", ");
-    await pg.waitForSelector(enabledSendSel, { timeout: 60_000 });
-    await sleep(1000);
-  } catch {}
+  // (the 2026-10-08 layout shows no send button on an empty composer, so
+  // wait for the stop button to go instead of for send to come back).
+  const readyBy = Date.now() + 60_000;
+  while (Date.now() < readyBy && (await isStreaming(pg))) await sleep(1000);
+  await sleep(1000);
 
   thread.turnCount++;
   console.log(`[chatgpt-thread][${threadId}] turn ${thread.turnCount} done — ${pick.buf.length} bytes`);
