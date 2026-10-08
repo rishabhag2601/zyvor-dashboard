@@ -17,7 +17,8 @@
 //     the old PDF-content-sniffing (decodePageContent/isRealLabelPage) that
 //     existed solely to detect and strip webparex's occasional non-label
 //     pages — that failure mode doesn't exist here.
-import { PDFDocument, PDFArray, PDFRawStream, decodePDFRawStream, type PDFPage } from "pdf-lib";
+import { createHash } from "crypto";
+import { PDFDocument, PDFArray, PDFDict, PDFName, PDFRawStream, decodePDFRawStream, type PDFPage } from "pdf-lib";
 import { STORES, type StoreId } from "../../../lib/stores";
 import { getDb } from "../../../lib/db";
 import { THERMAL_PAGE_WIDTH_PT, THERMAL_PAGE_HEIGHT_PT } from "../../../lib/labelSize";
@@ -56,7 +57,8 @@ const LABEL_CONTENT_BBOX = { left: 9, bottom: 449, right: 292, top: 825 };
 // in bar WIDTH along one axis, so compressing the perpendicular axis doesn't
 // affect scannability.
 export async function addThermalLabelPage(destDoc: PDFDocument, srcPage: PDFPage): Promise<void> {
-  const embedded = await destDoc.embedPage(srcPage, LABEL_CONTENT_BBOX);
+  const bbox = imageOnlyLabelBbox(srcPage.doc, srcPage) ?? LABEL_CONTENT_BBOX;
+  const embedded = await destDoc.embedPage(srcPage, bbox);
   const page = destDoc.addPage([THERMAL_PAGE_WIDTH_PT, THERMAL_PAGE_HEIGHT_PT]);
   page.drawPage(embedded, { x: 0, y: 0, width: THERMAL_PAGE_WIDTH_PT, height: THERMAL_PAGE_HEIGHT_PT });
 }
@@ -95,6 +97,30 @@ function extractPageText(doc: PDFDocument, page: PDFPage): string {
     }
   }
   return text;
+}
+
+// Some couriers' labels come back as ONE raster image with no text at all.
+// Confirmed live 2026-10-08 on #3984 (ATS / Amazon Shipping): the page
+// content is just a border rect plus "273.75 0 0 390 13.016 430.624 cm
+// /I1 Do" (a 1216x1824 scan of Amazon's own 4x6 label). Two consequences:
+// the AWB text match below can never find it, and LABEL_CONTENT_BBOX
+// (bottom 449) would cut off the bottom ~19pt of the image. True when the
+// page draws no text and places exactly one XObject.
+function isImageOnlyPage(text: string): boolean {
+  return !/\bBT\b|\bTj\b|\bTJ\b/.test(text) && (text.match(/\bDo\b/g) ?? []).length === 1;
+}
+
+// Crop box for an image-only label page: the image's own placement (from
+// its "a 0 0 d e f cm" matrix) plus a small margin. Null for normal text
+// labels, which keep LABEL_CONTENT_BBOX.
+function imageOnlyLabelBbox(doc: PDFDocument, page: PDFPage): { left: number; bottom: number; right: number; top: number } | null {
+  const text = extractPageText(doc, page);
+  if (!isImageOnlyPage(text)) return null;
+  const m = text.match(/([\d.]+)\s+0\s+0\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+cm\s*\/\S+\s+Do/);
+  if (!m) return null;
+  const [w, h, x, y] = m.slice(1, 5).map(Number);
+  const pad = 2;
+  return { left: x - pad, bottom: y - pad, right: x + w + pad, top: y + h + pad };
 }
 
 // Matches each order in a submitted chunk to its ACTUAL returned page by
@@ -399,6 +425,52 @@ export interface PrintLabelsResult {
   error?: string;
 }
 
+function pageImageHash(page: PDFPage): string | null {
+  const xobjects = page.node.Resources()?.lookup(PDFName.of("XObject"));
+  if (!(xobjects instanceof PDFDict)) return null;
+  const hash = createHash("sha256");
+  let found = false;
+  for (const [, ref] of xobjects.entries()) {
+    const obj = page.doc.context.lookup(ref);
+    if (obj instanceof PDFRawStream) { hash.update(obj.contents); found = true; }
+  }
+  return found ? hash.digest("hex") : null;
+}
+
+// Fetches one order's label on its own. Returns null when its page was
+// stored in pageByAwb, else the reason it could not be.
+async function fetchSingleLabelPage(order: PrintLabelOrder, pageByAwb: Map<string, PDFPage>, imageHashes: Map<string, string>): Promise<string | null> {
+  if (!order.awb) return "no AWB";
+  try {
+    const result = await getOrderLabelInvoiceBatch([order.id]);
+    if (!result.ok || !result.url) return result.message || "label generation failed";
+    const pdfRes = await fetch(result.url);
+    const buf = Buffer.from(await pdfRes.arrayBuffer());
+    const isPdf = buf.length >= 5 && buf.subarray(0, 5).toString("latin1") === "%PDF-";
+    if (!pdfRes.ok || !isPdf) return `label PDF fetch returned ${pdfRes.ok ? "a non-PDF payload" : `HTTP ${pdfRes.status}`}`;
+    const doc = await PDFDocument.load(buf);
+    if (doc.getPageCount() !== 1) return `single-order label PDF had ${doc.getPageCount()} pages, expected 1`;
+    const page = doc.getPage(0);
+    const text = extractPageText(doc, page);
+    if (!text.includes(order.awb)) {
+      if (!isImageOnlyPage(text)) return "returned page does not show this order's AWB";
+      // An image page can't be checked against the AWB. Webparex reused the
+      // same S3 file name for back-to-back label calls in the 2026-10-08
+      // test, so refuse a page byte-identical to one already taken for
+      // another order rather than risk printing it twice.
+      const hash = pageImageHash(page);
+      const prev = hash ? imageHashes.get(hash) : undefined;
+      if (!hash) return "image-only label page has no readable image";
+      if (prev && prev !== order.awb) return `returned image label is identical to the one for AWB ${prev}`;
+      imageHashes.set(hash, order.awb);
+    }
+    pageByAwb.set(order.awb, page);
+    return null;
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
+}
+
 export async function generateGroupedThermalPdf({
   store,
   dateFrom,
@@ -436,6 +508,7 @@ export async function generateGroupedThermalPdf({
     // full, verified page set is known, so no chunk's fetch timing or
     // webparex's own internal page ordering can put a page out of sequence.
     const pageByAwb = new Map<string, PDFPage>();
+    const retryAlone: PrintLabelOrder[] = [];
     let done = 0;
 
     for (let i = 0; i < flatOrders.length; i += LABEL_BATCH_CHUNK_SIZE) {
@@ -464,10 +537,10 @@ export async function generateGroupedThermalPdf({
             // own AWB text rather than trusting position j.
             const { matched, unmatchedOrders } = matchChunkPagesToOrders(chunkDoc, chunk);
             for (const [awb, page] of matched) pageByAwb.set(awb, page);
-            for (const o of unmatchedOrders) {
-              console.error(`[print-labels] no returned page matched order ${o.order} (awb ${o.awb}) in a ${chunk.length}-order batch — could not confirm inclusion, verify in the panel.`);
-              failed.push({ order: o.order, reason: `Batch did not return a page matching this order's AWB — inclusion could not be confirmed, verify in the panel.` });
-            }
+            // Unmatched usually means an image-only label (no AWB text, see
+            // isImageOnlyPage) — retried alone below, where the identity is
+            // certain because only that one id was asked for.
+            retryAlone.push(...unmatchedOrders);
           }
         }
       } catch (err) {
@@ -479,6 +552,21 @@ export async function generateGroupedThermalPdf({
       if (i + LABEL_BATCH_CHUNK_SIZE < flatOrders.length) {
         await new Promise((r) => setTimeout(r, LABEL_BATCH_DELAY_MS));
       }
+    }
+
+    // Single-id retry for orders whose page could not be matched by AWB
+    // text. Accepted only when the PDF has exactly one page that either
+    // shows this AWB or is an image-only label; anything else stays failed.
+    const imageHashes = new Map<string, string>(); // image page hash -> AWB it was taken for
+    for (const o of retryAlone) {
+      const reason = await fetchSingleLabelPage(o, pageByAwb, imageHashes);
+      if (reason) {
+        console.error(`[print-labels] no label page for order ${o.order} (awb ${o.awb}) after single-order retry: ${reason}`);
+        failed.push({ order: o.order, reason: `${reason} — verify in the panel.` });
+      } else {
+        console.log(`[print-labels] order ${o.order} (awb ${o.awb}) label taken from single-order retry`);
+      }
+      await new Promise((r) => setTimeout(r, LABEL_BATCH_DELAY_MS));
     }
 
     // Assembly — only now, with every chunk's fetch fully resolved and
