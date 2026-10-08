@@ -66,3 +66,17 @@ export function getImageEntry(id: string): { buf: Buffer; mime: string } | null 
   const f = find(id);
   return f ? { buf: fs.readFileSync(f.path), mime: f.mime } : null;
 }
+
+// Removes images for good (owner, 2026-10-08: product images must not stay
+// on the server once the product is on Shopify). Returns how many files went.
+export function deleteImages(ids: string[]): number {
+  let removed = 0;
+  for (const id of ids) {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) continue;
+    for (const ext of Object.keys(EXT_TO_MIME)) {
+      const p = path.join(DIR, `${id}.${ext}`);
+      try { fs.unlinkSync(p); removed++; } catch {}
+    }
+  }
+  return removed;
+}

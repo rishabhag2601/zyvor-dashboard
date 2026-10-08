@@ -19,7 +19,7 @@
 
 import { chromium } from "playwright";
 import http from "node:http";
-import { existsSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 
 const PORT = Number(process.env.PORT || 8088);
 // Bind host: 127.0.0.1 for local-only; 0.0.0.0 so the dockerized dashboard can
@@ -70,6 +70,111 @@ async function countUserTurns(pg) {
   try {
     return await pg.evaluate((sel) => document.querySelectorAll(sel).length, USER_TURN_SEL);
   } catch { return -1; }
+}
+
+// Characters left in the composer; -1 if it can't be found.
+async function composerTextLength(pg) {
+  try {
+    return await pg.evaluate((sel) => {
+      const el = document.querySelector(sel);
+      return el ? (el.value ?? el.innerText ?? "").trim().length : -1;
+    }, SEL.editor);
+  } catch { return -1; }
+}
+
+// Chat-sized attachment checks. On 2026-10-08 a thread whose upload was
+// still running when the prompt went out got a rope chain back for a Cuban
+// link chain: ChatGPT drew from the text alone. So: wait for the preview in
+// the composer, send only via an enabled Send button, then confirm the sent
+// message carries the photo. Anything else fails the image instead of
+// returning a wrong product.
+// Attachment thumbnails only: a broader composer selector also matches the
+// app-icon buttons that sit in the composer.
+const COMPOSER_IMG_SEL = "[data-composer-attachments] img";
+// The sent photo sits in the outer turn wrapper, as an "User attachment" tile.
+const USER_TURN_OUTER_SEL = "[data-message-author-role='user'], [data-chatgpt-search-unit-key$=':user']";
+const ENABLED_SEND_SEL = [
+  "button[data-testid='send-button']:not([disabled])",
+  "button[aria-label='Send prompt']:not([disabled])",
+  "button[aria-label='Send message']:not([disabled])",
+  "button[aria-label='Send']:not([disabled])",
+].join(", ");
+
+// The file input is not always in the page: on 2026-10-08 a second tab had
+// none until the composer's "+" menu was opened. Prefer the image input.
+async function findFileInput(pg, timeoutMs = 30_000) {
+  const sel = `input[type='file'][accept*='image'], ${SEL.fileInput}`;
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    let input = await pg.$(sel);
+    if (!input) {
+      const plus = await pg.$("button[aria-label='Add files and more'], button[data-composer-navigation-target='add-context']");
+      if (plus) {
+        await plus.click({ force: true }).catch(() => {});
+        input = await pg.waitForSelector(sel, { state: "attached", timeout: 5_000 }).catch(() => null);
+        await pg.keyboard.press("Escape").catch(() => {});
+      }
+    }
+    if (input) return input;
+    await sleep(1500);
+  }
+  throw new Error(`ChatGPT file input not found after ${timeoutMs / 1000}s (also tried the + menu)`);
+}
+
+// Attach files and wait for their previews. setInputFiles can land on an
+// input the page has just replaced (seen 2026-10-08: no preview, input
+// still empty), so look the input up again and retry, but only while no
+// preview has appeared, so the photo is never attached twice.
+async function attachFiles(pg, files) {
+  const count = Array.isArray(files) ? files.length : 1;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const input = await findFileInput(pg);
+    await input.setInputFiles(files);
+    try {
+      await waitForAttachmentPreview(pg, count, attempt < 3 ? 15_000 : 45_000);
+      return;
+    } catch (e) {
+      const shown = await pg.evaluate((sel) => document.querySelectorAll(sel).length, COMPOSER_IMG_SEL).catch(() => 0);
+      if (shown > 0 || attempt === 3) throw e;
+      console.log(`[chatgpt-worker] no preview after attach attempt ${attempt}, retrying`);
+      await sleep(2000);
+    }
+  }
+}
+
+async function waitForAttachmentPreview(pg, count, timeoutMs = 45_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const n = await pg.evaluate((sel) => document.querySelectorAll(sel).length, COMPOSER_IMG_SEL).catch(() => 0);
+    if (n >= count) return;
+    await sleep(1000);
+  }
+  // Keep evidence: a screenshot (overwritten each time) and the file inputs.
+  await pg.screenshot({ path: "logs/chatgpt-attach-fail.png" }).catch(() => {});
+  const inputs = await pg.evaluate(() => [...document.querySelectorAll("input[type='file']")].map((e) => `${e.getAttribute("aria-label")}|${e.accept}|files=${e.files?.length}`)).catch(() => []);
+  console.log(`[chatgpt-worker] attach failed; file inputs: ${JSON.stringify(inputs)}; screenshot logs/chatgpt-attach-fail.png`);
+  throw new Error(`product photo did not attach in ChatGPT (no preview after ${timeoutMs / 1000}s)`);
+}
+
+async function lastUserTurnHasImage(pg, timeoutMs = 20_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const has = await pg.evaluate((sel) => {
+      const turns = document.querySelectorAll(sel);
+      const last = turns[turns.length - 1];
+      return !!(last && last.querySelector("img, [aria-label='User attachment']"));
+    }, USER_TURN_OUTER_SEL).catch(() => false);
+    if (has) return true;
+    await sleep(1000);
+  }
+  await pg.screenshot({ path: "logs/chatgpt-sent-no-photo.png" }).catch(() => {});
+  const dump = await pg.evaluate((sel) => {
+    const turns = document.querySelectorAll(sel);
+    const last = turns[turns.length - 1];
+    return `${turns.length} user turns; last: ${last ? last.outerHTML.slice(0, 600) : "none"}`;
+  }, USER_TURN_OUTER_SEL).catch(() => "");
+  console.log(`[chatgpt-worker] sent message shows no photo; ${dump}; screenshot logs/chatgpt-sent-no-photo.png`);
+  return false;
 }
 
 async function lastAssistantText(pg) {
@@ -173,11 +278,19 @@ async function ensureBrowser() {
       if (!existsSync(PROFILE)) {
         throw new Error(`profile dir '${PROFILE}' missing — run scripts/chatgpt-login.mjs first`);
       }
+      // Drop the HTTP cache from earlier runs (it held copies of every image
+      // ChatGPT showed: 72MB on 2026-10-08).
+      for (const dir of ["Default/Cache", "Default/Code Cache"]) {
+        try { rmSync(`${PROFILE}/${dir}`, { recursive: true, force: true }); } catch {}
+      }
       console.log("[chatgpt-worker] launching browser…");
       ctx = await chromium.launchPersistentContext(PROFILE, {
         headless: false,
         viewport: { width: 1280, height: 900 },
-        args: ["--disable-blink-features=AutomationControlled", "--no-sandbox", "--hide-crash-restore-bubble"],
+        // --disk-cache-size=1: product photos and generated images must not
+        // pile up on the server (owner, 2026-10-08). Login lives in cookies,
+        // not in this cache.
+        args: ["--disable-blink-features=AutomationControlled", "--no-sandbox", "--hide-crash-restore-bubble", "--disk-cache-size=1"],
       });
       page = ctx.pages()[0] || (await ctx.newPage());
       await page.goto(URL, { waitUntil: "domcontentloaded" });
@@ -217,14 +330,17 @@ async function recoverIfBroken(pg) {
 // Navigate to ChatGPT and wait for composer, retrying up to maxRetries times.
 async function gotoAndWaitForComposer(pg, retries = 3) {
   for (let i = 0; i < retries; i++) {
-    await pg.goto(URL, { waitUntil: "domcontentloaded" });
+    // The 2026-10-08 chatgpt.com takes ~30s to swap its placeholder input for
+    // the real composer on this 1-vCPU box; the old 20s wait reloaded the
+    // page mid-load, which restarted it, so all 3 tries failed.
+    await pg.goto(URL, { waitUntil: "domcontentloaded", timeout: 60_000 });
     await sleep(2000);
     await recoverIfBroken(pg);
-    const found = await pg.waitForSelector(SEL.editor, { timeout: 20_000 }).catch(() => null);
+    const found = await pg.waitForSelector(SEL.editor, { timeout: 75_000 }).catch(() => null);
     if (found) return;
     console.log(`[chatgpt-worker] composer not found, retry ${i + 1}/${retries}…`);
   }
-  throw new Error("not logged into ChatGPT (composer never appeared) — run chatgpt-login.mjs");
+  throw new Error(`ChatGPT composer never appeared after ${retries} page loads — check login (noVNC) or chatgpt.com selectors`);
 }
 
 // Accepts either the multi-image body ({ images: [{ b64, mime }] }, used for
@@ -339,13 +455,12 @@ async function _generateOnce({ prompt, sources }) {
     await dismissModals(pg);
 
     console.log(`[chatgpt-worker][${tabId}] step 2/5 — attaching ${sources.length} product photo(s)`);
-    const fileInput = await pg.waitForSelector(SEL.fileInput, { state: "attached", timeout: 30_000 });
-    await fileInput.setInputFiles(sources.map((s, i) => ({
+    await attachFiles(pg, sources.map((s, i) => ({
       name: `source-${i + 1}.${extFor(s.mime)}`,
       mimeType: s.mime || "image/png",
       buffer: Buffer.from(s.b64, "base64"),
     })));
-    await sleep(2000 + (sources.length - 1) * 1500);
+    await sleep(1500);
     await dismissModals(pg);
 
     console.log(`[chatgpt-worker][${tabId}] step 3/5 — pasting prompt`);
@@ -359,25 +474,14 @@ async function _generateOnce({ prompt, sources }) {
     console.log(`[chatgpt-worker][${tabId}] step 4/5 — submitting`);
     await paceSubmit();
     const submittedAt = Date.now();
-    let submitted = false;
-    try {
-      const enabledSendSel = [
-        "button[data-testid='send-button']:not([disabled])",
-        "button[aria-label='Send prompt']:not([disabled])",
-        "button[aria-label='Send message']:not([disabled])",
-        "button[aria-label='Send']:not([disabled])",
-      ].join(", ");
-      const sendBtn = await pg.waitForSelector(enabledSendSel, { timeout: 15_000 });
-      submittedToChatGPT = true; // set before click — a click that lands must never be retried
-      await sendBtn.click({ force: true });
-      console.log(`[chatgpt-worker][${tabId}] send button clicked`);
-      submitted = true;
-    } catch {}
-    if (!submitted) {
-      console.log(`[chatgpt-worker][${tabId}] send button not found — pressing Enter`);
-      submittedToChatGPT = true;
-      await pg.keyboard.press("Enter");
-    }
+    // Send stays disabled while the photo uploads; never fall back to Enter,
+    // which can send the prompt without it.
+    const sendBtn = await pg.waitForSelector(ENABLED_SEND_SEL, { timeout: 60_000 }).catch(() => null);
+    if (!sendBtn) throw new Error("ChatGPT Send button never became enabled (photo upload stuck?)");
+    submittedToChatGPT = true; // set before click — a click that lands must never be retried
+    await sendBtn.click({ force: true });
+    console.log(`[chatgpt-worker][${tabId}] send button clicked`);
+    if (!(await lastUserTurnHasImage(pg))) throw new Error("sent message has no product photo — not using a result drawn from text alone");
     clearTimeout(preSubmitWatchdog);
     console.log(`[chatgpt-worker][${tabId}] step 5/5 — waiting for generated image`);
 
@@ -427,10 +531,28 @@ let _threadSeq = 0;
 function newThreadId() { return `t${Date.now()}-${++_threadSeq}`; }
 
 // POST /thread/start { imageB64, mime } → { threadId }
+// A thread holds the single browser slot (MAX_CONCURRENCY, shared with
+// /generate) from start to close. Before 2026-10-08 threads skipped the slot:
+// a 9-image run plus a few per-image Retry clicks opened 5 ChatGPT tabs at
+// once on this 2GB box, memory ran out and every tab timed out.
 async function startThread({ imageB64, mime }) {
+  await acquireSlot();
+  try {
+    return await openThread({ imageB64, mime });
+  } catch (e) {
+    releaseSlot();
+    throw e;
+  }
+}
+
+async function openThread({ imageB64, mime }) {
   await ensureBrowser();
   const pg = await ctx.newPage();
   const captured = [];
+  // Image sizes that are never a generated result: the source photo, and
+  // ChatGPT's own copy of the upload, which it re-fetches on later turns
+  // (seen 2026-10-08 as a repeating "captured image 555885 bytes").
+  const ignoreLens = new Set([Buffer.from(imageB64, "base64").length]);
   const onResponse = async (resp) => {
     try {
       const req = resp.request();
@@ -439,7 +561,7 @@ async function startThread({ imageB64, mime }) {
       if (!ct.startsWith("image/")) return;
       const buf = await resp.body();
       if (buf.length < 30_000) return;
-      if (buf.length === Buffer.from(imageB64, "base64").length) return;
+      if (ignoreLens.has(buf.length)) return;
       const url = req.url();
       if (seenImageKeys.has(urlKey(url))) return;
       captured.push({ buf, at: Date.now(), url });
@@ -452,7 +574,7 @@ async function startThread({ imageB64, mime }) {
   await dismissModals(pg);
 
   const threadId = newThreadId();
-  activeThreads.set(threadId, { pg, onResponse, captured, turnCount: 0, lastSubmitAt: 0, imageB64, mime });
+  activeThreads.set(threadId, { pg, onResponse, captured, ignoreLens, turnCount: 0, lastSubmitAt: 0, lastActivity: Date.now(), busy: false, imageB64, mime });
   console.log(`[chatgpt-thread] thread ${threadId} started`);
   return threadId;
 }
@@ -461,17 +583,27 @@ async function startThread({ imageB64, mime }) {
 async function generateInThread({ threadId, prompt }) {
   const thread = activeThreads.get(threadId);
   if (!thread) throw new Error(`thread ${threadId} not found`);
+  thread.busy = true;
+  try {
+    return await threadTurn(thread, threadId, prompt);
+  } finally {
+    thread.busy = false;
+    thread.lastActivity = Date.now();
+  }
+}
 
+async function threadTurn(thread, threadId, prompt) {
   const { pg, captured, imageB64, mime } = thread;
   await dismissModals(pg);
 
   // First turn: attach image (flag, not turnCount — turnCount only increments
   // on success, and a failed turn 0 must not re-attach a second copy)
   if (!thread.attached) {
-    const fileInput = await pg.waitForSelector(SEL.fileInput, { state: "attached", timeout: 30_000 });
-    await fileInput.setInputFiles({ name: `source.${extFor(mime)}`, mimeType: mime || "image/png", buffer: Buffer.from(imageB64, "base64") });
-    await sleep(2000);
+    await attachFiles(pg, [{ name: `source.${extFor(mime)}`, mimeType: mime || "image/png", buffer: Buffer.from(imageB64, "base64") }]);
+    await sleep(1500);
     await dismissModals(pg);
+    // Whatever loaded during the upload is the photo itself, not a result.
+    for (const c of captured.splice(0)) thread.ignoreLens.add(c.buf.length);
     thread.attached = true;
     console.log(`[chatgpt-thread][${threadId}] image attached`);
   }
@@ -504,18 +636,32 @@ async function generateInThread({ threadId, prompt }) {
   const submittedAt = Date.now();
   thread.lastSubmitAt = submittedAt;
   let posted = false;
+  // The message that carries the photo waits for Send to enable (upload
+  // done) and never falls back to Enter (see waitForAttachmentPreview).
+  const photoTurn = !thread.photoSent;
+  if (photoTurn && !(await pg.waitForSelector(ENABLED_SEND_SEL, { timeout: 60_000 }).catch(() => null))) {
+    throw new Error(`thread ${threadId}: ChatGPT Send button never became enabled (photo upload stuck?)`);
+  }
   for (let attempt = 1; attempt <= 3 && !posted; attempt++) {
     try {
       const sendBtn = await pg.waitForSelector(enabledSendSel, { timeout: 10_000 });
       await sendBtn.click({ force: true });
     } catch {
-      await editor.evaluate((el) => el.focus()).catch(() => {});
-      await pg.keyboard.press("Enter").catch(() => {});
+      if (!photoTurn) {
+        await editor.evaluate((el) => el.focus()).catch(() => {});
+        await pg.keyboard.press("Enter").catch(() => {});
+      }
     }
+    // Posted when the composer is empty again (ChatGPT clears it on send),
+    // or a new user turn appears. The turn count alone stopped rising from
+    // turn 4 of a 9-image run on 2026-10-08 (older turns get unmounted in a
+    // long chat): images kept generating while every check said "did not
+    // post", so those images were reported as failures.
     const verifyDeadline = Date.now() + 15_000;
     while (Date.now() < verifyDeadline && !posted) {
+      const left = await composerTextLength(pg);
       const now = await countUserTurns(pg);
-      if (now < 0 || userTurnsBefore < 0 || now > userTurnsBefore) posted = true;
+      if (left === 0 || now < 0 || userTurnsBefore < 0 || now > userTurnsBefore) posted = true;
       else await sleep(1000);
     }
     if (!posted) {
@@ -524,6 +670,10 @@ async function generateInThread({ threadId, prompt }) {
     }
   }
   if (!posted) throw new Error(`thread ${threadId} turn ${thread.turnCount}: prompt never posted to the conversation after 3 submit attempts`);
+  if (photoTurn) {
+    if (!(await lastUserTurnHasImage(pg))) throw new Error(`thread ${threadId}: sent message has no product photo — not using a result drawn from text alone`);
+    thread.photoSent = true;
+  }
   console.log(`[chatgpt-thread][${threadId}] turn ${thread.turnCount} submitted (posted verified)`);
 
   // Wait for new image. If ChatGPT finishes its reply WITHOUT an image
@@ -562,6 +712,7 @@ async function generateInThread({ threadId, prompt }) {
   }
   if (!pick) throw new Error(`thread ${threadId} turn ${thread.turnCount}: timed out waiting for image`);
   seenImageKeys.add(urlKey(pick.url));
+  thread.ignoreLens.add(pick.buf.length); // a re-fetch of this result is not the next result
 
   // Wait for ChatGPT to finish so composer is ready for next turn
   // (the 2026-10-08 layout shows no send button on an empty composer, so
@@ -579,11 +730,24 @@ async function generateInThread({ threadId, prompt }) {
 async function closeThread({ threadId }) {
   const thread = activeThreads.get(threadId);
   if (!thread) return;
+  activeThreads.delete(threadId);
   thread.pg.off("response", thread.onResponse);
   await thread.pg.close().catch(() => {});
-  activeThreads.delete(threadId);
+  releaseSlot();
   console.log(`[chatgpt-thread] thread ${threadId} closed`);
 }
+
+// A thread whose caller vanished (dashboard restart, dropped stream) would
+// hold the browser slot forever. Close any thread idle for 10 minutes.
+const THREAD_IDLE_MS = 10 * 60_000;
+setInterval(() => {
+  for (const [id, t] of activeThreads) {
+    if (!t.busy && Date.now() - t.lastActivity > THREAD_IDLE_MS) {
+      console.log(`[chatgpt-thread] thread ${id} idle ${Math.round((Date.now() - t.lastActivity) / 60_000)} min — closing`);
+      closeThread({ threadId: id }).catch(() => {});
+    }
+  }
+}, 60_000).unref();
 
 function readBody(req) {
   return new Promise((resolve, reject) => {
@@ -631,8 +795,8 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "POST" && req.url === "/thread/start") {
       const body = JSON.parse((await readBody(req)) || "{}");
-      const threadId = await startThread(body);
-      return json(200, { threadId });
+      // May wait for the browser slot behind a running thread.
+      return respondWithHeartbeat(res, async () => ({ threadId: await startThread(body) }));
     }
     if (req.method === "POST" && req.url === "/thread/generate") {
       const body = JSON.parse((await readBody(req)) || "{}");

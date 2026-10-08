@@ -42,6 +42,9 @@ export async function GET(req: NextRequest) {
   const stream = new ReadableStream({
     async start(controller) {
       const send = (obj: unknown) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(obj)}\n\n`));
+      // SSE comment every 20s: a request queued behind another ChatGPT run
+      // can sit silent for many minutes, longer than nginx's read timeout.
+      const ping = setInterval(() => { try { controller.enqueue(encoder.encode(": ping\n\n")); } catch {} }, 20_000);
 
       if (brand === "zyvor" && chatgptBackendEnabled()) {
         // Single-thread mode: one ChatGPT conversation, 6 sequential turns
@@ -50,7 +53,7 @@ export async function GET(req: NextRequest) {
         const preamble = req.nextUrl.searchParams.get("preamble") || `You are a professional jewelry product photographer. Generate ${prompts.length} SEPARATE INDIVIDUAL images of EXACTLY this ${gender === "male" ? "men's" : "women's"} ${category}. Every image must be 1:1 square ratio (1080x1080px), one image at a time, never a collage. Keep the design identical in every image. I will describe each scene one by one. Generate IMAGE 1:`;
         const continuation = ZYVOR_THREAD_CONTINUATION;
 
-        if (!source) { send({ index: 0, url: null, error: "Source image required for zyvor thread mode" }); send({ done: true }); controller.close(); return; }
+        if (!source) { clearInterval(ping); send({ index: 0, url: null, error: "Source image required for zyvor thread mode" }); send({ done: true }); controller.close(); return; }
 
         let threadId: string | null = null;
         try {
@@ -109,6 +112,7 @@ export async function GET(req: NextRequest) {
         );
       }
 
+      clearInterval(ping);
       send({ done: true });
       controller.close();
     },

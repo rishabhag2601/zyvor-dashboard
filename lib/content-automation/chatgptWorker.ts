@@ -87,7 +87,9 @@ export async function startChatGPTThread(sourceBuf: Buffer, sourceMime: string):
   const { threadId } = await workerPost<{ threadId: string }>(
     "/thread/start",
     { imageB64: sourceBuf.toString("base64"), mime: sourceMime },
-    60_000,
+    // The worker runs one ChatGPT tab at a time, so a start (e.g. a per-image
+    // Retry) can wait for a whole 9-image run to finish first.
+    45 * 60_000,
   );
   return threadId;
 }

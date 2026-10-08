@@ -301,6 +301,7 @@ function ProductCard({ onRemove, isMulti }: { onRemove: () => void; isMulti: boo
           compare_at_price: comparePrice || undefined,
           collection_name: collection,
           image_ids: imageIds.filter(Boolean),
+          source_image_ids: analysis?.source_image_ids?.length ? analysis.source_image_ids : analysis?.source_image_id ? [analysis.source_image_id] : [],
           quantity: Number(quantity) || 100,
         }),
       });
