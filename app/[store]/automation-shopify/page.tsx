@@ -53,7 +53,7 @@ const BRANDS: Record<Brand, { name: string; site: string; color: string; collect
     name: "Zyvor",
     site: "zyvor.fashion",
     color: "#C97B5C",
-    collections: ["Bracelets", "Pendant Necklaces", "Rings", "Earrings", "Anklets", "Sets & Combos"],
+    collections: ["Bracelets", "Chains & Necklaces", "Pendants", "Rings", "ear cuff", "Best Sellers", "all men", "For Your Loved One"],
     hints: ["Bracelet", "Pendant Necklace", "Ring", "Earrings", "Anklet", "Set"],
     igHashtags: "#zyvor #fashionjewellery #mensjewellery #womensjewellery #bracelet #pendant #jewellery #india #accessoriesofinstagram",
   },
@@ -189,6 +189,7 @@ function ProductCard({ onRemove, isMulti }: { onRemove: () => void; isMulti: boo
       fd.append("category", zyvorCategory);
       fd.append("gender", zyvorGender);
       fd.append("theme", zyvorTheme);
+      if (collections.length) fd.append("collections", JSON.stringify(collections));
     } else {
       if (categoryHint) fd.append("categoryHint", categoryHint);
       if (collections.length) fd.append("collections", JSON.stringify(collections));

@@ -6,7 +6,7 @@ import { getImage } from "@/lib/content-automation/imageStore";
 export const runtime = "nodejs";
 export const maxDuration = 120;
 
-const BRANDS: Brand[] = ["towish", "shukham"];
+const BRANDS: Brand[] = ["towish", "shukham", "zyvor"];
 
 interface PushBody extends Partial<PushPayload> {
   image_ids?: string[];

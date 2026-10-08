@@ -49,7 +49,9 @@ export async function POST(req: NextRequest) {
       const category = (form.get("category") as ZyvorCategory) || "bracelet";
       const gender = (form.get("gender") as ZyvorGender) || "male";
       const theme = (form.get("theme") as ZyvorTheme) || "editorial";
-      const result = await analyzeZyvorProduct(sources[0].base64, sources[0].mime, category, gender, theme);
+      const collectionsRaw = (form.get("collections") as string) || "";
+      const liveCollections: string[] = collectionsRaw ? JSON.parse(collectionsRaw) : [];
+      const result = await analyzeZyvorProduct(sources[0].base64, sources[0].mime, category, gender, theme, liveCollections);
       return NextResponse.json({ ...result, ...idFields });
     }
 

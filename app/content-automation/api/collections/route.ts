@@ -4,7 +4,7 @@ import type { Brand } from "@/lib/content-automation/claude";
 
 export const runtime = "nodejs";
 
-const BRANDS: Brand[] = ["towish", "shukham"];
+const BRANDS: Brand[] = ["towish", "shukham", "zyvor"];
 
 export async function GET(req: NextRequest) {
   try {

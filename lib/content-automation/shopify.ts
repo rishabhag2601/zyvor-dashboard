@@ -1,4 +1,5 @@
 import type { Brand } from "./claude";
+import { getAdminContext } from "../shopify";
 
 export interface PushPayload {
   brand: Brand;
@@ -20,57 +21,14 @@ export interface PushResult {
   warning?: string;
 }
 
-interface BrandCfg {
-  store: string;
-  token?: string; // static Admin API access token (shpat_...)
-  clientId?: string; // OAuth client id (API key) for client_credentials grant
-  clientSecret?: string; // OAuth client secret (shpss_...)
-}
-
-function brandCfg(brand: Brand): BrandCfg {
-  if (brand === "towish") {
-    return {
-      store: process.env.TOWISH_SHOPIFY_STORE || process.env.SHOPIFY_STORE_DOMAIN || "",
-      token: process.env.TOWISH_SHOPIFY_ACCESS_TOKEN || process.env.SHOPIFY_ACCESS_TOKEN || "",
-      clientId: process.env.TOWISH_SHOPIFY_CLIENT_ID || "",
-      clientSecret: process.env.TOWISH_SHOPIFY_CLIENT_SECRET || "",
-    };
-  }
-  return {
-    store: process.env.SHUKHAM_SHOPIFY_STORE || "",
-    token: process.env.SHUKHAM_SHOPIFY_ACCESS_TOKEN || "",
-    clientId: process.env.SHUKHAM_SHOPIFY_CLIENT_ID || "",
-    clientSecret: process.env.SHUKHAM_SHOPIFY_CLIENT_SECRET || "",
-  };
-}
-
-// In-memory cache for tokens minted via the client_credentials grant (valid ~24h).
-const tokenCache = new Map<string, { token: string; expires: number }>();
-
-async function resolveToken(cfg: BrandCfg): Promise<string> {
-  if (cfg.token) return cfg.token; // static shpat_ token wins
-  if (!cfg.clientId || !cfg.clientSecret) {
-    throw new Error("No Shopify token and no client_id/client_secret configured");
-  }
-  const cached = tokenCache.get(cfg.store);
-  if (cached && cached.expires > Date.now() + 60_000) return cached.token;
-
-  const res = await fetch(`https://${cfg.store}/admin/oauth/access_token`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      grant_type: "client_credentials",
-      client_id: cfg.clientId,
-      client_secret: cfg.clientSecret,
-    }),
-  });
-  const data = await res.json();
-  if (!res.ok || !data.access_token) {
-    throw new Error(`client_credentials grant failed: ${JSON.stringify(data)}`);
-  }
-  const expiresInMs = (data.expires_in ? Number(data.expires_in) : 86400) * 1000;
-  tokenCache.set(cfg.store, { token: data.access_token, expires: Date.now() + expiresInMs });
-  return data.access_token;
+// Credentials come from lib/shopify.ts (same {BRAND}_SHOPIFY_* env vars,
+// client_credentials grant first, then static token, then Setting). This file
+// used to resolve them itself and sent every brand other than Towish to the
+// Shukham store, Zyvor included.
+async function adminContext(brand: Brand): Promise<{ store: string; token: string }> {
+  const ctx = await getAdminContext(brand);
+  if (!ctx) throw new Error(`Shopify credentials missing or rejected for brand "${brand}"`);
+  return { store: ctx.domain, token: ctx.token };
 }
 
 // Split a data URL into the raw base64 payload Shopify's `attachment` field expects.
@@ -82,10 +40,8 @@ function toAttachment(url: string): { attachment: string } | { src: string } {
 
 // Fetch all collection titles (custom + smart) from the brand's Shopify store.
 export async function fetchCollections(brand: Brand): Promise<string[]> {
-  const cfg = brandCfg(brand);
-  if (!cfg.store) return [];
-  const token = await resolveToken(cfg);
-  const base = `https://${cfg.store}/admin/api/2024-01`;
+  const { store, token } = await adminContext(brand);
+  const base = `https://${store}/admin/api/2024-01`;
   const headers = { "X-Shopify-Access-Token": token };
   const titles = new Set<string>();
   for (const path of ["custom_collections.json?limit=250", "smart_collections.json?limit=250"]) {
@@ -103,12 +59,7 @@ export async function fetchCollections(brand: Brand): Promise<string[]> {
 
 export async function pushProduct(payload: PushPayload): Promise<PushResult> {
   const { brand, title, description_html, price, compare_at_price, collection_name, image_urls, quantity = 100 } = payload;
-  const cfg = brandCfg(brand);
-  if (!cfg.store) {
-    throw new Error(`Shopify store domain missing for brand "${brand}"`);
-  }
-  const token = await resolveToken(cfg);
-  const store = cfg.store;
+  const { store, token } = await adminContext(brand);
 
   const base = `https://${store}/admin/api/2024-01`;
   const headers = {

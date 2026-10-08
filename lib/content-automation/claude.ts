@@ -51,7 +51,8 @@ export const BRAND_COLLECTIONS: Record<Brand, string[]> = {
     "Puja Thali",
     "Combo Kits",
   ],
-  zyvor: ["Bracelets", "Pendant Necklaces", "Rings", "Earrings", "Anklets", "Sets & Combos"],
+  // Fallback only: the page sends the live Shopify list. Matches the store as of 2026-10-08.
+  zyvor: ["Bracelets", "Chains & Necklaces", "Pendants", "Rings", "ear cuff", "Best Sellers", "all men", "For Your Loved One"],
 };
 
 const SYSTEM_PROMPT = `You are a Shopify product content expert and AI image prompt engineer for Indian D2C brands.
@@ -164,7 +165,7 @@ Return ONLY valid JSON — no preamble, no markdown fences:
 {
   "product_name": "concise SEO-optimized jewelry title with metal/stone/style keywords",
   "description_html": "3-paragraph HTML using <p> tags only. Cover: what it is + key visual features, materials + craftsmanship, gifting angle + occasions. Consumer-friendly language, no hex codes, colors by name only.",
-  "suggested_collection": "exact name from: Bracelets, Pendant Necklaces, Rings, Earrings, Anklets, Sets & Combos",
+  "suggested_collection": "exact name from the collections listed in the user message",
   "suggested_price": "price in INR digits only e.g. 1299",
   "product_dna": "one dense paragraph: exhaustive technical spec of this specific product",
   "thread_preamble": "full ChatGPT preamble text ending with 'I will describe each scene one by one. Generate IMAGE 1:'",
@@ -243,8 +244,10 @@ export async function analyzeZyvorProduct(
   category: ZyvorCategory,
   gender: ZyvorGender,
   theme: ZyvorTheme,
+  liveCollections: string[] = [],
 ): Promise<AnalysisResult> {
   const selectedTheme = ZYVOR_THEMES[theme];
+  const collectionList = liveCollections.length ? liveCollections : BRAND_COLLECTIONS.zyvor;
   const userContent: Anthropic.MessageParam["content"] = [
     { type: "image", source: { type: "base64", media_type: normalizeMime(mimeType), data: imageBase64 } },
   ];
@@ -265,6 +268,8 @@ ${ZYVOR_SCENE_BLUEPRINTS[category]}
 
 CATEGORY-SPECIFIC REMINDERS (include in the thread_preamble, adapted to this product):
 ${ZYVOR_CATEGORY_REMINDERS[category]}
+
+Collections available (suggested_collection must be one of these, spelled exactly): ${collectionList.join(", ")}.
 
 Generate all JSON fields. The thread_preamble must use the product image to write a precise product DNA, and the 9 scene_prompts must follow the blueprint scene-for-scene (theme fills in styling details only where the blueprint leaves them open). Return only JSON.`,
   });
