@@ -957,7 +957,11 @@ model WaAlertRecipient {
 model AdComment {
   id               String    @id // Meta's comment id — already globally unique, doubles as our dedupe key
   brand            String
-  postId           String // effective_object_story_id (post-level, shared by AdComment rows from multiple ads/creatives)
+  postId           String // FB: effective_object_story_id / page post id; IG: media id
+  platform         String    @default("facebook") // facebook | instagram
+  source           String    @default("ad") // ad (active ad's post) | organic (recent page post / IG media)
+  postTitle        String    @default("") // ad name, or first line of the organic post's caption
+  permalink        String    @default("") // link to the comment (FB) or the post (IG) on Meta
   adId             String    @default("")
   adName           String    @default("")
   parentId         String    @default("") // "" = top-level; else parent comment id (thread, from filter=stream)
@@ -971,7 +975,11 @@ model AdComment {
   classification   String    @default("") // "" = not yet classified | GOOD | SPAM | NEGATIVE
   classifiedReason String    @default("")
   suggestedReply   String    @default("")
-  status           String    @default("new") // new | replied | dismissed | hidden | deleted
+  intent           String    @default("") // see lib/adComments/classify.ts INTENTS; drives auto-reply eligibility
+  answerable       Boolean   @default(false) // classifier: reply uses only stated brand facts (auto-reply needs this)
+  replyText        String    @default("") // reply we posted (by staff or auto)
+  repliedBy        String    @default("") // "auto" | "user:<email>" | "meta" (our account replied outside the dashboard)
+  status           String    @default("new") // new | replying (reply in flight) | replied | dismissed | hidden | deleted
   moderatedAt      DateTime?
   syncedAt         DateTime  @default(now())
   updatedAt        DateTime  @default(now()) @updatedAt
@@ -979,6 +987,7 @@ model AdComment {
   @@index([brand, postId])
   @@index([brand, classification, status])
   @@index([brand, isHidden])
+  @@index([brand, platform, source])
 }
 
 // Every moderation action, manual or automatic — nothing happens invisibly.

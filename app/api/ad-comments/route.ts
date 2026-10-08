@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getActiveBrand } from "@/lib/activeStore";
 import { getDb } from "@/lib/db";
+import { autoReplyBlocker } from "@/lib/adComments/sync";
 
 // List AdComment rows for the current brand, filterable by classification /
 // ad / hidden / needs-action. Also returns the distinct ad directory so the
@@ -20,6 +21,10 @@ export async function GET(req: NextRequest) {
   if (hidden === "true") where.isHidden = true;
   if (hidden === "false") where.isHidden = false;
   if (sp.get("needsAction") === "true") where.status = "new";
+  const platform = sp.get("platform");
+  if (platform) where.platform = platform;
+  const source = sp.get("source");
+  if (source) where.source = source;
 
   const limit = Math.min(Number(sp.get("limit")) || 200, 500);
 
@@ -29,7 +34,8 @@ export async function GET(req: NextRequest) {
   ]);
 
   return NextResponse.json({
-    comments: rows,
+    // autoBlocker: why auto-reply left this comment for a person (null = eligible).
+    comments: rows.map((r) => ({ ...r, autoBlocker: r.classification === "GOOD" && r.status === "new" ? autoReplyBlocker(r) : null })),
     ads: adRows.filter((a) => a.adId),
   });
 }

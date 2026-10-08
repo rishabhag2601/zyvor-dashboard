@@ -3,7 +3,7 @@ import { getActiveBrand } from "@/lib/activeStore";
 import { getDb } from "@/lib/db";
 import { getZyvorSessionUser } from "@/lib/zyvorSession";
 import { getPageToken } from "@/lib/adComments/pageToken";
-import { setCommentHidden } from "@/lib/adComments/graph";
+import { setCommentHidden, type Platform } from "@/lib/adComments/graph";
 
 // Hide (reversible) / unhide, driven by body.hidden. This is the *primary*
 // destructive action for SPAM/NEGATIVE — delete is a separate, confirm-gated
@@ -24,7 +24,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   let result: Awaited<ReturnType<typeof setCommentHidden>>;
   try {
     const pageToken = await getPageToken();
-    result = await setCommentHidden(id, hidden, pageToken);
+    result = await setCommentHidden(comment.platform as Platform, id, hidden, pageToken);
   } catch (e) {
     result = { ok: false, reason: "token_error", error: e instanceof Error ? e.message : "failed to mint page token" };
   }

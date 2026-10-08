@@ -72,10 +72,11 @@ function getOpenAIClient(): OpenAI {
   return openaiClient;
 }
 
-export async function callOpenAI(system: string, userPrompt: string, opts?: { maxTokens?: number; model?: string }): Promise<string> {
+export async function callOpenAI(system: string, userPrompt: string, opts?: { maxTokens?: number; model?: string; temperature?: number }): Promise<string> {
   const response = await getOpenAIClient().chat.completions.create({
     model: opts?.model ?? OPENAI_TEXT_MODEL,
     max_tokens: opts?.maxTokens ?? 800,
+    ...(opts?.temperature !== undefined ? { temperature: opts.temperature } : {}),
     messages: [
       { role: "system", content: system },
       { role: "user", content: userPrompt },

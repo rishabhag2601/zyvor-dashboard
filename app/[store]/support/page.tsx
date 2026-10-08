@@ -19,7 +19,7 @@ function CustomerSupport() {
   const search = useSearchParams();
   const router = useRouter();
   const tab: Tab = search.get("tab") === "comments" ? "comments" : "email";
-  // Ad Comments needs the Meta Ads module; hide the tab for anyone without it.
+  // Social Comments needs the Meta Ads module; hide the tab for anyone without it.
   const [canComments, setCanComments] = useState(true);
 
   useEffect(() => {
@@ -55,7 +55,7 @@ function CustomerSupport() {
       <h1 style={{ fontSize: "20px", fontWeight: 800, color: "#101a33", margin: 0, fontFamily: "var(--font-display)" }}>Customer Support</h1>
       <div style={{ display: "flex", gap: "4px", borderBottom: "1px solid #e6e9f1" }}>
         {tabBtn("email", "Email")}
-        {canComments && tabBtn("comments", "Ad Comments")}
+        {canComments && tabBtn("comments", "Social Comments")}
       </div>
       {tab === "comments" && canComments ? <AdComments /> : <EmailInbox />}
     </div>

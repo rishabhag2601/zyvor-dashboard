@@ -3,7 +3,7 @@ import { getActiveBrand } from "@/lib/activeStore";
 import { getDb } from "@/lib/db";
 import { getZyvorSessionUser } from "@/lib/zyvorSession";
 import { getPageToken } from "@/lib/adComments/pageToken";
-import { replyToComment } from "@/lib/adComments/graph";
+import { replyToComment, type Platform } from "@/lib/adComments/graph";
 
 // Manual reply — the Approve/Edit/Send action for GOOD comments. Honest on
 // failure: a permission_pending/token_error result is returned as-is, never
@@ -22,10 +22,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const user = await getZyvorSessionUser();
   const actor = user ? `user:${user.email}` : "user";
 
+  // Claim first so a double click or an auto-reply in the same moment cannot
+  // post twice. "replying" goes back to the previous status on failure.
+  const claim = await db.adComment.updateMany({ where: { id, status: { notIn: ["replied", "replying", "deleted"] } }, data: { status: "replying" } });
+  if (claim.count !== 1) return NextResponse.json({ ok: false, reason: "other", error: "already replied or being replied" }, { status: 409 });
+
   let result: Awaited<ReturnType<typeof replyToComment>>;
   try {
     const pageToken = await getPageToken();
-    result = await replyToComment(id, message, pageToken);
+    result = await replyToComment(comment.platform as Platform, id, message, pageToken);
   } catch (e) {
     result = { ok: false, reason: "token_error", error: e instanceof Error ? e.message : "failed to mint page token" };
   }
@@ -43,8 +48,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     },
   });
 
-  if (!result.ok) return NextResponse.json({ ok: false, reason: result.reason, error: result.error });
+  if (!result.ok) {
+    await db.adComment.update({ where: { id }, data: { status: comment.status } });
+    return NextResponse.json({ ok: false, reason: result.reason, error: result.error });
+  }
 
-  await db.adComment.update({ where: { id }, data: { status: "replied", moderatedAt: new Date() } });
+  await db.adComment.update({ where: { id }, data: { status: "replied", repliedBy: actor, replyText: message, moderatedAt: new Date() } });
   return NextResponse.json({ ok: true });
 }

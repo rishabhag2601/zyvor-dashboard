@@ -13,9 +13,32 @@ const CLASS_COLOR: Record<string, { bg: string; border: string; text: string }> 
   "": { bg: "rgba(148,160,184,0.12)", border: "rgba(148,160,184,0.3)", text: "#4a5670" },
 };
 
+type Platform = "facebook" | "instagram";
+const PLATFORM_LABEL: Record<Platform, string> = { facebook: "Facebook", instagram: "Instagram" };
+const PLATFORM_COLOR: Record<Platform, string> = { facebook: "#1877f2", instagram: "#c13584" };
+const INTENT_LABEL: Record<string, string> = {
+  COMPLIMENT: "Compliment",
+  PRODUCT_QUESTION: "Product question",
+  SIZE_FIT: "Size / fit",
+  PRICE_BUY: "Price / buy",
+  TAG: "Tag only",
+  ORDER_STATUS: "Order status",
+  COMPLAINT: "Complaint",
+  OTHER: "Other",
+};
+
 interface AdComment {
   id: string;
   postId: string;
+  platform: Platform;
+  source: "ad" | "organic";
+  postTitle: string;
+  permalink: string;
+  intent: string;
+  answerable: boolean;
+  replyText: string;
+  repliedBy: string;
+  autoBlocker: string | null;
   adId: string;
   adName: string;
   parentId: string;
@@ -32,12 +55,13 @@ interface AdComment {
   status: string;
 }
 interface AdRef { adId: string; adName: string; postId: string }
-interface ScopeStatus { ok: boolean; read: boolean; manage: boolean; error?: string; checkedAt: string }
+interface ScopeStatus { ok: boolean; read: boolean; manage: boolean; igRead: boolean; igManage: boolean; missing: string[]; error?: string; checkedAt: string }
 interface StatusResp {
   scope: ScopeStatus;
   canRead: boolean;
   canModerate: boolean;
-  counts: { total: number; needsAction: number; spam: number; negative: number; hidden: number };
+  platforms: Record<Platform, { canRead: boolean; canModerate: boolean }>;
+  counts: { total: number; needsAction: number; spam: number; negative: number; hidden: number; autoReplied: number; facebook: number; instagram: number };
   lastSyncedAt: string | null;
 }
 interface SettingsResp { autoReplyGood: boolean; autoHideSpam: boolean }
@@ -63,6 +87,8 @@ export default function AdComments() {
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
   const [filterClass, setFilterClass] = useState("");
   const [filterAd, setFilterAd] = useState("");
+  const [filterPlatform, setFilterPlatform] = useState("");
+  const [filterSource, setFilterSource] = useState("");
   const [filterHidden, setFilterHidden] = useState("");
   const [filterNeedsAction, setFilterNeedsAction] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -85,10 +111,12 @@ export default function AdComments() {
     if (filterAd) qs.set("adId", filterAd);
     if (filterHidden) qs.set("hidden", filterHidden);
     if (filterNeedsAction) qs.set("needsAction", "true");
+    if (filterPlatform) qs.set("platform", filterPlatform);
+    if (filterSource) qs.set("source", filterSource);
     const r = await fetch(`/api/ad-comments?${qs.toString()}`).then((res) => res.json());
     setComments(r.comments ?? []);
     setAds(r.ads ?? []);
-  }, [filterClass, filterAd, filterHidden, filterNeedsAction]);
+  }, [filterClass, filterAd, filterHidden, filterNeedsAction, filterPlatform, filterSource]);
 
   useEffect(() => {
     setLoading(true);
@@ -105,13 +133,11 @@ export default function AdComments() {
     setSyncMsg(null);
     try {
       const r = await fetch("/api/ad-comments/sync", { method: "POST" }).then((res) => res.json());
-      if (r.ok) {
-        setSyncMsg(`Synced — ${r.postsSeen ?? 0} posts, ${r.commentsSeen ?? 0} comments, ${r.newComments ?? 0} new, ${r.classified ?? 0} classified.`);
-      } else if (r.reason === "permission_pending") {
-        setSyncMsg("Still pending Meta permission approval — no comments could be read.");
-      } else {
-        setSyncMsg(`Sync failed: ${r.error ?? r.reason ?? "unknown error"}`);
-      }
+      const summary = `${r.postsSeen ?? 0} posts, ${r.commentsSeen ?? 0} comments, ${r.newComments ?? 0} new, ${r.classified ?? 0} classified, ${r.autoReplied ?? 0} auto-replied, ${r.autoHidden ?? 0} auto-hidden.`;
+      if (r.ok) setSyncMsg(`Synced: ${summary}`);
+      else if (r.postsSeen) setSyncMsg(`Partly synced: ${summary} Problem: ${r.error ?? r.reason}`);
+      else if (r.reason === "permission_pending") setSyncMsg(`No comments could be read: ${r.error ?? "Meta permissions missing"}.`);
+      else setSyncMsg(`Sync failed: ${r.error ?? r.reason ?? "unknown error"}`);
       await Promise.all([loadStatus(true), loadComments()]);
     } finally {
       setSyncing(false);
@@ -165,34 +191,37 @@ export default function AdComments() {
     else alert(`Delete failed: ${r.error ?? r.reason ?? "unknown error"}`);
   };
 
+  // One group per post (an ad's Facebook post and its Instagram media are
+  // separate posts with separate threads).
   const grouped = useMemo(() => {
-    const byAd = new Map<string, AdComment[]>();
+    const byPost = new Map<string, AdComment[]>();
     for (const c of comments) {
-      const key = c.adName || c.adId || "(unknown ad)";
-      if (!byAd.has(key)) byAd.set(key, []);
-      byAd.get(key)!.push(c);
+      const key = `${c.platform}:${c.postId}`;
+      if (!byPost.has(key)) byPost.set(key, []);
+      byPost.get(key)!.push(c);
     }
-    return [...byAd.entries()];
+    return [...byPost.entries()];
   }, [comments]);
 
-  const canModerate = !!status?.canModerate;
   const canRead = !!status?.canRead;
+  const canModerateOn = (p: Platform) => !!status?.platforms?.[p]?.canModerate;
+  const missing = status?.scope.missing ?? [];
 
   return (
     <div style={{ maxWidth: "980px", margin: "0 auto", padding: "16px", display: "flex", flexDirection: "column", gap: "16px" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
-        <h2 style={{ fontSize: "16px", fontWeight: 700, color: "#101a33", margin: 0 }}>Ad Comments</h2>
+        <h2 style={{ fontSize: "16px", fontWeight: 700, color: "#101a33", margin: 0 }}>Social Comments</h2>
         <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
           {status && (
             <span
               style={{
                 fontSize: "11px", fontWeight: 700, padding: "4px 10px", borderRadius: "20px",
-                background: canModerate ? "rgba(15, 153, 96,0.12)" : "rgba(245,158,11,0.12)",
-                color: canModerate ? "#0f9960" : "#b45309",
-                border: `1px solid ${canModerate ? "rgba(15, 153, 96,0.3)" : "rgba(245,158,11,0.3)"}`,
+                background: missing.length === 0 ? "rgba(15, 153, 96,0.12)" : "rgba(245,158,11,0.12)",
+                color: missing.length === 0 ? "#0f9960" : "#b45309",
+                border: `1px solid ${missing.length === 0 ? "rgba(15, 153, 96,0.3)" : "rgba(245,158,11,0.3)"}`,
               }}
             >
-              ● {canModerate ? "Live" : canRead ? "Read-only (moderate pending)" : "Pending Meta approval"}
+              ● {missing.length === 0 ? "Live" : canRead ? "Partly live" : "Pending Meta permissions"}
             </span>
           )}
           <button style={btn("#25D366", "#062b16")} disabled={syncing} onClick={runSync}>
@@ -201,20 +230,17 @@ export default function AdComments() {
         </div>
       </div>
 
-      {!loading && status && !canRead && (
+      {!loading && status && missing.length > 0 && (
         <div style={{ ...card, border: "1px solid rgba(245,158,11,0.4)", background: "rgba(245,158,11,0.08)", padding: "14px 16px" }}>
           <div style={{ fontWeight: 700, color: "#92400e", fontSize: "13px", marginBottom: "4px" }}>
-            Comment moderation is pending Meta permission approval (pages_read_user_content + pages_manage_engagement).
+            The Meta token is missing: {missing.join(", ")}.
           </div>
           <div style={{ fontSize: "12.5px", color: "#78450f" }}>
-            Once approved, comments will appear here automatically — no rebuild needed.
+            Facebook: {status.platforms.facebook.canModerate ? "live" : status.platforms.facebook.canRead ? "read only" : "off"}. Instagram:{" "}
+            {status.platforms.instagram.canModerate ? "live" : status.platforms.instagram.canRead ? "read only" : "off"}. Add the missing permissions to the
+            system user token (Business Settings), update ZYVOR_ADS_TOKEN and restart the dashboard. Comments then appear here on the next sync.
             {status.scope.error ? ` (${status.scope.error})` : ""} Checked {timeAgo(status.scope.checkedAt)}.
           </div>
-        </div>
-      )}
-      {!loading && status && canRead && !canModerate && (
-        <div style={{ ...card, border: "1px solid rgba(37,99,235,0.3)", background: "rgba(37,99,235,0.06)", padding: "14px 16px", fontSize: "12.5px", color: "#1e40af" }}>
-          Comments can be read, but reply/hide/delete are still pending <b>pages_manage_engagement</b> approval — actions will fail honestly until then.
         </div>
       )}
       {syncMsg && (
@@ -228,19 +254,28 @@ export default function AdComments() {
           <span>Spam: <b style={{ color: "#101a33" }}>{status.counts.spam}</b></span>
           <span>Negative: <b style={{ color: "#101a33" }}>{status.counts.negative}</b></span>
           <span>Hidden: <b style={{ color: "#101a33" }}>{status.counts.hidden}</b></span>
+          <span>Auto-replied: <b style={{ color: "#101a33" }}>{status.counts.autoReplied}</b></span>
+          <span>Facebook: <b style={{ color: "#101a33" }}>{status.counts.facebook}</b></span>
+          <span>Instagram: <b style={{ color: "#101a33" }}>{status.counts.instagram}</b></span>
           {status.lastSyncedAt && <span>Last synced: {timeAgo(status.lastSyncedAt)}</span>}
         </div>
       )}
 
       <div style={{ ...card, padding: "14px 16px", display: "flex", flexDirection: "column", gap: "10px" }}>
-        <div style={{ fontWeight: 700, fontSize: "13px", color: "#101a33" }}>Auto-modes (default OFF — suggest + approve until enabled)</div>
-        <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12.5px", color: "#374151" }}>
+        <div style={{ fontWeight: 700, fontSize: "13px", color: "#101a33" }}>Automation (off until switched on; everything else waits for Approve)</div>
+        <label style={{ display: "flex", alignItems: "flex-start", gap: "8px", fontSize: "12.5px", color: "#374151" }}>
           <input type="checkbox" checked={!!settings?.autoReplyGood} onChange={(e) => toggleSetting("autoReplyGood", e.target.checked)} />
-          Auto-reply to GOOD comments with the suggested reply
+          <span>
+            Auto-reply to compliments and simple product, size and how-to-buy questions
+            <span style={{ display: "block", color: "#8a94aa", fontSize: "11.5px" }}>
+              Only top-level comments under 48h old, only replies built from the brand facts (no prices, numbers or links), at most 1 auto-reply per person per day, 15 per sync.
+              Order status, complaints and anything else wait for a person.
+            </span>
+          </span>
         </label>
         <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12.5px", color: "#374151" }}>
           <input type="checkbox" checked={!!settings?.autoHideSpam} onChange={(e) => toggleSetting("autoHideSpam", e.target.checked)} />
-          Auto-hide obvious SPAM comments (hide only — auto-delete never happens)
+          Auto-hide obvious SPAM: links, phone numbers, promo phrases (hide only, never delete; spam flagged only by AI waits for a person)
         </label>
       </div>
 
@@ -250,6 +285,16 @@ export default function AdComments() {
           <option value="GOOD">Good</option>
           <option value="SPAM">Spam</option>
           <option value="NEGATIVE">Negative</option>
+        </select>
+        <select style={input} value={filterPlatform} onChange={(e) => setFilterPlatform(e.target.value)}>
+          <option value="">Facebook + Instagram</option>
+          <option value="facebook">Facebook</option>
+          <option value="instagram">Instagram</option>
+        </select>
+        <select style={input} value={filterSource} onChange={(e) => setFilterSource(e.target.value)}>
+          <option value="">Ads + posts</option>
+          <option value="ad">Ads</option>
+          <option value="organic">Posts</option>
         </select>
         <select style={input} value={filterAd} onChange={(e) => setFilterAd(e.target.value)}>
           <option value="">All ads</option>
@@ -278,12 +323,19 @@ export default function AdComments() {
         </div>
       )}
 
-      {grouped.map(([adName, list]) => (
-        <div key={adName} style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-          <div style={{ fontSize: "12px", fontWeight: 700, color: "#8a94aa", textTransform: "uppercase", letterSpacing: "0.4px" }}>{adName}</div>
+      {grouped.map(([key, list]) => {
+        const head = list[0];
+        return (
+        <div key={key} style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", fontSize: "12.5px", fontWeight: 700, color: "#4a5670" }}>
+            <span style={{ color: PLATFORM_COLOR[head.platform] ?? "#4a5670" }}>{PLATFORM_LABEL[head.platform] ?? head.platform}</span>
+            <span style={{ color: "#8a94aa", fontWeight: 600 }}>{head.source === "ad" ? "Ad" : "Post"}</span>
+            <span>{head.postTitle || head.adName || "(no caption)"}</span>
+          </div>
           {list.map((c) => {
             const cls = CLASS_COLOR[c.classification] ?? CLASS_COLOR[""];
             const busy = busyId === c.id;
+            const canModerate = canModerateOn(c.platform);
             return (
               <div key={c.id} style={{ ...card, padding: "12px 14px", marginLeft: c.parentId ? "20px" : 0, opacity: c.status === "deleted" ? 0.5 : 1 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "8px", marginBottom: "6px" }}>
@@ -295,16 +347,35 @@ export default function AdComments() {
                       {c.classification || "unclassified"}
                     </span>
                     {c.isHidden && <span style={{ fontSize: "11px", color: "#b45309" }}>hidden</span>}
-                    {c.status === "replied" && <span style={{ fontSize: "11px", color: "#0f9960" }}>replied ✓</span>}
+                    {c.intent && <span style={{ fontSize: "11px", color: "#4a5670" }}>{INTENT_LABEL[c.intent] ?? c.intent}</span>}
+                    {c.status === "replied" && (
+                      <span style={{ fontSize: "11px", color: "#0f9960" }}>
+                        {c.repliedBy === "auto" ? "auto-replied" : c.repliedBy === "meta" ? "replied on Meta" : "replied"}
+                      </span>
+                    )}
+                    {c.status === "replying" && <span style={{ fontSize: "11px", color: "#b45309" }}>reply in progress</span>}
                     {c.status === "dismissed" && <span style={{ fontSize: "11px", color: "#8a94aa" }}>dismissed</span>}
                     {c.status === "deleted" && <span style={{ fontSize: "11px", color: "#dc2f4a" }}>deleted</span>}
                   </div>
-                  <span style={{ fontSize: "11px", color: "#8a94aa" }}>👍 {c.likeCount}</span>
+                  <span style={{ display: "flex", gap: "10px", fontSize: "11px", color: "#8a94aa" }}>
+                    <span>{c.likeCount} likes</span>
+                    {c.permalink && (
+                      <a href={c.permalink} target="_blank" rel="noreferrer" style={{ color: "#4a54e1", textDecoration: "none", fontWeight: 600 }}>
+                        Open on {PLATFORM_LABEL[c.platform] ?? "Meta"}
+                      </a>
+                    )}
+                  </span>
                 </div>
                 <div style={{ fontSize: "13.5px", color: "#374151", marginBottom: "8px", whiteSpace: "pre-wrap" }}>{c.message}</div>
                 {c.classifiedReason && <div style={{ fontSize: "11px", color: "#8a94aa", marginBottom: "8px" }}>{c.classifiedReason}</div>}
+                {c.replyText && c.status === "replied" && (
+                  <div style={{ fontSize: "12.5px", color: "#4a5670", marginBottom: "8px", paddingLeft: "10px", borderLeft: "2px solid #e6e9f1", whiteSpace: "pre-wrap" }}>{c.replyText}</div>
+                )}
+                {settings?.autoReplyGood && c.autoBlocker && c.status === "new" && (
+                  <div style={{ fontSize: "11px", color: "#b45309", marginBottom: "6px" }}>Waiting for approval: {c.autoBlocker}</div>
+                )}
 
-                {c.classification === "GOOD" && c.status === "new" && (
+                {(c.classification === "GOOD" || (c.classification === "NEGATIVE" && !!c.suggestedReply)) && c.intent !== "TAG" && c.status === "new" && (
                   <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
                     <textarea
                       style={{ ...input, minHeight: "50px", width: "100%", resize: "vertical" }}
@@ -360,7 +431,8 @@ export default function AdComments() {
             );
           })}
         </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
