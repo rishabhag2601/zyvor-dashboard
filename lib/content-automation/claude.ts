@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { applyConsistencyLock, getVisualRules, rulesForClaude } from "./visualRules";
 import {
   SHUKHAM_THEMES, TOWISH_THEMES, ZYVOR_THEMES,
   type PromptTheme, type TowishPromptTheme, type ZyvorCategory, type ZyvorGender, type ZyvorTheme,
@@ -88,7 +89,7 @@ Return ONLY a valid JSON object with these exact keys — no preamble, no markdo
 
 FOR BOTH BRANDS: generate all 6 scene_prompts and 6 scene_labels. Scene 6 is always the "Trust & Quality" product callout infographic — see Scene 6 rules below (adapted per brand).
 
-IMPORTANT: The image model is run in IMAGE-TO-IMAGE (edit) mode with the uploaded product photo supplied as the reference. So each scene prompt must INSTRUCT it to keep that exact reference product unchanged and only change the scene — do NOT re-describe the whole product_dna in every prompt (that bloats output). Keep each scene prompt to roughly 60-100 words.
+IMPORTANT: The image model is run in IMAGE-TO-IMAGE (edit) mode with the uploaded product photo supplied as the reference. So each scene prompt must INSTRUCT it to keep that exact reference product unchanged and only change the scene — do NOT re-describe the whole product_dna in every prompt (that bloats output). Keep each scene prompt to roughly 80-130 words.
 
 ULTRA-HYPER-REALISTIC MANDATE: Every scene prompt (1–5) MUST contain the exact phrase "ultra-hyper-realistic photorealistic commercial product photograph" and MUST reference the selected visual theme by name/mood. This is non-negotiable. The selected theme drives the ENTIRE scene aesthetic — lighting, surface, props, mood, color palette — every single element must reinforce the theme.
 
@@ -97,10 +98,11 @@ CRITICAL: Each prompt MUST be visibly different from the others FROM THE VERY FI
 BRAND SCENE CONSTRAINT: You MUST use ONLY the SCENE ENVIRONMENTS listed in the brand context above. Never mix environments across brand niches — a home decor brand must NEVER show spiritual/temple settings; a spiritual brand must NEVER show generic home decor lifestyle.
 1. START with the distinct SCENE/ENVIRONMENT for THIS image — chosen strictly from the brand's allowed environments: a vivid, specific setting, props, surface, mood and time of day. All 5 must be completely different environments within the brand's niche. This scene description is the FIRST sentence and must differ substantially across all 5.
 2. Then ONE short product-lock sentence (keep it brief — the reference photo does the heavy lifting): "Keep the product identical to the reference image — same design, colours, pattern, shape, proportions and material; change only the surroundings." You may name the single most identifying feature in one short clause.
-3. Technical camera spec, varied per scene: lighting in Kelvin (e.g. "soft diffused daylight at 5600K"), camera angle (e.g. "eye-level 45-degree hero angle"), lens focal length (e.g. "85mm prime"), aperture/DOF (e.g. "f/2.8 shallow depth of field"). Vary these meaningfully between scenes.
+3. Product framing: state the camera distance and roughly how much of the frame the product fills (e.g. "the product fills about 60% of the frame width"), keeping that proportion the same in scenes 1–5 so the product is the same size in every image. If BRAND VISUAL CONSISTENCY RULES are given in the brand context, write their model, clothing, background and scale wording into every prompt; they override the theme where they conflict.
+3b. Technical camera spec, varied per scene: lighting in Kelvin (e.g. "soft diffused daylight at 5600K"), camera angle (e.g. "eye-level 45-degree hero angle"), lens focal length (e.g. "85mm prime"), aperture/DOF (e.g. "f/2.8 shallow depth of field"). Vary these meaningfully between scenes.
 4. Then: "Create ultra-hyper-realistic photorealistic commercial product photograph, 1536x1536px square, [brand name] aesthetic, the product is the hero — prominently placed, true proportions, no distortion, sharp focus."
 5. End every prompt with: "physically based materials, true-to-life texture, accurate color, 8K, tack-sharp focus, no added text or watermark, professional commercial photography."
-6. Keep each scene prompt roughly 60-100 words. The scene sentence (rule 1) must be the longest, most detailed part — that is what makes the 5 images different.
+6. Keep each scene prompt roughly 80-130 words. The scene sentence (rule 1) must be the longest, most detailed part — that is what makes the 5 images different.
 
 SCENE 6 RULES ("Trust & Quality" infographic — BOTH BRANDS):
 This is a product callout / feature annotation image — NOT a lifestyle scene.
@@ -143,7 +145,7 @@ Your job:
 
 THREAD PREAMBLE RULES:
 - Open with: "You are a professional jewelry product photographer. I am giving you an image of a specific [gender adjective] [product]. Your task is to generate 9 SEPARATE INDIVIDUAL images of EXACTLY this [product]."
-- State model requirement: ALL models in every image must be [gender] — fair-skinned, fit, well-groomed
+- State model requirement: ALL models in every image must be [gender] — fair-skinned, fit, well-groomed — and the SAME model type in every image (same age range, same facial hair, same build, same clothing). If BRAND VISUAL CONSISTENCY RULES are given, write the model, clothing, background and product-scale rules into the preamble word for word as hard requirements for the whole session
 - CRITICAL FORMAT INSTRUCTION block: generate each image ONE BY ONE separately; every image 1:1 square ratio (1080x1080px); do NOT combine multiple shots into a single image or collage; generate Image 1 first, wait, then Image 2, and so on
 - CRITICAL DESIGN INSTRUCTION block: analyze the uploaded product pixel by pixel; every design element (metal finish, texture, shape, pattern, engravings, stones, settings, dimensions, proportions) must remain 100% identical in every single image; do not alter, simplify, add, or remove any design element under any circumstance; the product must look like a perfect photographic reproduction in every shot
 - Include a PRODUCT DNA section: an exhaustive technical spec of the product (metal, finish, stones, shape, mechanism, dimensions, all design details) so ChatGPT knows what to preserve
@@ -155,11 +157,19 @@ SCENE PROMPT RULES (exactly 9 prompts):
 - Follow the SHOT BLUEPRINT scene-for-scene, in order — same shot type, same purpose. The blueprint takes precedence over the theme; use the theme's aesthetic only to fill styling details the blueprint leaves open
 - Each prompt is ONE scene description sent as a single ChatGPT turn
 - Each prompt MUST start with "[1:1 square ratio]"
-- Describe the setting, lighting, background, props, camera angle, and model details for that scene
+- Never leave a visual choice to the image model: unstated details are what drift between images (a different face, a beard, a hoodie, a white backdrop, a tiny product). After the "[1:1 square ratio]" tag, every prompt spells out each of these, in this order, as labelled sentences:
+  SHOT: the blueprint's shot type and camera angle.
+  MODEL: the model's description (age range, facial hair, build, skin tone, expression and pose), or "No model — product only".
+  CLOTHING: exactly what the model wears, or "None" for product-only shots.
+  BACKGROUND: backdrop and surface, with colour and material.
+  LIGHTING: light type, direction and mood.
+  PRODUCT SCALE & FRAMING: camera distance, crop, and roughly how much of the frame the product fills (e.g. "the pendant fills about a third of the frame height"). Use the same proportion in every scene.
+  PROPS: what else is in frame, or "None".
+- Keep MODEL, CLOTHING, BACKGROUND family, LIGHTING style and PRODUCT SCALE consistent across all 9 prompts; the scenes differ in shot type, pose, angle, surface and props
+- If BRAND VISUAL CONSISTENCY RULES are given, they override the shot blueprint and theme wherever they conflict, and their model, clothing, background and scale wording appears in every prompt
 - Do NOT re-describe the product itself (ChatGPT has the photo and the preamble)
-- 50–100 words per prompt, focused on the scene only
-- Adapt wardrobe, pose, and props to the [gender] model and the specific product category
-- All 9 scenes must be visually distinct from each other
+- 90–150 words per prompt
+- Adapt pose and props to the [gender] model and the specific product category
 
 Return ONLY valid JSON — no preamble, no markdown fences:
 {
@@ -248,6 +258,8 @@ export async function analyzeZyvorProduct(
 ): Promise<AnalysisResult> {
   const selectedTheme = ZYVOR_THEMES[theme];
   const collectionList = liveCollections.length ? liveCollections : BRAND_COLLECTIONS.zyvor;
+  const visualRules = await getVisualRules("zyvor");
+  const rulesBlock = rulesForClaude(visualRules);
   const userContent: Anthropic.MessageParam["content"] = [
     { type: "image", source: { type: "base64", media_type: normalizeMime(mimeType), data: imageBase64 } },
   ];
@@ -270,7 +282,9 @@ CATEGORY-SPECIFIC REMINDERS (include in the thread_preamble, adapted to this pro
 ${ZYVOR_CATEGORY_REMINDERS[category]}
 
 Collections available (suggested_collection must be one of these, spelled exactly): ${collectionList.join(", ")}.
-
+${rulesBlock ? `
+${rulesBlock}
+` : ""}
 Generate all JSON fields. The thread_preamble must use the product image to write a precise product DNA, and the 9 scene_prompts must follow the blueprint scene-for-scene (theme fills in styling details only where the blueprint leaves them open). Return only JSON.`,
   });
 
@@ -293,7 +307,7 @@ Generate all JSON fields. The thread_preamble must use the product image to writ
     const block = response.content.find((b) => b.type === "text");
     const raw = (block && "text" in block ? block.text : "").replace(/```json|```/g, "").trim();
     const parsed = JSON.parse(raw) as AnalysisResult;
-    return { ...parsed, video_prompt: parsed.video_prompt ?? "" };
+    return applyConsistencyLock({ ...parsed, video_prompt: parsed.video_prompt ?? "" }, visualRules);
   }
 
   try {
@@ -364,14 +378,16 @@ export async function analyzeProduct(
   const pairNote = images.length > 1
     ? `\n\nMULTI-PRODUCT PAIR/SET MODE: ${images.length} product photos are attached — together they form ONE listing sold as a pair/set. Rules:\n1. product_name and description_html must describe the pair/set as a single offering.\n2. product_dna must cover EACH product distinctly (label them "Product 1", "Product 2", …).\n3. Every scene prompt (1–5) MUST feature ALL ${images.length} products together in the same frame, styled as a coordinated pair/set — never show only one of them.\n4. All ${images.length} reference photos are supplied to the image model, so the product-lock sentence in every prompt must read: "Keep ALL products identical to the reference images — same designs, colours, patterns, shapes, proportions and materials; change only the surroundings."\n5. Scene 6 infographic must show all products together, centered as a set.`
     : "";
+  const visualRules = await getVisualRules(brand);
+  const rulesBlock = rulesForClaude(visualRules);
   const userText = `Brand context:\n${brandCtxWithCollections}${themeNote}${pairNote}${
     categoryHint ? "\nProduct category hint: " + categoryHint : ""
-  }\n\nAnalyze ${images.length > 1 ? "these product images" : "this product image"} and generate all content. Return only JSON.`;
+  }${rulesBlock ? `\n\n${rulesBlock}\nThese apply to scene prompts 1–5; the Scene 6 infographic keeps its own background rules.` : ""}\n\nAnalyze ${images.length > 1 ? "these product images" : "this product image"} and generate all content. Return only JSON.`;
 
   async function callOnce(): Promise<AnalysisResult> {
     const response = await client.messages.create({
       model: "claude-sonnet-4-6",
-      max_tokens: 6000,
+      max_tokens: 8000,
       system: SYSTEM_PROMPT,
       messages: [
         {
@@ -388,7 +404,10 @@ export async function analyzeProduct(
     });
     const block = response.content.find((b) => b.type === "text");
     const raw = (block && "text" in block ? block.text : "").replace(/```json|```/g, "").trim();
-    return JSON.parse(raw) as AnalysisResult;
+    const parsed = JSON.parse(raw) as AnalysisResult;
+    // Scene 6 is the infographic: it keeps its own white layout, so no lock.
+    const locked = applyConsistencyLock({ scene_prompts: parsed.scene_prompts?.slice(0, 5) }, visualRules);
+    return { ...parsed, scene_prompts: [...(locked.scene_prompts ?? []), ...(parsed.scene_prompts?.slice(5) ?? [])] };
   }
 
   try {
