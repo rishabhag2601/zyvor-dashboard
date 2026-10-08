@@ -4,9 +4,11 @@ After=network.target
 
 [Service]
 Type=simple
-User=ubuntu
-# Xvfb :99, x11vnc on localhost:5900, and noVNC web bridge on localhost:6080.
-ExecStart=/bin/bash -c '/usr/bin/Xvfb :99 -screen 0 1280x900x24 & sleep 1; /usr/bin/x11vnc -display :99 -rfbport 5900 -localhost -forever -shared -nopw -quiet & sleep 1; exec /usr/bin/websockify --web=/usr/share/novnc 6080 localhost:5900'
+User=root
+# Xvfb :99, x11vnc on localhost:5900, noVNC web bridge on localhost:6080.
+# All three are bound to localhost only (x11vnc has no password): reach them
+# through an SSH tunnel, never by opening a port.
+ExecStart=/bin/bash -c '/usr/bin/Xvfb :99 -screen 0 1280x900x24 & sleep 1; /usr/bin/x11vnc -display :99 -rfbport 5900 -localhost -forever -shared -nopw -quiet & sleep 1; exec /usr/bin/websockify --web=/usr/share/novnc 127.0.0.1:6080 localhost:5900'
 Restart=always
 RestartSec=3
 

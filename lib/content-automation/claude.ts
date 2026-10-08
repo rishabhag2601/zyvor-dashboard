@@ -270,12 +270,21 @@ Generate all JSON fields. The thread_preamble must use the product image to writ
   });
 
   async function callOnce(): Promise<AnalysisResult> {
-    const response = await client.messages.create({
-      model: "claude-sonnet-4-6",
-      max_tokens: 8000,
+    // Zyvor only (owner, 2026-10-08): Opus 5.5 writes the scene prompts.
+    // Its thinking is always on and counts toward max_tokens, hence 16000;
+    // effort is set explicitly because Opus 5.5 defaults to "medium". On a
+    // safety refusal the API re-runs the request on its default fallback.
+    const response = await client.beta.messages.create({
+      model: "claude-opus-5-5",
+      max_tokens: 16000,
+      output_config: { effort: "high" },
+      betas: ["server-side-fallback-2026-06-01"],
+      fallbacks: [{ model: "claude-opus-4-8" }],
       system: ZYVOR_SYSTEM_PROMPT,
       messages: [{ role: "user", content: userContent }],
     });
+    if (response.stop_reason === "refusal") throw new Error("Claude declined to analyse this image");
+    if (response.stop_reason === "max_tokens") throw new Error("Claude ran out of output tokens before finishing the prompts");
     const block = response.content.find((b) => b.type === "text");
     const raw = (block && "text" in block ? block.text : "").replace(/```json|```/g, "").trim();
     const parsed = JSON.parse(raw) as AnalysisResult;
