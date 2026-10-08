@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start",
+    "start": "NODE_OPTIONS=--max-http-header-size=65536 next start",
     "lint": "eslint",
     "db:push:all": "prisma db push && DATABASE_PATH=prisma/zyvor.db prisma db push && DATABASE_PATH=prisma/towish.db prisma db push"
   },
