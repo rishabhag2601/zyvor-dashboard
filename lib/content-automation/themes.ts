@@ -107,7 +107,7 @@ export const ZYVOR_THEMES: Record<ZyvorTheme, { label: string; emoji: string; de
     label: "Model Lookbook",
     emoji: "📸",
     description: "Model-forward, fashion campaign, confident",
-    scenery: "professional model-forward photography, fashion campaign aesthetic, confident directional poses, strong model presence, clean studio backdrop, lookbook-style composition, the model and jewelry are equally prominent",
+    scenery: "professional model-forward photography, fashion campaign aesthetic, confident directional poses, strong model presence, clean studio backdrop, lookbook-style composition, the jewelry clearly visible at its true worn size on the model",
   },
 };
 
