@@ -1,4 +1,5 @@
 import nodemailer, { type Transporter } from "nodemailer";
+import { mailboxConfig, smtpOptions } from "./supportEmail/config";
 
 // Provider-agnostic email sender. Right now this wraps nodemailer + GoDaddy
 // Professional Email SMTP (ZYVOR_SMTP_* env vars) — swapping to Resend/Brevo
@@ -44,6 +45,17 @@ function buildTransport(port: number): Transporter {
 // fix it and would just double the error noise.
 export async function getWorkingTransport(): Promise<Transporter> {
   if (cachedTransport && cachedPort) return cachedTransport;
+
+  // A relay (ZYVOR_SMTP_RELAY_*, see lib/supportEmail/config.ts) replaces
+  // GoDaddy SMTP, which DigitalOcean's SMTP port block makes unreachable.
+  const cfg = mailboxConfig("zyvor");
+  if (cfg?.relay) {
+    const t = nodemailer.createTransport(smtpOptions(cfg));
+    await t.verify();
+    cachedTransport = t;
+    cachedPort = cfg.relay.port;
+    return t;
+  }
 
   const configuredPort = Number(process.env.ZYVOR_SMTP_PORT ?? 465);
   const fallbackPort = configuredPort === 465 ? 587 : 465;

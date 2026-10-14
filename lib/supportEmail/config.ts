@@ -6,7 +6,13 @@
 // GoDaddy Professional Email (imap.secureserver.net / smtpout.secureserver.net).
 // A brand without all of these is "not configured" — the UI says so instead of
 // showing an empty inbox.
+//
+// DigitalOcean blocks outbound SMTP ports (25/465/587) on this droplet, so
+// GoDaddy SMTP can't be reached from here. Optional {BRAND}_SMTP_RELAY_HOST /
+// _PORT (default 2525) / _USER / _PASS send through a relay (Brevo, SendGrid…)
+// instead; mail still goes out From the mailbox address.
 import { ImapFlow } from "imapflow";
+import type SMTPTransport from "nodemailer/lib/smtp-transport";
 import type { StoreId } from "../stores";
 
 export interface MailboxConfig {
@@ -18,6 +24,7 @@ export interface MailboxConfig {
   smtpHost: string;
   smtpPort: number;
   fromName: string;
+  relay: { host: string; port: number; user: string; pass: string } | null;
 }
 
 const FROM_NAMES: Partial<Record<StoreId, string>> = { zyvor: "Zyvor Support" };
@@ -44,6 +51,32 @@ export function mailboxConfig(brand: StoreId): MailboxConfig | null {
     smtpHost,
     smtpPort: Number(process.env[`${p}_SMTP_PORT`] ?? 465),
     fromName: FROM_NAMES[brand] ?? "Support",
+    relay: relayConfig(brand),
+  };
+}
+
+function relayConfig(brand: StoreId): MailboxConfig["relay"] {
+  const p = brand.toUpperCase();
+  const host = process.env[`${p}_SMTP_RELAY_HOST`];
+  if (!host) return null;
+  const user = process.env[`${p}_SMTP_RELAY_USER`];
+  const pass = process.env[`${p}_SMTP_RELAY_PASS`];
+  if (!user || !pass) throw new Error(`${p}_SMTP_RELAY_HOST is set but ${p}_SMTP_RELAY_USER / ${p}_SMTP_RELAY_PASS are missing`);
+  return { host, port: Number(process.env[`${p}_SMTP_RELAY_PORT`] ?? 2525), user, pass };
+}
+
+// SMTP settings for sending: the relay when one is configured, else the mailbox's own SMTP.
+export function smtpOptions(cfg: MailboxConfig): SMTPTransport.Options {
+  if (cfg.relay) {
+    const { host, port, user, pass } = cfg.relay;
+    return { host, port, secure: port === 465, requireTLS: port !== 465, auth: { user, pass }, connectionTimeout: 15_000 };
+  }
+  return {
+    host: cfg.smtpHost,
+    port: cfg.smtpPort,
+    secure: cfg.smtpPort === 465,
+    auth: { user: cfg.address, pass: cfg.password },
+    connectionTimeout: 15_000,
   };
 }
 

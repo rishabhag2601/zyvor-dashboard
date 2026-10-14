@@ -9,7 +9,7 @@ import nodemailer from "nodemailer";
 import MailComposer from "nodemailer/lib/mail-composer";
 import { getDb } from "../db";
 import type { StoreId } from "../stores";
-import { SENT, imapClient, mailboxConfig, notConfiguredMessage } from "./config";
+import { SENT, imapClient, mailboxConfig, notConfiguredMessage, smtpOptions } from "./config";
 
 export function replySubject(subject: string): string {
   const s = subject.trim();
@@ -86,16 +86,12 @@ export async function sendDraft(
   const messageId = (raw.toString("utf8").match(/^Message-ID:\s*(<[^>]+>)/im) ?? [])[1] ?? "";
 
   try {
-    const transport = nodemailer.createTransport({
-      host: cfg.smtpHost,
-      port: cfg.smtpPort,
-      secure: cfg.smtpPort === 465,
-      auth: { user: cfg.address, pass: cfg.password },
-      connectionTimeout: 15_000,
-    });
+    const transport = nodemailer.createTransport(smtpOptions(cfg));
     await transport.sendMail({ envelope: { from: cfg.address, to: [edits.toAddress, ...edits.cc] }, raw });
   } catch (e) {
-    const error = `SMTP: ${e instanceof Error ? e.message : String(e)}`;
+    const msg = e instanceof Error ? e.message : String(e);
+    const hint = !cfg.relay && /timeout|ETIMEDOUT|ECONNREFUSED/i.test(msg) ? ` (this server's host blocks SMTP ports; set ${brand.toUpperCase()}_SMTP_RELAY_* in .env.local)` : "";
+    const error = `SMTP: ${msg}${hint}`;
     await db.supportEmailDraft.update({ where: { id: draftId }, data: { status: "failed", error } });
     return { ok: false, error };
   }
