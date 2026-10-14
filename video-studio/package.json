@@ -1,0 +1,24 @@
+{
+  "name": "zyvor-video-studio",
+  "private": true,
+  "description": "Remotion templates for Content -> Video Studio. Rendered by render.mjs (spawned by lib/videoStudio).",
+  "type": "module",
+  "scripts": {
+    "studio": "remotion studio",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@remotion/bundler": "^4.0.535",
+    "@remotion/cli": "^4.0.535",
+    "@remotion/fonts": "^4.0.535",
+    "@remotion/google-fonts": "^4.0.535",
+    "@remotion/media": "^4.0.535",
+    "@remotion/renderer": "^4.0.535",
+    "@remotion/transitions": "^4.0.535",
+    "@types/react": "^19.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "remotion": "^4.0.535",
+    "typescript": "^7.0.2"
+  }
+}

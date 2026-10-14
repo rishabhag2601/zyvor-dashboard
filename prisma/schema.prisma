@@ -1117,3 +1117,53 @@ model SupportEmailDraft {
 
   @@index([brand, emailId])
 }
+
+// Content → Video Generation (Zyvor only, zyvor.db). One row per Veo
+// generation on Vertex AI. lib/videoGen/jobs.ts polls rows with an
+// operationName until done/failed, and resumes them after a restart.
+model VideoJob {
+  id              Int       @id @default(autoincrement())
+  productTitle    String    @default("")
+  sourceImagePath String    @default("")
+  prompt          String
+  model           String
+  aspectRatio     String
+  durationSec     Int
+  audio           Boolean   @default(false)
+  status          String    @default("queued") // queued | running | done | failed
+  operationName   String    @default("")
+  outputPath      String    @default("")
+  estCostInr      Float     @default(0)
+  error           String    @default("")
+  createdBy       String    @default("")
+  createdAt       DateTime  @default(now())
+  finishedAt      DateTime?
+
+  @@index([status])
+  @@index([createdAt])
+}
+
+// Content → Video Studio (Zyvor only, zyvor.db). One row per reel: Claude
+// plans a storyboard from the photos + brief, each scene becomes a VideoJob
+// (Veo clip), then Remotion (video-studio/) renders the final MP4.
+model VideoReel {
+  id              Int       @id @default(autoincrement())
+  brief           String
+  aspectRatio     String    @default("9:16")
+  model           String
+  clipAudio       Boolean   @default(false)
+  photoPathsJson  String    @default("[]")
+  musicPath       String    @default("")
+  storyboardJson  String    @default("")
+  sceneJobIdsJson String    @default("[]")
+  status          String    @default("planning") // planning | planned | generating | rendering | done | failed
+  renderProgress  Float     @default(0)
+  outputPath      String    @default("")
+  planCostInr     Float     @default(0)
+  error           String    @default("")
+  createdBy       String    @default("")
+  createdAt       DateTime  @default(now())
+  finishedAt      DateTime?
+
+  @@index([status])
+}

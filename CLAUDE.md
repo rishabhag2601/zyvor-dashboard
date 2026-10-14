@@ -110,6 +110,12 @@ CLAUDE.md holds only current facts and rules. The full history lives in these fi
 - **Needs Meta scopes on `ZYVOR_ADS_TOKEN`:** `pages_read_user_content`, `pages_manage_engagement` (FB), `instagram_basic`, `instagram_manage_comments` (IG). As of 2026-10-08 the token has none of the four, so nothing syncs yet; the tab lists what is missing. Each platform syncs on its own once its scopes exist.
 - **Comment auto-reply (owner decision 2026-10-08) is narrow.** With the `autoReplyGood` toggle on, a comment is auto-replied only when `autoReplyBlocker()` (`lib/adComments/sync.ts`) passes: GOOD, intent compliment / product / size / how-to-buy, model says `answerable`, top-level, under 48h, the comment names no uncovered topic (`commentNeedsPerson()`: material, colour, COD, delivery, order, refund…), and the reply has no price, number or link (`autoReplySafetyIssue()`). Max 1 auto-reply per person per 24h, 15 per sync. Auto-hide only hides rule-detected spam, never AI-only SPAM (the model has called "Is COD available?" SPAM). Don't widen either without the owner.
 
+## Video Generation (Zyvor-only, 2026-10-14)
+
+- Content page second tab: Veo image-to-video on Vertex AI (`lib/videoGen/`, API `/content-automation/api/video/`). Service-account key `/root/secrets/zyvor-veo-key.json` (outside the repo, never print it), env `GOOGLE_APPLICATION_CREDENTIALS`, `VEO_PROJECT`, `VEO_LOCATION`, `VEO_DAILY_LIMIT_INR`. Videos in `/root/zyvor-media`. Prices live only in `lib/videoGen/config.ts`; update them there when Google changes them.
+- Jobs never hold a request open: `VideoJob` rows + in-process poller, resumed at boot by `instrumentation.ts`.
+- Video Studio (Claude storyboard + Remotion in `video-studio/`) is built but **off by owner decision**: it would use paid Anthropic API credits. Don't enable `VIDEO_STUDIO_ENABLED` / `STUDIO_ENABLED` without the owner. After a fresh clone, `cd video-studio && npm ci` before using it.
+
 ## Gotchas (full write-ups: `docs/gotchas.md`)
 
 - **Print Labels / Pick List:** webparex `PICKUP_PENDING` filters by order date. `floorDateFrom()` (`app/api/shipmozo/webparex-client.ts`) keeps `dateFrom` at a 31-day floor or earlier, so older still-pending orders are not dropped.

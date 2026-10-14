@@ -6,6 +6,7 @@ import {
   type PromptTheme, type TowishPromptTheme, type ZyvorCategory, type ZyvorGender, type ZyvorTheme,
 } from "@/lib/content-automation/themes";
 import { getClientStore } from "@/lib/stores";
+import VideoGeneration from "./VideoGeneration";
 
 // Module-level queue — only one card generates images at a time
 let _genChain: Promise<void> = Promise.resolve();
@@ -789,6 +790,10 @@ export default function AutomationShopifyPage() {
   }
 
   const isMulti = cards.length > 1;
+  // Video Generation is Zyvor only (Veo on Vertex AI).
+  const [isZyvor, setIsZyvor] = useState(false);
+  const [section, setSection] = useState<"products" | "video">("products");
+  useEffect(() => setIsZyvor(getClientStore() === "zyvor"), []);
 
   return (
     <div style={{ padding: "28px 32px", maxWidth: isMulti ? 1400 : 1100, margin: "0 auto" }}>
@@ -806,7 +811,7 @@ export default function AutomationShopifyPage() {
             ToWish × Shukham × Zyvor · Powered by Claude + gpt-image-1 + Gemini
           </p>
         </div>
-        <button
+        {section === "products" && <button
           onClick={addCard}
           style={{
             padding: "10px 20px", borderRadius: 8, border: "2px solid #4a54e1",
@@ -815,11 +820,29 @@ export default function AutomationShopifyPage() {
           }}
         >
           + Add Product
-        </button>
+        </button>}
       </div>
 
+      {isZyvor && (
+        <div style={{ display: "flex", gap: 8, marginBottom: 20, borderBottom: "1px solid #e6e9f1" }}>
+          {([["products", "Product Content"], ["video", "Video Generation"]] as const).map(([k, lbl]) => (
+            <button
+              key={k} onClick={() => setSection(k)}
+              style={{
+                padding: "8px 14px", border: "none", background: "none", cursor: "pointer", fontSize: 14,
+                color: section === k ? "#4a54e1" : "#4a5670", fontWeight: section === k ? 700 : 500,
+                borderBottom: `2px solid ${section === k ? "#4a54e1" : "transparent"}`, marginBottom: -1,
+              }}
+            >
+              {lbl}
+            </button>
+          ))}
+        </div>
+      )}
+      {isZyvor && section === "video" && <VideoGeneration />}
+
       <div style={{
-        display: "grid",
+        display: section === "products" ? "grid" : "none",
         gridTemplateColumns: isMulti ? "repeat(auto-fill, minmax(520px, 1fr))" : "1fr",
         gap: 24,
         alignItems: "start",
