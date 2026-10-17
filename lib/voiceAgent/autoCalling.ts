@@ -9,6 +9,8 @@ import { writeWithRetry } from "./dbGuard";
 //   - COD confirmation (AI Calling module): orders in getAiCallableOrders().
 //   - NDR re-delivery (Shipping > NDR): orders in the NDR list that have no
 //     agreed re-delivery or refusal yet.
+// Only orders up to MAX_COD_ORDER_AGE_DAYS / MAX_NDR_ORDER_AGE_DAYS old, and
+// not COD orders staff excluded on the AI Calling page.
 // Calls go out in fixed IST slots, because customers pick up most after work
 // hours (owner): 11:00, 17:00, 19:00, 21:00. Each slot dials an order at most
 // once. An order gets at most MAX_AUTO_CALLS scheduled calls over at most
@@ -34,6 +36,16 @@ export const MAX_AUTO_DAYS = 2;
 const MIN_GAP_MS = 60 * 60_000;
 const BUSY_RETRY_MS = 15_000;
 const BETWEEN_DIALS_MS = 2_000;
+
+// Only fairly fresh orders are auto-called. An unconfirmed COD order older
+// than this is stale (staff cancel or chase it by hand), and an NDR parcel
+// older than this is close to RTO anyway. On 2026-10-17, 19 of 36 queued COD
+// orders were over 8 days old and already called by hand.
+export const MAX_COD_ORDER_AGE_DAYS = 3;
+export const MAX_NDR_ORDER_AGE_DAYS = 21;
+
+// Orders staff untick on the AI Calling page. Scheduled calls skip them too.
+export const AUTO_EXCLUDED_KEY = "zyvor:ai_calling_excluded";
 
 export const AUTO_COD_KEY = "zyvor:auto_call_cod_enabled";
 export const AUTO_NDR_KEY = "zyvor:auto_call_ndr_enabled";
@@ -98,9 +110,26 @@ function blockReason(row: AutoFields | undefined, slot: string): "limit" | "slot
 
 const AUTO_SELECT = { orderName: true, autoCalls: true, firstAutoCallAt: true, lastAutoSlot: true, autoStoppedAt: true, lastCalledAt: true } as const;
 
+export async function getExcludedOrders(): Promise<string[]> {
+  const row = await mainDb.setting.findUnique({ where: { key: AUTO_EXCLUDED_KEY } });
+  if (!row?.value) return [];
+  const parsed = JSON.parse(row.value);
+  if (!Array.isArray(parsed)) throw new Error(`Setting ${AUTO_EXCLUDED_KEY} is not a JSON array`);
+  return parsed.filter((x): x is string => typeof x === "string");
+}
+
+const ageCutoff = (days: number) => Date.now() - days * 86_400_000;
+
 async function codCandidates(): Promise<string[]> {
-  const orders = await getAiCallableOrders();
-  return orders.map((o) => o.orderName);
+  const [orders, excluded] = await Promise.all([getAiCallableOrders(), getExcludedOrders()]);
+  const names = orders.map((o) => o.orderName).filter((n) => !excluded.includes(n));
+  if (names.length === 0) return [];
+  const fresh = await getDb(VOICE_AGENT_BRAND).shipment.findMany({
+    where: { brand: VOICE_AGENT_BRAND, provider: "shipmozo", shopifyOrderName: { in: names }, orderDate: { gte: new Date(ageCutoff(MAX_COD_ORDER_AGE_DAYS)) } },
+    select: { shopifyOrderName: true },
+  });
+  const freshSet = new Set(fresh.map((s) => s.shopifyOrderName));
+  return names.filter((n) => freshSet.has(n));
 }
 
 async function ndrCandidates(): Promise<string[]> {
@@ -109,6 +138,7 @@ async function ndrCandidates(): Promise<string[]> {
   return list.orders
     .filter((o) => {
       if (!o.order) return false;
+      if (!o.orderCreatedAt || new Date(o.orderCreatedAt).getTime() < ageCutoff(MAX_NDR_ORDER_AGE_DAYS)) return false;
       // Same skips as the NDR tab's Call All. An AI agree/refuse also sets ndrCallOutcome.
       if (o.ndrCallOutcome === "CALL_CONFIRMED" || o.ndrCallOutcome === "REFUSED_ON_CALL") return false;
       const outcome = o.aiCall?.outcome;

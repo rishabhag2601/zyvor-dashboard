@@ -129,6 +129,8 @@ interface AutoCallInfo {
   slots: number[];
   maxCalls: number;
   maxDays: number;
+  maxCodAgeDays: number;
+  maxNdrAgeDays: number;
 }
 
 function slotLabel(hour: number): string {
@@ -171,7 +173,7 @@ function AutoCallingPanel({ moduleEnabled }: { moduleEnabled: boolean | null }) 
         <div>
           <div style={{ fontSize: "13px", fontWeight: 700, color: C.ink }}>Scheduled calling</div>
           <div style={{ fontSize: "11px", color: C.faint, marginTop: "3px" }}>
-            Calls at {info.slots.map(slotLabel).join(", ")} IST, once per slot. Max {info.maxCalls} scheduled calls per order over {info.maxDays} days, then the order is flagged for staff. Manual calls don&apos;t count.
+            Calls at {info.slots.map(slotLabel).join(", ")} IST, once per slot. Max {info.maxCalls} scheduled calls per order over {info.maxDays} days, then the order is flagged for staff. Only COD orders up to {info.maxCodAgeDays} days old and NDRs up to {info.maxNdrAgeDays} days old; unticked orders below are skipped. Manual calls don&apos;t count.
           </div>
         </div>
         <div style={{ display: "flex", gap: "18px", flexWrap: "wrap" }}>
@@ -299,15 +301,29 @@ export default function AiCallingPage() {
   // The list and Call All both follow the Attempts filter.
   const columns = useMemo(() => orders.filter((o) => matchesAttempts(o.attempts, attemptsChoice)), [orders, attemptsChoice]);
   // Every order is ticked by default; unticking excludes it from Call All
-  // (e.g. a customer staff already spoke to). Remembered in this browser.
+  // (e.g. a customer staff already spoke to). Stored on the server since
+  // 2026-10-17 so scheduled calls skip these orders too; a list left in this
+  // browser's localStorage from before is moved over once.
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
-  useEffect(() => {
-    try { setExcluded(new Set(JSON.parse(localStorage.getItem(EXCLUDED_KEY) ?? "[]"))); } catch {}
-  }, []);
-  const saveExcluded = (next: Set<string>) => {
+  const saveExcluded = useCallback(async (next: Set<string>) => {
     setExcluded(next);
-    try { localStorage.setItem(EXCLUDED_KEY, JSON.stringify([...next])); } catch {}
-  };
+    const r = await fetch("/api/ai-calling/auto", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ excluded: [...next] }) }).then((x) => x.json()).catch(() => null);
+    if (!r?.ok) setMsg({ kind: "err", text: "Could not save the excluded orders — scheduled calls may still call them" });
+  }, []);
+  useEffect(() => {
+    (async () => {
+      const r = await fetch("/api/ai-calling/auto").then((x) => x.json()).catch(() => null);
+      if (!Array.isArray(r?.excluded)) return;
+      let local: string[] = [];
+      try { local = JSON.parse(localStorage.getItem(EXCLUDED_KEY) ?? "[]"); } catch {}
+      const merged = new Set<string>([...r.excluded, ...local]);
+      setExcluded(merged);
+      if (local.length > 0) {
+        await saveExcluded(merged);
+        try { localStorage.removeItem(EXCLUDED_KEY); } catch {}
+      }
+    })();
+  }, [saveExcluded]);
   const toggleExcluded = (orderName: string) => {
     const next = new Set(excluded);
     if (next.has(orderName)) next.delete(orderName); else next.add(orderName);
