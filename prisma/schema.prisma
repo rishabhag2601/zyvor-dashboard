@@ -285,6 +285,12 @@ model NdrAiCall {
   addressStatus    String?  // confirmed | corrected
   correctedAddress String?
   ticketAction    String?   // what was done on the Shipmozo ticket, or why nothing was
+  // Scheduled auto-calling (lib/voiceAgent/autoCalling.ts): only calls placed
+  // by the schedule count here, manual calls do not.
+  autoCalls       Int       @default(0)
+  firstAutoCallAt DateTime?
+  lastAutoSlot    String?   // e.g. "2026-10-17@17", so each slot dials an order at most once
+  autoStoppedAt   DateTime? // set once when the order hits the call or day limit
   updatedAt       DateTime  @default(now()) @updatedAt
 
   @@unique([brand, orderName])
@@ -1035,6 +1041,12 @@ model AiCallOrder {
   outcome            String?   // null (still calling) | confirmed | cancelled | not_reachable | unclear | wrong_person — terminal states drop the order off the callable list
   outcomeAttempt     Int?      // which attempt number the terminal outcome resolved on
   dailyCapOverride   Int?      // UNUSED since 2026-09-22 — was a per-order override for the now-removed 2/day cap; column kept, no longer read
+  // Scheduled auto-calling (lib/voiceAgent/autoCalling.ts): only calls placed
+  // by the schedule count here, manual calls do not.
+  autoCalls       Int       @default(0)
+  firstAutoCallAt DateTime?
+  lastAutoSlot    String?   // e.g. "2026-10-17@17", so each slot dials an order at most once
+  autoStoppedAt   DateTime? // set once when the order hits the call or day limit
   updatedAt          DateTime  @default(now()) @updatedAt
   createdAt          DateTime  @default(now())
 

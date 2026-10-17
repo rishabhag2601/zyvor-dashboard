@@ -111,6 +111,95 @@ function inr(n: number | null): string {
   return n == null ? "—" : `₹${n.toLocaleString("en-IN")}`;
 }
 
+interface AutoCallInfo {
+  settings: { cod: boolean; ndr: boolean };
+  run: {
+    slot: string;
+    status: "running" | "finished" | "stopped" | "failed";
+    startedAt: string;
+    endedAt: string | null;
+    targets: { queue: "cod" | "ndr"; orderName: string }[];
+    done: number;
+    placed: { cod: number; ndr: number };
+    skipped: { queue: string; orderName: string; error: string }[];
+    limitReached: { queue: string; orderName: string }[];
+    current: string | null;
+    stopReason: string | null;
+  } | null;
+  slots: number[];
+  maxCalls: number;
+  maxDays: number;
+}
+
+function slotLabel(hour: number): string {
+  return hour === 12 ? "12 PM" : hour > 12 ? `${hour - 12} PM` : `${hour} AM`;
+}
+
+// Scheduled auto-calling (lib/voiceAgent/autoCalling.ts): one switch per
+// queue, plus the latest run. The schedule itself lives in that file.
+function AutoCallingPanel({ moduleEnabled }: { moduleEnabled: boolean | null }) {
+  const [info, setInfo] = useState<AutoCallInfo | null>(null);
+  const load = useCallback(async () => {
+    const r = await fetch("/api/ai-calling/auto").then((x) => x.json()).catch(() => null);
+    if (r?.settings) setInfo(r);
+  }, []);
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 15_000);
+    return () => clearInterval(t);
+  }, [load]);
+  if (!info) return null;
+
+  const toggle = async (queue: "cod" | "ndr") => {
+    const next = !info.settings[queue];
+    const what = queue === "cod" ? "COD confirmation" : "NDR re-delivery";
+    if (next && !window.confirm(`Turn on scheduled ${what} calls? The AI agent will call these customers at ${info.slots.map(slotLabel).join(", ")} IST without anyone pressing Call All.`)) return;
+    const r = await fetch("/api/ai-calling/auto", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ [queue]: next }) }).then((x) => x.json());
+    if (r?.settings) setInfo({ ...info, settings: r.settings });
+  };
+
+  const run = info.run;
+  const Switch = ({ on, onClick }: { on: boolean; onClick: () => void }) => (
+    <button onClick={onClick} style={{ width: "38px", height: "20px", borderRadius: "10px", border: "none", cursor: "pointer", background: on ? "#0f9960" : C.fieldBorder, position: "relative", transition: "background 0.15s", flexShrink: 0 }}>
+      <span style={{ position: "absolute", top: "2px", left: on ? "20px" : "2px", width: "16px", height: "16px", borderRadius: "50%", background: "#fff", transition: "left 0.15s" }} />
+    </button>
+  );
+
+  return (
+    <div style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: "10px", padding: "14px 16px", marginBottom: "16px" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "12px" }}>
+        <div>
+          <div style={{ fontSize: "13px", fontWeight: 700, color: C.ink }}>Scheduled calling</div>
+          <div style={{ fontSize: "11px", color: C.faint, marginTop: "3px" }}>
+            Calls at {info.slots.map(slotLabel).join(", ")} IST, once per slot. Max {info.maxCalls} scheduled calls per order over {info.maxDays} days, then the order is flagged for staff. Manual calls don&apos;t count.
+          </div>
+        </div>
+        <div style={{ display: "flex", gap: "18px", flexWrap: "wrap" }}>
+          <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12px", color: C.dim }}>
+            <Switch on={info.settings.cod} onClick={() => toggle("cod")} /> COD confirmation
+          </label>
+          <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12px", color: C.dim }}>
+            <Switch on={info.settings.ndr} onClick={() => toggle("ndr")} /> NDR re-delivery
+          </label>
+        </div>
+      </div>
+      {info.settings.cod && moduleEnabled === false && (
+        <div style={{ fontSize: "11px", color: "#b45309", marginTop: "8px" }}>COD confirmation calls won&apos;t go out while the module is disabled.</div>
+      )}
+      {run && (
+        <div style={{ fontSize: "11px", color: C.dim, marginTop: "10px", borderTop: `1px solid ${C.border}`, paddingTop: "8px" }}>
+          {run.status === "running" ? "Running" : run.status === "finished" ? "Last run finished" : run.status === "stopped" ? "Last run stopped" : "Last run failed"}
+          {" "}({run.slot.replace("@", " ")}:00 slot): {run.done} of {run.targets.length} done, {run.placed.cod} COD + {run.placed.ndr} NDR calls placed
+          {run.skipped.length > 0 ? `, ${run.skipped.length} skipped` : ""}
+          {run.limitReached.length > 0 ? `, ${run.limitReached.length} hit the call limit` : ""}
+          {run.current ? ` · now ${run.current}` : ""}
+          {run.stopReason ? ` · ${run.stopReason}` : ""}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function AiCallingPage() {
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [orders, setOrders] = useState<AiCallableOrder[]>([]);
@@ -267,6 +356,8 @@ export default function AiCallingPage() {
           Module is disabled — the list below still shows callable orders, but Call/Call All are blocked until you enable it above.
         </div>
       )}
+
+      <AutoCallingPanel moduleEnabled={enabled} />
 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
         <div style={{ fontSize: "12px", color: C.dim }}>
