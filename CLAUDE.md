@@ -119,6 +119,7 @@ CLAUDE.md holds only current facts and rules. The full history lives in these fi
 
 ## Gotchas (full write-ups: `docs/gotchas.md`)
 
+- **NDR tickets are auto-raised (2026-10-17)** (`lib/ndrAutoRaise.ts`, cron `ndr-auto-raise-cron.mjs` every 15 min): every fresh Zyvor NDR order without an open reattempt ticket gets one, so AI call results land on a ticket. Courier-refused, refused-on-call, "Maximum attempts reached" and >21-day-old orders are skipped, and each AWB is raised at most once per 24h. Shipmozo closes max-attempt tickets (#3897). Kill switch `zyvor:ndr_auto_raise_enabled`="false".
 - **Print Labels / Pick List:** webparex `PICKUP_PENDING` filters by order date. `floorDateFrom()` (`app/api/shipmozo/webparex-client.ts`) keeps `dateFrom` at a 31-day floor or earlier, so older still-pending orders are not dropped.
 - **`Shipment.codAmount`** is mapped on every sync path: v1 `collectable_amount` (cron Stage 3, `order-detail`, `import-new`) and panel `cod_amount`/`order_amount` (`shipments/sync`, via `codAmountFromRow()`). A new sync path must map it too.
 - **New orders:** only cron Stage 3 or the "Fetch New Orders" button (`/api/shipmozo/shipments/import-new`, then `/sync`) creates a `Shipment` row. "Sync Shopify" and "Sync Shimozo" do not.

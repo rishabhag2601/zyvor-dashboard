@@ -279,8 +279,8 @@ async function loop(run: AutoCallRun) {
     const dial = () => (t.queue === "cod" ? triggerAiConfirmationCall(t.orderName) : triggerNdrCall(t.orderName, { skipCourierRefused: true }));
     let result = await dial();
     while (!result.ok && result.reason === "agent_busy") {
-      if (currentSlot() !== run.slot) return finish(run, "stopped", `Slot window closed after ${run.done} of ${run.targets.length} (agent busy)`);
       await sleep(BUSY_RETRY_MS);
+      if (currentSlot() !== run.slot) return finish(run, "stopped", `Slot window closed after ${run.done} of ${run.targets.length} (agent busy)`);
       result = await dial();
     }
     if (!result.ok && (result.reason === "agent_unavailable" || result.reason === "db_unavailable")) {

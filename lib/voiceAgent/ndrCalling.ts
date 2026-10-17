@@ -43,7 +43,7 @@ export interface TriggerNdrCallResult {
   attemptId?: string;
   error?: string;
   // Machine-readable refusal, so Call All can skip without treating it as a failure.
-  reason?: "not_configured" | "not_in_ndr_list" | "courier_refused" | "already_calling" | "no_phone" | "agent_error" | "agent_busy" | "agent_unavailable" | "db_unavailable";
+  reason?: "not_configured" | "not_in_ndr_list" | "courier_refused" | "max_attempts" | "already_calling" | "no_phone" | "agent_error" | "agent_busy" | "agent_unavailable" | "db_unavailable";
 }
 
 function toE164India(raw: string): string | null {
@@ -76,7 +76,8 @@ function validReattemptDate(raw: string | undefined | null): string | null {
 }
 
 export interface TriggerNdrCallOptions {
-  // Call All: don't dial orders the courier already reports as refused.
+  // Call All: don't dial orders the courier already reports as refused, or
+  // as out of delivery attempts.
   skipCourierRefused?: boolean;
   // Testing only — not exposed by any route. Dial this number instead of the
   // customer's, and/or run the result as a dry run: nothing is posted to the
@@ -161,6 +162,12 @@ export async function triggerNdrCall(orderNameRaw: string, opts: TriggerNdrCallO
     return { ok: false, reason: "courier_refused", error: `Courier tracking shows ${orderName} was refused by the customer` };
   }
   const ndrReason = (tracking?.ok && (tracking.latestScan?.status || tracking.currentStatus)) || "delivery could not be completed";
+  // Call All / scheduled calls: the courier makes no more attempts once it
+  // reports this, and Shipmozo closes reattempt tickets for it (#3897), so an
+  // agreed re-delivery can't happen. The per-row button still calls.
+  if (opts.skipCourierRefused && /maximum attempts/i.test(ndrReason)) {
+    return { ok: false, reason: "max_attempts", error: `Courier reports maximum delivery attempts reached for ${orderName} — no further re-delivery possible` };
+  }
 
   const found = await findOrder(orderName);
   if (found.status !== "ok") return { ok: false, reason: "not_in_ndr_list", error: `No local order data for ${orderName}` };
