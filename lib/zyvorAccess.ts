@@ -21,6 +21,7 @@ export const PAGE_MODULE_MAP: Record<string, ModuleKey> = {
   "/settings": "settings",
   "/system-users": "system-users",
   "/ai-calling": "ai-calling",
+  "/ai-agents": "ai-agents", // live view of the AI agents (read-only, Zyvor only)
 };
 
 type ApiRule =
@@ -49,6 +50,7 @@ export const API_RULES: ApiRule[] = [
   // CLAUDE.md's AI Calling section. Admin-only (lib/zyvorModules.ts's
   // ADMIN_ONLY_MODULES), same enforcement pattern as settings/system-users.
   { prefix: "/api/ai-calling", modules: ["ai-calling"] },
+  { prefix: "/api/ai-agents", modules: ["ai-agents"] },
   // Non-secret config subset (rent/AI-cost/target settings) that Today + P&L
   // need — must be listed before the general /api/settings rule below since
   // resolveApiRule takes the first prefix match.

@@ -3,7 +3,7 @@
 // import the module list without pulling bcrypt/jose into the client bundle.
 export type ModuleKey =
   | "today" | "pnl" | "meta" | "analytics" | "shipping" | "inventory" | "expenses"
-  | "content" | "prompt" | "whatsapp" | "settings" | "system-users" | "ai-calling" | "support";
+  | "content" | "prompt" | "whatsapp" | "settings" | "system-users" | "ai-calling" | "support" | "ai-agents";
 
 export const ALL_MODULES: { key: ModuleKey; label: string }[] = [
   { key: "today", label: "Today" },
@@ -18,6 +18,7 @@ export const ALL_MODULES: { key: ModuleKey; label: string }[] = [
   { key: "prompt", label: "Prompt Notes" },
   { key: "whatsapp", label: "WhatsApp" },
   { key: "ai-calling", label: "AI Calling" },
+  { key: "ai-agents", label: "AI Agents" },
   { key: "settings", label: "Settings" },
   { key: "system-users", label: "System Users" },
 ];

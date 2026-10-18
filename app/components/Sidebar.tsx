@@ -172,10 +172,23 @@ const AI_CALLING_ICON = (
   </svg>
 );
 
+// AI Agents (Zyvor-only, 2026-10-18): live view of the AI agents. Zyvor-only
+// for the same reason as AI Calling above.
+const AI_AGENTS_ICON = (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="4" y="8" width="16" height="12" rx="3" />
+    <path d="M12 8V4" />
+    <circle cx="12" cy="3" r="1" />
+    <circle cx="9" cy="14" r="1.2" fill="currentColor" stroke="none" />
+    <circle cx="15" cy="14" r="1.2" fill="currentColor" stroke="none" />
+    <path d="M2 13v3M22 13v3" />
+  </svg>
+);
+
 // Menu order (owner's choice, 2026-09-25). Items a user can't see are simply
 // skipped; anything not listed goes to the end in its original order.
 const NAV_ORDER = [
-  "/", "/pnl", "/shipping", "/ai-calling", "/meta", "/analytics", "/support", "/inventory",
+  "/", "/pnl", "/shipping", "/ai-calling", "/ai-agents", "/meta", "/analytics", "/support", "/inventory",
   "/whatsapp", "/prompt", "/automation-shopify", "/expenses", "/my-account",
   "/system-users", "/settings",
 ];
@@ -261,6 +274,9 @@ export default function Sidebar() {
           ...NAV.filter((item) => zyvorAccess.modules.includes(item.module)),
           ...(zyvorAccess.modules.includes("ai-calling") && zyvorAccess.aiCallingEnabled
             ? [{ href: "/ai-calling", module: "ai-calling" as ModuleKey, label: "AI Calling", icon: AI_CALLING_ICON }]
+            : []),
+          ...(store === "zyvor" && zyvorAccess.modules.includes("ai-agents")
+            ? [{ href: "/ai-agents", module: "ai-agents" as ModuleKey, label: "AI Agents", icon: AI_AGENTS_ICON }]
             : []),
           { href: "/my-account", module: "today" as ModuleKey, label: "My Account", icon: ACCOUNT_ICON },
           ...(zyvorAccess.role === "admin" ? [{ href: "/system-users", module: "system-users" as ModuleKey, label: "System Users", icon: USERS_ICON }] : []),

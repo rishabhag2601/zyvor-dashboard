@@ -100,6 +100,10 @@ CLAUDE.md holds only current facts and rules. The full history lives in these fi
 - **Scheduled calling (2026-10-17)** (`lib/voiceAgent/autoCalling.ts`): COD confirmation and NDR re-delivery are dialled automatically at 11:00, 17:00, 19:00, 21:00 IST (owner's slots), max 6 scheduled calls / 2 days per order, then flagged for staff. Only COD orders up to 3 days old and NDRs up to 21 days old; COD orders unticked on the page (`Setting("zyvor:ai_calling_excluded")`) are skipped. Switches `zyvor:auto_call_cod_enabled` / `zyvor:auto_call_ndr_enabled` (mainDb) on the AI Calling page. Cron `auto-calling-cron.mjs` POSTs `/api/internal/auto-calling` every 5 min (05-16 UTC). The run is in-process like Call All. Don't restart the dashboard during a slot window with a run going.
 - Never test cancel paths on real orders. Use disposable fixtures with a non-cancellable shipment status, then delete every fixture row.
 
+## AI Agents page (Zyvor-only, 2026-10-18)
+
+- `/ai-agents` (RBAC module `ai-agents`, disabled for Towish) is a read-only live view of every AI agent: `lib/aiAgents/status.ts` builds it, `lib/aiAgents/pulse.ts` tracks live cron runs. **A new AI agent must be added there** (a pod in `build()`, and `trackAgentRun()` around its `/api/internal/*` route if cron-driven), or it stays invisible on the page.
+
 ## Customer Support (Zyvor-only, 2026-10-03)
 
 - `/support` (RBAC module `support`): Email Inbox + Social Comments tabs (Social Comments still gated by `meta`; `/comments` redirects). Code in `lib/supportEmail/`, API `app/api/support/email/`.

@@ -34,10 +34,11 @@ function withStoreCookie(res: NextResponse, store: string): NextResponse {
 // request, users read from that brand's own DB. Shukham never reaches this.
 
 // Modules a brand doesn't have at all — refused even for admins.
-// Towish: no AI calling (orders are prepaid / partly paid, all confirmed).
+// Towish: no AI calling (orders are prepaid / partly paid, all confirmed),
+// and so no AI agents page either (every agent is Zyvor-only).
 const BRAND_DISABLED_MODULES: Record<AuthBrand, ReadonlySet<ModuleKey>> = {
   zyvor: new Set(),
-  towish: new Set<ModuleKey>(["ai-calling"]),
+  towish: new Set<ModuleKey>(["ai-calling", "ai-agents"]),
 };
 
 function firstAccessiblePath(brand: AuthBrand, isAdmin: boolean, modules: ModuleKey[]): string {
