@@ -44,7 +44,7 @@ interface Shipment {
   trackingBroken: boolean;
   orderTags: string[];
   customerOrderCount: number | null;
-  customerOrders: { orderName: string; lineItems: { title: string; quantity: number }[] | null; orderDate: string | null }[] | null;
+  customerOrders: CustomerHistoryOrder[] | null;
   shimozoInternalId: number | null;
   consigneePinCode: string | null;
   place: string | null; // delivery district (Pincode table) or raw consignee city/state fallback, pre-joined server-side — see CustomerNameCell
@@ -258,12 +258,34 @@ function orderItemsLabel(items: { title: string; quantity: number }[] | null): s
   return items.map((li) => `${li.title} ×${li.quantity}`).join(", ");
 }
 
+interface CustomerHistoryOrder {
+  orderName: string;
+  lineItems: { title: string; quantity: number }[] | null;
+  orderDate: string | null;
+  shipmentStatus: string | null;
+  rtoDelivered: boolean;
+  shopifyCancelled: boolean;
+}
+
+// Status for one row of the Mobile hover. Shipment status wins; an order with
+// no Shipment row falls back to Shopify's own cancellation, else "No shipment".
+function historyStatus(o: CustomerHistoryOrder): { label: string; color: string } {
+  if (o.shipmentStatus === "rto") return { label: o.rtoDelivered ? "RTO Delivered" : "RTO", color: "#dc2f4a" };
+  if (o.shipmentStatus === "undelivered") return { label: "NDR", color: "#b45309" };
+  if (o.shipmentStatus) {
+    const s = STATUS_MAP[o.shipmentStatus];
+    return s ? { label: s.label, color: s.color } : { label: o.shipmentStatus, color: C.dim };
+  }
+  if (o.shopifyCancelled) return { label: "Cancelled", color: "#dc2f4a" };
+  return { label: "No shipment", color: C.faint };
+}
+
 // Hover breakdown for the Mobile column's "N orders" count — same
 // union-find cluster the count itself comes from (see /api/shipmozo/shipments),
 // so no extra fetch on hover, just rendering data already in the row.
 function CustomerOrderCountCell({ count, orders }: {
   count: number;
-  orders: { orderName: string; lineItems: { title: string; quantity: number }[] | null; orderDate: string | null }[] | null;
+  orders: CustomerHistoryOrder[] | null;
 }) {
   const [hover, setHover] = useState(false);
   const hasDetail = !!orders && orders.length > 0;
@@ -273,14 +295,15 @@ function CustomerOrderCountCell({ count, orders }: {
         {count} order{count !== 1 ? "s" : ""}
       </span>
       {hover && hasDetail && (
-        <div style={{ position: "absolute", left: 0, top: "100%", marginTop: "4px", zIndex: 30, background: "#ffffff", border: `1px solid ${C.border}`, borderRadius: "8px", padding: "8px", width: "300px", maxHeight: "220px", overflowY: "auto", boxShadow: "0 8px 24px rgba(16, 24, 40, 0.12)" }}>
+        <div style={{ position: "absolute", left: 0, top: "100%", marginTop: "4px", zIndex: 30, background: "#ffffff", border: `1px solid ${C.border}`, borderRadius: "8px", padding: "8px", width: "390px", maxHeight: "220px", overflowY: "auto", boxShadow: "0 8px 24px rgba(16, 24, 40, 0.12)" }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "10px", tableLayout: "fixed" }}>
-            <colgroup><col style={{ width: "72px" }} /><col /><col style={{ width: "70px" }} /></colgroup>
+            <colgroup><col style={{ width: "72px" }} /><col /><col style={{ width: "70px" }} /><col style={{ width: "84px" }} /></colgroup>
             <thead>
               <tr style={{ borderBottom: `1px solid ${C.border}` }}>
                 <th style={{ textAlign: "left", padding: "3px 4px", color: C.faint, fontWeight: 600 }}>Order</th>
                 <th style={{ textAlign: "left", padding: "3px 4px", color: C.faint, fontWeight: 600 }}>Item</th>
                 <th style={{ textAlign: "left", padding: "3px 4px", color: C.faint, fontWeight: 600 }}>Date</th>
+                <th style={{ textAlign: "left", padding: "3px 4px", color: C.faint, fontWeight: 600 }}>Status</th>
               </tr>
             </thead>
             <tbody>
@@ -291,6 +314,9 @@ function CustomerOrderCountCell({ count, orders }: {
                     {orderItemsLabel(o.lineItems)}
                   </td>
                   <td style={{ padding: "3px 4px", color: C.dim, whiteSpace: "nowrap" }}>{o.orderDate ? fmtDate(o.orderDate, { day: "2-digit", month: "short", year: "numeric" }) : "—"}</td>
+                  {(() => { const st = historyStatus(o); return (
+                    <td style={{ padding: "3px 4px", color: st.color, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={st.label}>{st.label}</td>
+                  ); })()}
                 </tr>
               ))}
             </tbody>

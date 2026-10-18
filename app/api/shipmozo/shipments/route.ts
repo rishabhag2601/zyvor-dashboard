@@ -80,7 +80,14 @@ class DisjointSet {
   }
 }
 
-interface ClusterOrder { orderName: string; lineItems: { title: string; quantity: number; price: number | null }[] | null; orderDate: string | null }
+interface ClusterOrder {
+  orderName: string;
+  lineItems: { title: string; quantity: number; price: number | null }[] | null;
+  orderDate: string | null;
+  shipmentStatus: string | null; // null = no Shipment row for this order
+  rtoDelivered: boolean;
+  shopifyCancelled: boolean;
+}
 interface ClusterData { countByName: Map<string, number>; ordersByName: Map<string, ClusterOrder[]> }
 
 const clusterCache = new Map<string, { at: number } & ClusterData>();
@@ -95,8 +102,17 @@ export async function computeCustomerOrderCounts(brand: StoreId, db: any): Promi
   const cached = clusterCache.get(brand);
   if (cached && Date.now() - cached.at < CLUSTER_CACHE_TTL_MS) return cached;
 
-  const allOrders: { name: string; phone: string | null; email: string | null; createdAt: Date; lineItems: string }[] =
-    await db.order.findMany({ where: { brand }, select: { name: true, phone: true, email: true, createdAt: true, lineItems: true } });
+  const [allOrders, allShipments]: [
+    { name: string; phone: string | null; email: string | null; createdAt: Date; lineItems: string; cancelledAt: Date | null }[],
+    { shopifyOrderName: string | null; status: string; rtoDelivered: boolean }[],
+  ] = await Promise.all([
+    db.order.findMany({ where: { brand }, select: { name: true, phone: true, email: true, createdAt: true, lineItems: true, cancelledAt: true } }),
+    // Feeds the hover's per-order shipment status. One Shipment per order name
+    // today; if a rebooked order ever has two, the last one read wins.
+    db.shipment.findMany({ where: { brand, shopifyOrderName: { not: null } }, select: { shopifyOrderName: true, status: true, rtoDelivered: true } }),
+  ]);
+  const shipmentByName = new Map<string, { status: string; rtoDelivered: boolean }>();
+  for (const sh of allShipments) if (sh.shopifyOrderName) shipmentByName.set(sh.shopifyOrderName, sh);
 
   const dsu = new DisjointSet(allOrders.length);
   const phoneFirst = new Map<string, number>();
@@ -113,7 +129,15 @@ export async function computeCustomerOrderCounts(brand: StoreId, db: any): Promi
   allOrders.forEach((o, i) => {
     const r = rootOf[i];
     const arr = clusterMembers.get(r) ?? [];
-    arr.push({ orderName: o.name, lineItems: parseLineItems(o.lineItems), orderDate: o.createdAt ? o.createdAt.toISOString() : null });
+    const sh = shipmentByName.get(o.name);
+    arr.push({
+      orderName: o.name,
+      lineItems: parseLineItems(o.lineItems),
+      orderDate: o.createdAt ? o.createdAt.toISOString() : null,
+      shipmentStatus: sh?.status ?? null,
+      rtoDelivered: sh?.rtoDelivered ?? false,
+      shopifyCancelled: !!o.cancelledAt,
+    });
     clusterMembers.set(r, arr);
   });
   for (const members of clusterMembers.values()) {
