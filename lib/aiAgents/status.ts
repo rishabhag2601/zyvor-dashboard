@@ -20,6 +20,7 @@ import { getAgentPulse, type PulseAgentId } from "./pulse";
 
 const BRAND = "zyvor" as const;
 const LOG_DIR = join(process.cwd(), "logs");
+const AUTO_SEND_ALL_KEY = "zyvor:support_auto_send_all"; // lib/supportAgents/pipeline.ts
 
 export type AgentId = "cod-caller" | "ndr-caller" | PulseAgentId;
 export type AgentState = "working" | "on_call" | "sleeping" | "blocked" | "off";
@@ -157,9 +158,9 @@ async function build(): Promise<AgentsSnapshot> {
   const since = new Date(Math.min(dayStart.getTime(), now.getTime() - 24 * 3_600_000));
   const db = getDb(BRAND);
 
-  const [voiceLine, settingRows, callLogs, ndrActions, replyLogs, drafts, inbound, commentLogs, pendingDrafts, flaggedReplies, newComments, replySettings, logs] = await Promise.all([
+  const [voiceLine, settingRows, callLogs, ndrActions, replyLogs, drafts, inbound, commentLogs, pendingDrafts, flaggedReplies, newComments, replySettings, cases, openActions, logs] = await Promise.all([
     voiceHealth(),
-    mainDb.setting.findMany({ where: { key: { in: ["zyvor:ai_calling_enabled", AUTO_COD_KEY, AUTO_NDR_KEY, "zyvor:ndr_auto_raise_enabled", "zyvor:support_auto_send_status"] } } }),
+    mainDb.setting.findMany({ where: { key: { in: ["zyvor:ai_calling_enabled", AUTO_COD_KEY, AUTO_NDR_KEY, "zyvor:ndr_auto_raise_enabled", "zyvor:support_auto_send_status", AUTO_SEND_ALL_KEY] } } }),
     db.voiceAgentLog.findMany({
       where: { brand: BRAND, createdAt: { gte: since }, endpoint: { in: ["trigger-call", "ndr-trigger-call", "ndr-call-webhook", ...CALL_RESULT_ENDPOINTS] } },
       select: { endpoint: true, orderId: true, outcome: true, resultOk: true, createdAt: true },
@@ -174,6 +175,8 @@ async function build(): Promise<AgentsSnapshot> {
     db.ndrAutoReplyLog.count({ where: { brand: BRAND, action: "FLAGGED", createdAt: { gte: dayStart } } }),
     db.adComment.count({ where: { brand: BRAND, status: "new", classification: { not: "" } } }),
     db.ndrAutoReplySettings.findUnique({ where: { brand: BRAND } }),
+    db.supportCase.findMany({ where: { brand: BRAND, createdAt: { gte: since } }, select: { orderName: true, intent: true, decision: true, actionType: true, fee: true, sentAuto: true, held: true, lookupJson: true, visionJson: true, createdAt: true }, orderBy: { createdAt: "asc" } }),
+    db.supportCase.count({ where: { brand: BRAND, actionStatus: "open" } }),
     Promise.all([
       lastLogLine("ndr-auto-raise.log", /^ndr auto-raise:/),
       lastLogLine("ndr-auto-reply.log", /^auto-reply pass:/),
@@ -289,6 +292,35 @@ async function build(): Promise<AgentsSnapshot> {
     feed.push({ at: l.createdAt.toISOString(), agent: "social-comments", kind: l.ok ? (l.action === "hide" ? "warn" : "good") : "bad", text: l.ok ? verb : `${verb} failed` });
   }
 
+  // Support agents (lib/supportAgents/): one SupportCase per mail they handled.
+  const caseStats = { looked: 0, found: 0, photos: 0, genuine: 0, rejectedPhotos: 0, sent: 0, held: 0, accepted: 0 };
+  for (const c of cases) {
+    const at = c.createdAt.toISOString();
+    const today = isToday(c.createdAt);
+    const lookup = JSON.parse(c.lookupJson) as { orders?: { orderName: string; verification: string }[] };
+    const found = (lookup.orders ?? []).filter((o) => o.verification !== "weak");
+    feed.push(found.length
+      ? { at, agent: "order-desk", kind: "good", text: `Found ${found.map((o) => `${o.orderName} (${o.verification})`).join(", ")}` }
+      : { at, agent: "order-desk", kind: "warn", text: "No order matched a mail, asked for the order number" });
+    const v = JSON.parse(c.visionJson) as { ran?: boolean; customerImages?: number; condition?: string; damageKind?: string; wrongItem?: boolean; error?: string };
+    const genuine = !!v.wrongItem || v.damageKind === "manufacturing_defect" || v.damageKind === "transit_damage";
+    if (v.ran) feed.push({ at, agent: "image-inspector", kind: genuine ? "warn" : "neutral", text: `Checked ${v.customerImages ?? "the"} photo(s) for ${c.orderName || "a mail"}: ${(v.condition ?? "").replace(/_/g, " ")}${v.damageKind && v.damageKind !== "none" ? `, ${v.damageKind.replace(/_/g, " ")}` : ""}${v.wrongItem ? ", wrong item" : ""}` });
+    else if (v.error) feed.push({ at, agent: "image-inspector", kind: "bad", text: `Photo check failed for ${c.orderName || "a mail"}` });
+    const what = c.intent.replace(/_/g, " ");
+    const text = c.decision === "accepted" ? `Accepted ${c.actionType || what} for ${c.orderName}${c.fee ? ` (₹${c.fee} fee)` : ""}`
+      : c.decision === "denied" ? `Denied ${what} for ${c.orderName || "a mail"}`
+      : c.decision === "need_info" ? `Asked for details (${what})`
+      : c.decision === "hold" ? `Handed ${what} to the team`
+      : `Answered ${what}${c.orderName ? ` for ${c.orderName}` : ""}`;
+    feed.push({ at, agent: "reply-writer", kind: c.decision === "accepted" ? "good" : c.decision === "denied" ? "bad" : c.held ? "warn" : "neutral", text: `${text}${c.sentAuto ? " · sent" : " · held for review"}` });
+    if (!today) continue;
+    caseStats.looked++;
+    if (found.length) caseStats.found++;
+    if (v.ran) { caseStats.photos++; if (genuine) caseStats.genuine++; else caseStats.rejectedPhotos++; }
+    if (c.sentAuto) caseStats.sent++; else caseStats.held++;
+    if (c.decision === "accepted") caseStats.accepted++;
+  }
+
   const [raiseLog, replyLog, inboxLog, commentLog] = logs;
   function cronAgent(id: PulseAgentId, meta: { name: string; role: string; schedule: string; next: string | null; log: Awaited<ReturnType<typeof lastLogLine>>; logKeys: [string, string][] }): AgentStatus {
     const pulse = getAgentPulse(id);
@@ -328,7 +360,7 @@ async function build(): Promise<AgentsSnapshot> {
     { label: "Auto-sent", value: todayCount("support-inbox", (e) => e.text.startsWith("Auto-sent")), tone: "good" },
   ];
   inbox.needsYou = pendingDrafts > 0 ? { label: "drafts waiting for Approve & Send", count: pendingDrafts, href: "/support" } : null;
-  if (setting("zyvor:support_auto_send_status") !== "true") inbox.note = "Auto-send is off: every draft waits for you";
+  inbox.role = "Fetches support mail, sorts out spam and hands customers to the agents";
 
   const social = cronAgent("social-comments", { name: "Comments Agent", role: "Watches ad and post comments, replies and hides spam", schedule: "Every 10 min", next: nextCronRun(now, everyN(10, 7), 0), log: commentLog, logKeys: [["new", "new"], ["classified", "classified"], ["autoReplied", "auto-replied"], ["autoHidden", "hidden"]] });
   social.today = [{ label: "Auto actions", value: todayCount("social-comments") }];
@@ -337,11 +369,29 @@ async function build(): Promise<AgentsSnapshot> {
     Object.assign(social, { state: social.state === "working" ? "working" : "blocked", note: "Waiting for Meta permissions on the ads token" });
   }
 
+  const nextInbox = inbox.nextWakeAt;
+  const supportAgent = (id: PulseAgentId, name: string, role: string): AgentStatus => {
+    const a = cronAgent(id, { name, role, schedule: "Runs on each new support mail", next: nextInbox, log: null, logKeys: [] });
+    if (!a.lastRun) {
+      const last = [...feed].reverse().find((e) => e.agent === id);
+      if (last) a.lastRun = { at: last.at, ok: last.kind !== "bad", summary: last.text };
+    }
+    return a;
+  };
+  const orderDesk = supportAgent("order-desk", "Order Desk", "Finds the customer's order by number, email, phone, name or AWB");
+  orderDesk.today = [{ label: "Mails", value: caseStats.looked }, { label: "Order found", value: caseStats.found, tone: "good" }, { label: "Not found", value: caseStats.looked - caseStats.found, tone: "warn" }];
+  const inspector = supportAgent("image-inspector", "Image Inspector", "Compares customer photos with the product's Shopify photos");
+  inspector.today = [{ label: "Checked", value: caseStats.photos }, { label: "Real issue", value: caseStats.genuine, tone: "warn" }, { label: "No issue", value: caseStats.rejectedPhotos }];
+  const writer = supportAgent("reply-writer", "Reply Writer", "Decides under the store policy, writes and sends the reply");
+  writer.today = [{ label: "Sent", value: caseStats.sent, tone: "good" }, { label: "Held", value: caseStats.held, tone: "warn" }, { label: "Accepted", value: caseStats.accepted }];
+  writer.needsYou = openActions > 0 ? { label: "accepted requests in Action Pending", count: openActions, href: "/support?tab=actions" } : null;
+  if (setting(AUTO_SEND_ALL_KEY) !== "true") writer.note = "Auto-send is off: replies wait for you";
+
   feed.sort((a, b) => b.at.localeCompare(a.at));
   return {
     generatedAt: now.toISOString(),
     voiceLine,
-    agents: [caller("cod"), caller("ndr"), raiser, replier, inbox, social],
+    agents: [caller("cod"), caller("ndr"), raiser, replier, inbox, orderDesk, inspector, writer, social],
     feed: feed.slice(0, 60),
   };
 }

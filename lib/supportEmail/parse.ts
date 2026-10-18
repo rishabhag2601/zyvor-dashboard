@@ -20,6 +20,17 @@ function addrList(v: AddressObject | AddressObject[] | undefined): Addr[] {
   return out;
 }
 
+// Shopify's contact form mails come from mailer@shopify.com with the customer
+// in Reply-To. The customer is stored as the sender, so the inbox, drafts and
+// replies group per customer instead of one shared "Shopify" conversation.
+const FORM_RELAY_RE = /^mailer@shopify\.com$/i;
+
+export function customerSender(from: Addr | null, replyTo: Addr[], text: string): Addr | null {
+  if (!from || !FORM_RELAY_RE.test(from.address) || !replyTo[0]?.address) return from;
+  const formName = text.match(/^Name:[ \t]*\r?\n[ \t]*(\S.*)$/m)?.[1]?.trim() ?? "";
+  return { address: replyTo[0].address, name: replyTo[0].name || formName };
+}
+
 function headerText(v: unknown): string {
   if (v == null) return "";
   if (typeof v === "string") return v;

@@ -15,7 +15,7 @@ const CATEGORIES: Category[] = ["CUSTOMER", "SPAM", "MARKETING", "AUTOMATED", "O
 // Mail that is certainly machine-sent: no AI call, no draft.
 const AUTOMATED_FROM_RE = /^(mailer-daemon|postmaster|no-?reply|do-?not-?reply|notifications?|alerts?|bounce[s]?)[@+.-]/i;
 
-function rulesCategory(fromAddress: string, headers: { key: string; value: string }[]): { category: Category; reason: string } | null {
+export function rulesCategory(fromAddress: string, headers: { key: string; value: string }[]): { category: Category; reason: string } | null {
   if (AUTOMATED_FROM_RE.test(fromAddress)) return { category: "AUTOMATED", reason: "sent from an automated address" };
   const h = (k: string) => headers.find((x) => x.key.toLowerCase() === k)?.value ?? "";
   if (/auto-(replied|generated)/i.test(h("auto-submitted"))) return { category: "AUTOMATED", reason: "Auto-Submitted header" };
@@ -85,7 +85,7 @@ How to write the draft (CUSTOMER only):
 Respond with ONLY a JSON object, no markdown fences:
 {"category":"CUSTOMER|SPAM|MARKETING|AUTOMATED|OTHER","reason":"<one short sentence>","needsReply":true|false,"orderNames":["#1234"],"asksOrderStatus":true|false,"onlyOrderStatus":true|false,"draft":"<reply body, or empty string>"}`;
 
-function trimQuoted(text: string): string {
+export function trimQuoted(text: string): string {
   // Cut the customer's own mail at the start of quoted history, so the
   // model reads what they wrote now. The thread is passed separately.
   const lines = text.split(/\r?\n/);
@@ -171,10 +171,7 @@ export async function classifyAndDraft(
     if (newer > 0) wantDraft = false;
   }
 
-  // Shopify contact-form mail comes from mailer@shopify.com with the
-  // customer in Reply-To, so match orders against that address instead.
-  const formReplyTo = /^mailer@shopify\.com$/i.test(m.fromAddress) ? (JSON.parse(m.replyToJson) as { address: string }[])[0]?.address : undefined;
-  const orders = await findOrdersForEmail(brand, { fromAddress: formReplyTo || m.fromAddress, subject: m.subject, text: m.textBody });
+  const orders = await findOrdersForEmail(brand, { fromAddress: m.fromAddress, subject: m.subject, text: m.textBody });
 
   const thread = m.threadId
     ? await db.supportEmail.findMany({

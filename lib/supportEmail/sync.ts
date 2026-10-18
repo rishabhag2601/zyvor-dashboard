@@ -9,8 +9,9 @@
 import { getDb, mainDb } from "../db";
 import type { StoreId } from "../stores";
 import { INBOX, SENT, imapClient, mailboxConfig, notConfiguredMessage } from "./config";
-import { parseRaw } from "./parse";
+import { customerSender, parseRaw } from "./parse";
 import { classifyAndDraft } from "./draft";
+import { runSupportAgents, supportAgentsEnabled } from "../supportAgents/pipeline";
 import { sendDraft } from "./reply";
 
 // First sync of a folder only goes this far back. INBOX had 121 mails (all
@@ -86,6 +87,7 @@ async function syncFolder(client: ReturnType<typeof imapClient>, brand: StoreId,
       const { parsed } = await parseRaw(msg.source);
       const internal = msg.internalDate instanceof Date ? msg.internalDate : msg.internalDate ? new Date(msg.internalDate) : null;
       const date = parsed.date ?? internal ?? new Date();
+      const sender = direction === "in" ? customerSender(parsed.from, parsed.replyTo, parsed.text) : parsed.from;
       const row = await db.supportEmail.upsert({
         where: { brand_mailbox_uidValidity_uid: { brand, mailbox, uidValidity, uid: msg.uid } },
         update: {},
@@ -99,8 +101,8 @@ async function syncFolder(client: ReturnType<typeof imapClient>, brand: StoreId,
           inReplyTo: parsed.inReplyTo,
           referencesJson: JSON.stringify(parsed.references),
           threadId: parsed.threadId,
-          fromAddress: parsed.from?.address ?? "",
-          fromName: parsed.from?.name ?? "",
+          fromAddress: sender?.address ?? "",
+          fromName: sender?.name ?? "",
           toJson: JSON.stringify(parsed.to),
           ccJson: JSON.stringify(parsed.cc),
           bccJson: JSON.stringify(parsed.bcc),
@@ -192,6 +194,17 @@ async function doSync(brand: StoreId): Promise<SyncResult> {
   const autoSendOn = pending.length > 0 && (await autoSendEnabled(brand));
   for (const m of pending) {
     const recent = Date.now() - m.date.getTime() < AUTO_DRAFT_MAX_AGE_DAYS * 86400_000;
+    // Brands with the support agents (lib/supportAgents/pipeline.ts): order
+    // lookup, photo check, policy decision and verified auto-send in one go.
+    if (supportAgentsEnabled(brand)) {
+      const a = await runSupportAgents(brand, m.id, { draft: recent && m.status === "new" });
+      if (!a.ok) { result.draftErrors.push(`#${m.id}: ${a.error}`); continue; }
+      result.classified++;
+      if (a.drafted) result.drafted++;
+      if (a.autoSent) result.autoSent++;
+      if (a.sendError) result.draftErrors.push(`#${m.id}: auto-send failed: ${a.sendError}`);
+      continue;
+    }
     const r = await classifyAndDraft(brand, m.id, { draft: recent && m.status === "new" });
     if (r.ok) {
       result.classified++;

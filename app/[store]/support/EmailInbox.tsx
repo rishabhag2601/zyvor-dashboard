@@ -54,9 +54,24 @@ interface OrderFact {
   totalPrice: number; payment: string; cancelledInShopify: boolean;
   shipment: null | { status: string; awb: string; courier: string; codAmount: number | null; expectedDelivery: string | null };
 }
+// What the support agents decided (lib/supportAgents/pipeline.ts).
+interface AgentsReport {
+  intent: string; decision: string; actionType: string; fee: number | null; policyClause: string; confidence: number; summary: string;
+  verify: { ok: boolean; problems: string[] };
+  holdReasons?: string[];
+  vision: null | { ran: boolean; customerImages: number; condition?: string; damageKind?: string; matchesOrderedProduct?: string; originalPackaging?: string; confidence?: number; summary?: string; skipped: string[]; error?: string };
+}
+const DECISION_STYLE: Record<string, { label: string; color: string }> = {
+  info: { label: "Answered", color: "#4a5670" },
+  need_info: { label: "Asked for details", color: "#b45309" },
+  accepted: { label: "Accepted", color: "#0f9960" },
+  denied: { label: "Denied", color: "#dc2f4a" },
+  hold: { label: "Needs a person", color: "#b45309" },
+};
+
 interface Draft {
   id: number; emailId: number; toAddress: string; cc: string[]; subject: string; body: string; status: string; model: string;
-  context: { orders?: OrderFact[]; instruction?: string }; error: string; createdBy: string; approvedBy: string; sentAt: string | null; createdAt: string;
+  context: { orders?: OrderFact[]; instruction?: string; agents?: AgentsReport }; error: string; createdBy: string; approvedBy: string; sentAt: string | null; createdAt: string;
 }
 interface ConvResp { address: string; mails: Mail[]; drafts: Draft[] }
 
@@ -498,6 +513,7 @@ function DraftPanel({ mail, draft, onChanged }: { mail: Mail; draft?: Draft; onC
           {draft.context.instruction && <div>Your instruction: {draft.context.instruction}</div>}
         </div>
       )}
+      {draft.context.agents && <AgentsPanel r={draft.context.agents} />}
       <div style={{ display: "grid", gridTemplateColumns: "60px 1fr", gap: "6px", alignItems: "center", fontSize: "12.5px" }}>
         <span style={muted}>To</span>
         <input style={input} value={to} onChange={(e) => setTo(e.target.value)} />
@@ -541,6 +557,29 @@ function DraftPanel({ mail, draft, onChanged }: { mail: Mail; draft?: Draft; onC
         </button>
       </div>
       {msg && <div style={{ fontSize: "12.5px", color: msg === "Saved." ? "#0f9960" : "#dc2f4a" }}>{msg}</div>}
+    </div>
+  );
+}
+
+function AgentsPanel({ r }: { r: AgentsReport }) {
+  const d = DECISION_STYLE[r.decision] ?? { label: r.decision, color: "#4a5670" };
+  const reasons = r.holdReasons ?? r.verify.problems;
+  return (
+    <div style={{ fontSize: "12px", color: "#4a5670", background: "#f7f8fc", border: "1px solid #e6e9f1", borderRadius: "8px", padding: "8px 10px", display: "grid", gap: "4px" }}>
+      <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
+        <BotIcon size={12} />
+        <b style={{ color: "#101a33" }}>Agents:</b>
+        <span>{r.intent.replace(/_/g, " ")}</span>
+        <span style={{ fontWeight: 700, color: d.color }}>{d.label}{r.actionType ? ` (${r.actionType})` : ""}</span>
+        {r.fee != null && <span>fee ₹{r.fee}</span>}
+        <span style={{ color: "#8a94aa" }}>{Math.round(r.confidence * 100)}% sure</span>
+      </div>
+      {r.summary && <div>{r.summary}</div>}
+      {r.policyClause && <div><b>Policy:</b> {r.policyClause}</div>}
+      {r.vision?.ran && <div><b>Photo check ({r.vision.customerImages}):</b> {r.vision.condition}, damage {r.vision.damageKind}, matches product {r.vision.matchesOrderedProduct}, packaging {r.vision.originalPackaging} · {r.vision.summary}</div>}
+      {r.vision?.error && <div style={{ color: "#dc2f4a" }}>Photo check failed: {r.vision.error}</div>}
+      {r.vision && r.vision.skipped.length > 0 && <div>Not inspected: {r.vision.skipped.join("; ")}</div>}
+      {reasons.length > 0 && <div style={{ color: "#b45309" }}><b>Not sent automatically:</b> {reasons.join("; ")}</div>}
     </div>
   );
 }

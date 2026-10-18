@@ -10,6 +10,7 @@ import MailComposer from "nodemailer/lib/mail-composer";
 import { getDb } from "../db";
 import type { StoreId } from "../stores";
 import { SENT, imapClient, mailboxConfig, notConfiguredMessage, smtpOptions } from "./config";
+import { openActionForDraft } from "../supportAgents/cases";
 
 export function replySubject(subject: string): string {
   const s = subject.trim();
@@ -104,6 +105,7 @@ export async function sendDraft(
     data: { status: "replied", repliedAt: now },
   });
   await db.supportEmail.update({ where: { id: email.id }, data: { status: "replied", repliedAt: now } });
+  await openActionForDraft(brand, draftId);
 
   // The mail is out. Saving the copy to Sent is a separate step; if it
   // fails, say so — the reply still went.

@@ -19,6 +19,9 @@ const HUE: Record<AgentId, string> = {
   "ndr-raiser": "#2a9d8f",
   "ndr-replier": "#2a78d6",
   "support-inbox": "#7c5cd6",
+  "order-desk": "#4f8a3c",
+  "image-inspector": "#a2459c",
+  "reply-writer": "#5b6bd6",
   "social-comments": "#d6457a",
 };
 

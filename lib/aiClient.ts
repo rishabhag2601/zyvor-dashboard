@@ -84,3 +84,28 @@ export async function callOpenAI(system: string, userPrompt: string, opts?: { ma
   });
   return response.choices[0]?.message?.content ?? "";
 }
+
+// JSON-mode call that can carry images (customer photos, product photos), for
+// the support agents (lib/supportAgents/). Images are data: URLs or public
+// https URLs. Returns the parsed JSON object; throws when the model returns
+// something that is not a JSON object.
+export type VisionPart = { type: "text"; text: string } | { type: "image"; url: string };
+export async function callOpenAIJson(system: string, parts: VisionPart[] | string, opts: { model: string; maxTokens?: number }): Promise<Record<string, unknown>> {
+  const content = typeof parts === "string"
+    ? parts
+    : parts.map((p) => (p.type === "text" ? { type: "text" as const, text: p.text } : { type: "image_url" as const, image_url: { url: p.url, detail: "high" as const } }));
+  const response = await getOpenAIClient().chat.completions.create({
+    model: opts.model,
+    max_tokens: opts.maxTokens ?? 1200,
+    temperature: 0,
+    response_format: { type: "json_object" },
+    messages: [
+      { role: "system", content: system },
+      { role: "user", content },
+    ],
+  });
+  const raw = response.choices[0]?.message?.content ?? "";
+  const parsed = JSON.parse(raw);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("AI did not return a JSON object");
+  return parsed as Record<string, unknown>;
+}

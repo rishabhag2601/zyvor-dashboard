@@ -1106,6 +1106,44 @@ model SupportEmailRaw {
   raw     Bytes
 }
 
+// One run of the support agents (lib/supportAgents/, 2026-10-18) on one
+// inbound SupportEmail: what the Order Desk found, what the Image Inspector
+// saw, what the Reply Writer decided under the store policy, and whether the
+// verifier let the reply go out on its own. An accepted return / exchange /
+// refund / replacement becomes an "Action Pending" item (actionStatus "open")
+// once its reply is sent, for staff to carry out by hand.
+model SupportCase {
+  id            Int       @id @default(autoincrement())
+  brand         String
+  emailId       Int
+  draftId       Int?
+  customerEmail String    @default("")
+  orderName     String    @default("")
+  intent        String    @default("") // order_status | return | exchange | refund | damaged_or_defective | wrong_item | cancel | address_change | product_question | other
+  decision      String    @default("") // info | need_info | accepted | denied | hold
+  actionType    String    @default("") // return | exchange | refund | replacement, when decision = accepted
+  fee           Int?      // rupees the customer pays (return pickup fee), when the policy charges one
+  policyClause  String    @default("") // the policy line the decision rests on
+  summary       String    @default("") // one line: what was decided and why
+  confidence    Float     @default(0)
+  lookupJson    String    @default("{}")
+  visionJson    String    @default("{}")
+  verifyJson    String    @default("{}") // {ok, problems[]}
+  held          Boolean   @default(false) // reply kept as a draft for staff instead of sent
+  sentAuto      Boolean   @default(false)
+  actionStatus  String    @default("") // "" (no action) | open | done | dismissed
+  actionNote    String    @default("")
+  resolvedBy    String    @default("")
+  resolvedAt    DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @default(now()) @updatedAt
+
+  @@index([brand, actionStatus, createdAt])
+  @@index([brand, emailId])
+  @@index([brand, customerEmail])
+  @@index([brand, createdAt])
+}
+
 // AI-drafted (or staff-written) reply to one inbound SupportEmail. Nothing is
 // ever sent without a person pressing Approve & Send.
 model SupportEmailDraft {

@@ -3,8 +3,9 @@ import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams, useParams } from "next/navigation";
 import EmailInbox from "./EmailInbox";
 import AdComments from "./AdComments";
+import ActionPending from "./ActionPending";
 
-type Tab = "email" | "comments";
+type Tab = "email" | "comments" | "actions";
 
 export default function CustomerSupportPage() {
   return (
@@ -18,9 +19,11 @@ function CustomerSupport() {
   const params = useParams<{ store: string }>();
   const search = useSearchParams();
   const router = useRouter();
-  const tab: Tab = search.get("tab") === "comments" ? "comments" : "email";
+  const tab: Tab = search.get("tab") === "comments" ? "comments" : search.get("tab") === "actions" ? "actions" : "email";
   // Social Comments needs the Meta Ads module; hide the tab for anyone without it.
   const [canComments, setCanComments] = useState(true);
+  // Open Action Pending items, for the tab's badge.
+  const [openActions, setOpenActions] = useState<number | null>(null);
 
   useEffect(() => {
     fetch("/api/zyvor-auth/me")
@@ -29,9 +32,13 @@ function CustomerSupport() {
         if (d && Array.isArray(d.modules)) setCanComments(d.modules.includes("meta"));
       })
       .catch(() => {});
+    fetch("/api/support/actions?status=open")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d?.counts) setOpenActions(d.counts.open ?? 0); })
+      .catch(() => {});
   }, []);
 
-  const setTab = (t: Tab) => router.replace(`/${params.store}/support${t === "comments" ? "?tab=comments" : ""}`);
+  const setTab = (t: Tab) => router.replace(`/${params.store}/support${t === "email" ? "" : `?tab=${t}`}`);
   const tabBtn = (t: Tab, label: string) => (
     <button
       onClick={() => setTab(t)}
@@ -56,8 +63,9 @@ function CustomerSupport() {
       <div style={{ display: "flex", gap: "4px", borderBottom: "1px solid #e6e9f1" }}>
         {tabBtn("email", "Email")}
         {canComments && tabBtn("comments", "Social Comments")}
+        {tabBtn("actions", openActions ? `Action Pending (${openActions})` : "Action Pending")}
       </div>
-      {tab === "comments" && canComments ? <AdComments /> : <EmailInbox />}
+      {tab === "comments" && canComments ? <AdComments /> : tab === "actions" ? <ActionPending onCount={setOpenActions} /> : <EmailInbox />}
     </div>
   );
 }
