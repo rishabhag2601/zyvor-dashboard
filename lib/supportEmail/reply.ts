@@ -11,6 +11,7 @@ import { getDb } from "../db";
 import type { StoreId } from "../stores";
 import { SENT, imapClient, mailboxConfig, notConfiguredMessage, smtpOptions } from "./config";
 import { openActionForDraft } from "../supportAgents/cases";
+import { recordSentReply } from "../supportAgents/learning";
 
 export function replySubject(subject: string): string {
   const s = subject.trim();
@@ -54,6 +55,9 @@ export async function sendDraft(
   if (!email) return { ok: false, error: "original email not found" };
   if (!edits.body.trim()) return { ok: false, error: "reply is empty" };
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(edits.toAddress)) return { ok: false, error: `bad To address: ${edits.toAddress}` };
+
+  // Keep the AI's text before staff edits, for learning (lib/supportAgents/learning.ts).
+  if (draft.createdBy === "ai" && !draft.originalBody) await db.supportEmailDraft.update({ where: { id: draftId }, data: { originalBody: draft.body } });
 
   // Claim the draft first so a double click can never send twice.
   const claimed = await db.supportEmailDraft.updateMany({
@@ -106,6 +110,10 @@ export async function sendDraft(
   });
   await db.supportEmail.update({ where: { id: email.id }, data: { status: "replied", repliedAt: now } });
   await openActionForDraft(brand, draftId);
+  // A person's reply teaches the agents (lib/supportAgents/learning.ts). A
+  // failure here must not fail a reply that already went out; the next
+  // learning run backfills any sent reply without a lesson.
+  if (actor.startsWith("user:")) await recordSentReply(brand, draftId, actor).catch((e) => console.error(`[support-learning] could not record draft ${draftId}:`, e));
 
   // The mail is out. Saving the copy to Sent is a separate step; if it
   // fails, say so — the reply still went.

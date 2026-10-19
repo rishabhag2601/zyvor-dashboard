@@ -18,6 +18,8 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ draf
       body: typeof body.body === "string" ? body.body : d.body,
       toAddress: typeof body.toAddress === "string" ? body.toAddress.trim() : d.toAddress,
       ccJson: Array.isArray(body.cc) ? JSON.stringify(body.cc) : d.ccJson,
+      // Keep the AI's text before the first edit, for learning.
+      ...(d.createdBy === "ai" && !d.originalBody ? { originalBody: d.body } : {}),
     },
   });
   return NextResponse.json({ ok: true });

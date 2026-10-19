@@ -4,8 +4,9 @@ import { useRouter, useSearchParams, useParams } from "next/navigation";
 import EmailInbox from "./EmailInbox";
 import AdComments from "./AdComments";
 import ActionPending from "./ActionPending";
+import AgentLearning from "./AgentLearning";
 
-type Tab = "email" | "comments" | "actions";
+type Tab = "email" | "comments" | "actions" | "learning";
 
 export default function CustomerSupportPage() {
   return (
@@ -19,7 +20,7 @@ function CustomerSupport() {
   const params = useParams<{ store: string }>();
   const search = useSearchParams();
   const router = useRouter();
-  const tab: Tab = search.get("tab") === "comments" ? "comments" : search.get("tab") === "actions" ? "actions" : "email";
+  const tab: Tab = search.get("tab") === "comments" ? "comments" : search.get("tab") === "actions" ? "actions" : search.get("tab") === "learning" ? "learning" : "email";
   // Social Comments needs the Meta Ads module; hide the tab for anyone without it.
   const [canComments, setCanComments] = useState(true);
   // Open Action Pending items, for the tab's badge.
@@ -64,8 +65,9 @@ function CustomerSupport() {
         {tabBtn("email", "Email")}
         {canComments && tabBtn("comments", "Social Comments")}
         {tabBtn("actions", openActions ? `Action Pending (${openActions})` : "Action Pending")}
+        {params.store === "zyvor" && tabBtn("learning", "Agent Learning")}
       </div>
-      {tab === "comments" && canComments ? <AdComments /> : tab === "actions" ? <ActionPending onCount={setOpenActions} /> : <EmailInbox />}
+      {tab === "comments" && canComments ? <AdComments /> : tab === "actions" ? <ActionPending onCount={setOpenActions} /> : tab === "learning" ? <AgentLearning /> : <EmailInbox />}
     </div>
   );
 }

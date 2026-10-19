@@ -1144,6 +1144,34 @@ model SupportCase {
   @@index([brand, createdAt])
 }
 
+// What the support agents learn from staff (2026-10-19): one row per reply a
+// person sent from the inbox, with the AI's draft next to what was actually
+// sent. lib/supportAgents/learning.ts turns the changes into style-guide
+// rules, picks similar rows as examples for the Reply Writer, and measures
+// per intent how often drafts go out unchanged (auto-send readiness).
+model SupportLesson {
+  id          Int      @id @default(autoincrement())
+  brand       String
+  draftId     Int
+  emailId     Int
+  intent      String   @default("") // from the SupportCase, or classified when learning
+  kind        String   // edited (AI draft changed or not) | manual (staff wrote it) | approved (AI draft, original text not kept)
+  customerText String  @default("")
+  aiDraft     String   @default("")
+  finalReply  String
+  similarity  Float    @default(0) // 0..1, words kept from the AI draft
+  changeLevel String   @default("") // none | minor | major | rewritten ("" for manual/approved)
+  lessonsJson String   @default("[]") // short rules drawn from this edit
+  status      String   @default("pending") // pending | learned | failed
+  error       String   @default("")
+  sentBy      String   @default("")
+  createdAt   DateTime @default(now())
+
+  @@unique([brand, draftId])
+  @@index([brand, intent, createdAt])
+  @@index([brand, status])
+}
+
 // AI-drafted (or staff-written) reply to one inbound SupportEmail. Nothing is
 // ever sent without a person pressing Approve & Send.
 model SupportEmailDraft {
@@ -1154,6 +1182,10 @@ model SupportEmailDraft {
   ccJson        String    @default("[]")
   subject       String
   body          String
+  // The AI's own text before any staff edit (2026-10-19), so the agents can
+  // learn from what staff changed (lib/supportAgents/learning.ts). "" for
+  // staff-written drafts, and for AI drafts edited before this existed.
+  originalBody  String    @default("")
   status        String    @default("pending") // pending | sent | rejected | failed | superseded
   model         String    @default("")
   contextJson   String    @default("{}") // the order facts the model was given

@@ -238,6 +238,7 @@ export async function classifyAndDraft(
       toAddress: replyTo,
       subject: replySubject(m.subject),
       body: parsed.draft,
+      originalBody: parsed.draft,
       model: DRAFT_MODEL,
       contextJson: JSON.stringify({ orders, instruction: opts.instruction ?? "" }),
     },

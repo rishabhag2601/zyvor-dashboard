@@ -120,6 +120,7 @@ export async function writeReply(input: {
   lookup: LookupResult;
   vision: VisionReport | null;
   previousCases: string;
+  learned?: string;
   instruction?: string;
 }): Promise<WriterResult> {
   const user = [
@@ -134,6 +135,7 @@ export async function writeReply(input: {
     `\nIMAGE INSPECTOR:\n${describeVision(input.vision)}`,
     input.previousCases ? `\nEARLIER DECISIONS FOR THIS CUSTOMER (stay consistent unless new evidence changes it):\n${input.previousCases}` : "",
     `\nThe customer wrote on ${input.email.date.toISOString().slice(0, 10)}; today is ${new Date().toISOString().slice(0, 10)}. Judge the return window ONLY by the RETURN WINDOW line above.`,
+    input.learned ? `\n${input.learned}` : "",
     input.instruction ? `\nSUPPORT TEAM'S INSTRUCTION FOR THIS REPLY (follow it within the policy): ${input.instruction}` : "",
   ].join("\n");
 

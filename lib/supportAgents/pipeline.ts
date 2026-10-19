@@ -8,6 +8,7 @@ import { getPolicies, policyBlock } from "./policy";
 import { inspectImages, type VisionReport } from "./vision";
 import { verifyReply, type VerifyResult } from "./verify";
 import { writeReply, type WriterResult } from "./writer";
+import { getAutoIntents, learningContext } from "./learning";
 
 // The support agents (2026-10-18, owner spec), run on each new customer mail:
 //   1. Order Desk (lookup.ts) finds the order in the DB by order number,
@@ -28,10 +29,12 @@ const AUTO_SEND_MAX_AGE_MS = 24 * 3600_000;
 const AUTO_PER_ADDRESS = 3; // auto replies per customer per 24h, so two bots can never loop
 const AUTO_ACTOR = "auto";
 const AGENT_BRANDS: StoreId[] = ["zyvor"];
-// Questions the policy and the order facts fully answer. Product, coupon,
-// cancellation and address questions need facts the agents do not have
-// (dry run 2026-10-18: a coupon question got invented checkout advice).
-const AUTO_INTENTS = new Set(["order_status", "return", "exchange", "refund", "damaged_or_defective", "wrong_item"]);
+// Which kinds of mail may be sent without a person is the owner's choice per
+// intent, in Customer Support → Agent Learning (learning.ts getAutoIntents).
+// Default: questions the policy and the order facts fully answer. Product,
+// coupon, cancellation and address questions start off held (dry run
+// 2026-10-18: a coupon question got invented checkout advice) until the
+// agents have learned them from the team's replies.
 
 export function supportAgentsEnabled(brand: StoreId): boolean {
   return AGENT_BRANDS.includes(brand);
@@ -145,6 +148,8 @@ export async function runSupportAgents(brand: StoreId, emailId: number, opts: { 
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
 
+  const learned = await learningContext(brand, `${m.subject}\n${text}`);
+
   let w: WriterResult;
   try {
     w = await trackAgentRun("reply-writer", `Writing a reply${best ? ` about ${best.orderName}` : ""}`, () => writeReply({
@@ -154,6 +159,7 @@ export async function runSupportAgents(brand: StoreId, emailId: number, opts: { 
       lookup,
       vision,
       previousCases,
+      learned,
       instruction: opts.instruction,
     }), (r) => ({ ok: true, summary: `${r.category === "CUSTOMER" ? `${r.intent} → ${r.decision}` : r.category}${r.orderName ? ` (${r.orderName})` : ""}` }));
   } catch (err) {
@@ -179,6 +185,7 @@ export async function runSupportAgents(brand: StoreId, emailId: number, opts: { 
       toAddress: replyTo,
       subject: replySubject(m.subject),
       body: w.draft,
+      originalBody: w.draft,
       model: process.env.SUPPORT_AGENT_MODEL || "gpt-4o",
       contextJson: JSON.stringify({
         orders: legacyOrderFacts(lookup.orders, m.fromAddress),
@@ -215,7 +222,7 @@ export async function runSupportAgents(brand: StoreId, emailId: number, opts: { 
   const holdReasons = [...verify.problems];
   if (mode === "off") holdReasons.push("auto-send is switched off");
   if (mode === "status" && !(w.intent === "order_status" && w.decision === "info")) holdReasons.push("auto-send is on for order status only");
-  if (!AUTO_INTENTS.has(w.intent)) holdReasons.push(`agents only send order-status and return/refund/damage replies on their own, this is "${w.intent.replace(/_/g, " ")}"`);
+  if (!(await getAutoIntents(brand)).includes(w.intent)) holdReasons.push(`auto-send is off for "${w.intent.replace(/_/g, " ")}" mails (Agent Learning tab)`);
   if (Date.now() - m.date.getTime() > AUTO_SEND_MAX_AGE_MS) holdReasons.push("mail is over 24 hours old");
   if (/@zyvor\.fashion$/i.test(replyTo)) holdReasons.push("reply would go to our own mailbox");
   const recentAuto = await db.supportEmailDraft.count({ where: { brand, approvedBy: AUTO_ACTOR, toAddress: replyTo, status: { in: ["sending", "sent"] }, updatedAt: { gt: new Date(Date.now() - 24 * 3600_000) } } });
