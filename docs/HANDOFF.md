@@ -2,7 +2,9 @@
 
 Written 2026-10-19, when the owner moved to a different Claude Code account. The earlier
 account kept some context in its private memory (`~/.claude/projects/.../memory/`), which a
-new account may not see. Everything worth keeping from that memory is copied here.
+new account may not see. Everything worth keeping from that memory is copied here, and the raw memory files are kept
+verbatim in `docs/claude-memory/` (snapshot of 2026-10-19; some facts there are older than
+`CLAUDE.md`, which wins on any conflict).
 
 **Read order for a new session:**
 1. `CLAUDE.md` (repo root): current architecture, infra, rules, gotchas. Always loaded.

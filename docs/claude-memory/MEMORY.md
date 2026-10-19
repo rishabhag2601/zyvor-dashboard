@@ -1,0 +1,9 @@
+- [Zyvor dashboard overview](project_zyvor_overview.md) — multi-brand Next.js/Prisma stack, dual-DB, see ZYVOR_BLUEPRINT.md
+- [Known issues/tech debt](project_zyvor_known_issues.md) — SQLITE_BUSY cron collision, brand-default fallback, Meta Ads mislabeling
+- [Recent work](project_zyvor_recent_work.md) — NDR AI auto-reply engine shipped 2026-09-10, shallow git history
+- [Post-migration caveat](project_zyvor_migration_caveat.md) — fresh re-clone, blueprint's live-infra claims may be stale, verify before acting
+- [User role](user_role.md) — solo dev/owner of the Towish/Zyvor/Shukham dashboard business
+- [CLAUDE.md workflow](feedback_claude_md_workflow.md) — changelog goes in docs/CHANGELOG.md, keep CLAUDE.md lean (<40k), then commit/push
+- [Voice agent costs](feedback_voice_agent_costs.md) — keep gpt-realtime-2 (owner choice); keep test simulations cheap, credits are tight
+- [Deploy gate](feedback_deploy_gate.md) — restart only after build exits 0, and right after it (built .next under old server breaks pages); wait for call runs before building
+- [No paid Claude API](feedback_no_paid_claude_api.md) — owner has Max plan, won't fund API credits for new features; ask before adding paid AI calls
