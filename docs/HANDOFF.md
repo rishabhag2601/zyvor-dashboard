@@ -60,8 +60,9 @@ verbatim in `docs/claude-memory/` (snapshot of 2026-10-19; some facts there are 
 - App: `/root/zyvor-dashboard` (Next.js 16, PM2 process `dashboard`, port 3000). GitHub remote,
   branch `main`.
 - Voice agent: `~/voice-agent` (Python, PM2 `voice-agent`, port 7860, `voice.zyvor.fashion`).
-  **Its git repo has no remote: the code exists only on this server.** Commit there locally after
-  changes, and consider backing it up. Its secrets are in `~/voice-agent/.env`.
+  It is its own git repo (local branch `main`), pushed to the **`voice-agent` branch of the same
+  GitHub repo** `rishabhag2601/zyvor-dashboard` since 2026-10-19. After committing there, run
+  `git push origin main:voice-agent` and check `git ls-remote --heads origin`.
 - Secrets: `.env.local` (dashboard), `~/voice-agent/.env`, `/root/secrets/` (Veo key). Never
   print them.
 - Crontab: `crontab -l`. Logs: `logs/*.log` and `~/.pm2/logs`.
