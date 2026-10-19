@@ -1,5 +1,7 @@
 # CLAUDE.md — Zyvor/Towish/Shukham Dashboard
 
+**New session or new Claude Code account? Read `docs/HANDOFF.md` first** (owner, standing rules, deploy gate, cost limits, open items).
+
 Durable project context. Kept lean: current facts and rules only. History lives in `docs/` (see "Detail docs" below). Keep this file under ~40k chars. For deep architecture detail see `ZYVOR_BLUEPRINT.md` (2026-08-26 audit, OCI host — infra sections are stale, code/schema sections still reliable).
 
 ## Architecture
@@ -61,6 +63,7 @@ CLAUDE.md holds only current facts and rules. The full history lives in these fi
 - `docs/gotchas.md`: full investigations behind each Gotcha below.
 - `docs/CHANGELOG.md`: every dated change since the migration. Search it when you need to know why something is the way it is.
 - `docs/voice-agent-api.md`: request/response schemas for the voice-agent endpoints.
+- `docs/HANDOFF.md`: owner profile and preferences, standing rules, open items. Keep its "Open items" section current.
 
 ## Voice Agent — current state (full notes: `docs/voice-agent.md`)
 
