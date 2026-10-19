@@ -96,6 +96,9 @@ export function verifyReply(w: WriterResult, lookup: LookupResult, vision: Visio
     if ((w.actionType === "return" || w.actionType === "exchange" || w.actionType === "replacement") && !/150/.test(draft)) problems.push("accepted a pickup without stating the ₹150 return shipping fee");
   }
 
+  // Owner (2026-10-19): the warranty is mentioned only to a customer who asks about it.
+  if (/warrant|guarantee|water[- ]?(resistant|proof)/i.test(draft) && !/warrant|guarant|वारंटी|गारंटी/i.test(customerText)) problems.push("mentions the warranty, which the customer did not ask about");
+
   // "Never got it" against a delivered status is a courier dispute: a person handles it.
   if (order?.shipment?.status === "delivered" && NOT_RECEIVED_RE.test(customerText)) problems.push("customer says the order never arrived, but it is marked delivered (dispute)");
 

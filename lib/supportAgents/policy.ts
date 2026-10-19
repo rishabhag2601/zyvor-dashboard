@@ -18,6 +18,28 @@ const POLICY_PAGES: Partial<Record<StoreId, Record<string, string>>> = {
 };
 const CACHE_MS = 60 * 60_000;
 
+// Owner's own wording for a section, used instead of the storefront page.
+// Zyvor warranty (owner, 2026-10-19): follow the voice agent's policy
+// (docs/zyvor-agent-policy.md), not the storefront page, which still says
+// "selected products" and excludes water damage.
+const POLICY_OVERRIDES: Partial<Record<StoreId, Record<string, string>>> = {
+  zyvor: {
+    "WARRANTY POLICY": `Warranty Policy
+Every Zyvor product has a 1 year warranty, on all products and all categories, with no exceptions. Every Zyvor product is water resistant.
+The warranty covers manufacturing defects in material or craftsmanship under normal usage.
+What is NOT covered:
+• Physical damage after delivery
+• Scratches, dents, or breakage due to misuse
+• Wear and tear from regular use
+Warranty claim process (every step, in this order, before any decision):
+1. The customer emails support@zyvor.fashion with the order number, clear photos of the product and a description of the issue. Without photos, ask for them; no decision yet.
+2. Our team examines the photos.
+3. Only then the claim is approved or declined. An approved claim means a pickup and a replacement after inspection; the flat ₹150 return pickup fee applies.
+Final approval is subject to inspection and validation by our team.
+Every order is manually checked before packing.`,
+  },
+};
+
 export interface PolicyText {
   fetchedAt: string;
   source: "live" | "saved";
@@ -51,7 +73,7 @@ async function fetchLive(brand: StoreId): Promise<PolicyText> {
   const sections = Object.entries(pages).map(([title, handle]) => {
     const page = data.pages?.find((p) => p.handle === handle);
     if (!page) throw new Error(`policy page "${handle}" not found on the storefront`);
-    return { title, text: htmlToText(page.body_html) };
+    return { title, text: POLICY_OVERRIDES[brand]?.[title] ?? htmlToText(page.body_html) };
   });
   return { fetchedAt: new Date().toISOString(), source: "live", sections };
 }
@@ -68,7 +90,8 @@ export async function getPolicies(brand: StoreId): Promise<PolicyText> {
   } catch (err) {
     const saved = await mainDb.setting.findUnique({ where: { key } });
     if (!saved) throw new Error(`store policy unavailable: ${err instanceof Error ? err.message : String(err)}`);
-    const value = { ...(JSON.parse(saved.value) as PolicyText), source: "saved" as const };
+    const parsed = JSON.parse(saved.value) as PolicyText;
+    const value = { ...parsed, source: "saved" as const, sections: parsed.sections.map((x) => ({ ...x, text: POLICY_OVERRIDES[brand]?.[x.title] ?? x.text })) };
     console.warn(`[support-agents] using saved policy copy from ${value.fetchedAt}: ${err instanceof Error ? err.message : String(err)}`);
     cache.set(brand, { at: Date.now(), value });
     return value;
