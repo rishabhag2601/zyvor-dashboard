@@ -41,7 +41,7 @@ const BETWEEN_DIALS_MS = 2_000;
 // than this is stale (staff cancel or chase it by hand), and an NDR parcel
 // older than this is close to RTO anyway. On 2026-10-17, 19 of 36 queued COD
 // orders were over 8 days old and already called by hand.
-export const MAX_COD_ORDER_AGE_DAYS = 3;
+export const MAX_COD_ORDER_AGE_DAYS = 6; // 3 -> 6 on 2026-10-20 (owner)
 export const MAX_NDR_ORDER_AGE_DAYS = 21;
 
 // Orders staff untick on the AI Calling page. Scheduled calls skip them too.
