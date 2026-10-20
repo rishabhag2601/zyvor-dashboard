@@ -4253,13 +4253,13 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
     return last;
   }, []);
 
-  const placeAiCall = useCallback(async (o: NdrOrder, bulk: boolean): Promise<{ ok: boolean; reason?: string; error?: string }> => {
+  const placeAiCall = useCallback(async (o: NdrOrder): Promise<{ ok: boolean; reason?: string; error?: string }> => {
     if (!o.order) return { ok: false, error: "No order number" };
     const name = o.order;
     setAiBusy((p) => ({ ...p, [name]: true }));
     setAiErr((p) => { const n = { ...p }; delete n[name]; return n; });
     try {
-      const r = await fetch("/api/shipmozo/ndr/ai-call", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ orderName: name, bulk }) });
+      const r = await fetch("/api/shipmozo/ndr/ai-call", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ orderName: name }) });
       const d = await r.json();
       if (!d.ok) {
         setAiErr((p) => ({ ...p, [name]: d.error ?? "Call failed" }));
@@ -4279,7 +4279,7 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
   const onAiCallClick = async (o: NdrOrder) => {
     if (!o.order) return;
     if (!window.confirm(`Call the customer of ${o.order} now with the AI agent? If they agree to a re-delivery, the agreed day/time is posted on the reattempt ticket automatically (a new ticket is raised if none is open).`)) return;
-    const placed = await placeAiCall(o, false);
+    const placed = await placeAiCall(o);
     if (placed.ok) void pollAiCall(o.order);
   };
 
@@ -4293,19 +4293,19 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
   const filteredActionable = useMemo(() => actionableOrders.filter((o) => matchesResult(o) && matchesAttemptsFilter(o)), [actionableOrders, matchesResult, matchesAttemptsFilter]);
   const filtersActive = resultFilter.length > 0 || callAllAttempts.length > 0;
 
-  // Orders Call All dials. With no result filter: not courier-refused (hidden
-  // rows), not already confirmed or refused on a call, not already
-  // agreed/refused via AI. When a result is picked (e.g. "Re-delivery
-  // agreed"), staff chose that group on purpose, so only live calls are skipped.
-  const callAllTargets = useMemo(() => filteredActionable.filter((o) => {
+  // Orders Call All dials. Only the AI call result decides (owner,
+  // 2026-10-20): with no result filter, everyone except "Re-delivery agreed"
+  // (incl. "Agreed — confirm day/time") and "Customer refused", courier-
+  // refused rows and manual call badges included. When a result is picked
+  // (e.g. "Re-delivery agreed"), staff chose that group on purpose, so only
+  // live calls are skipped. Same rule as scheduled calls (ndrAiCallDone()).
+  const callAllTargets = useMemo(() => (resultFilter.length > 0 ? filteredActionable : orders.filter(matchesAttemptsFilter)).filter((o) => {
     if (!o.order) return false;
     const ai = effectiveAi(o);
     if (ai?.status === "CALLING") return false;
     if (resultFilter.length > 0) return true;
-    // An AI agree/refuse also sets this badge (lib/voiceAgent/ndrCalling.ts).
-    if (o.ndrCallOutcome === "CALL_CONFIRMED" || o.ndrCallOutcome === "REFUSED_ON_CALL") return false;
     return !(ai?.outcome === "reattempt" || ai?.outcome === "refused");
-  }), [filteredActionable, effectiveAi, resultFilter]);
+  }), [filteredActionable, orders, matchesAttemptsFilter, effectiveAi, resultFilter]);
 
   // Runs up to NDR_CALL_ALL_CONCURRENCY calls at once: as soon as one call
   // reports its result, the next order is dialled. The voice agent enforces
@@ -4314,7 +4314,7 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
   const runCallAll = async () => {
     const targets = callAllTargets;
     if (targets.length === 0) return;
-    if (!window.confirm(`Call ${targets.length} NDR customer${targets.length !== 1 ? "s" : ""} with the AI agent, ${NDR_CALL_ALL_CONCURRENCY} at a time? Agreed re-delivery slots are posted on the reattempt tickets automatically. ${resultFilter.length === 0 ? "Already confirmed/refused orders" : "Customer-cancelled orders"}${resultFilter.length === 0 && cancelledCount > 0 ? ` and ${cancelledCount} courier-refused order(s)` : ""} are skipped.`)) return;
+    if (!window.confirm(`Call ${targets.length} NDR customer${targets.length !== 1 ? "s" : ""} with the AI agent, ${NDR_CALL_ALL_CONCURRENCY} at a time? Agreed re-delivery slots are posted on the reattempt tickets automatically. ${resultFilter.length === 0 ? "Orders with AI result Re-delivery agreed or Customer refused are skipped." : "Customer-cancelled orders are skipped."}`)) return;
     stopCallAllRef.current = false;
     const queue = [...targets];
     const active = new Set<string>();
@@ -4328,7 +4328,7 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
         const o = queue.shift();
         if (!o) return;
         const name = o.order as string;
-        const placed = await placeAiCall(o, true);
+        const placed = await placeAiCall(o);
         if (!placed.ok && (placed.reason === "agent_unavailable" || placed.reason === "db_unavailable")) {
           // OpenAI unusable (credits / key), or the database can't record
           // calls: stop the whole run instead of dialling more customers.
