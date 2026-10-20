@@ -130,7 +130,6 @@ interface AutoCallInfo {
   maxCalls: number;
   maxDays: number;
   maxCodAgeDays: number;
-  maxNdrAgeDays: number;
 }
 
 function slotLabel(hour: number): string {
@@ -173,7 +172,7 @@ function AutoCallingPanel({ moduleEnabled }: { moduleEnabled: boolean | null }) 
         <div>
           <div style={{ fontSize: "13px", fontWeight: 700, color: C.ink }}>Scheduled calling</div>
           <div style={{ fontSize: "11px", color: C.faint, marginTop: "3px" }}>
-            Calls at {info.slots.map(slotLabel).join(", ")} IST, once per slot. Max {info.maxCalls} scheduled calls per order over {info.maxDays} days, then the order is flagged for staff. Only COD orders up to {info.maxCodAgeDays} days old and NDRs up to {info.maxNdrAgeDays} days old; unticked orders below are skipped. Manual calls don&apos;t count.
+            Calls at {info.slots.map(slotLabel).join(", ")} IST, once per slot. COD: max {info.maxCalls} scheduled calls per order over {info.maxDays} days, then the order is flagged for staff; only orders up to {info.maxCodAgeDays} days old; unticked orders below are skipped. NDR: no limit, called every slot until delivered, except agreed, refused, courier-refused and max-attempts orders. Manual calls don&apos;t count.
           </div>
         </div>
         <div style={{ display: "flex", gap: "18px", flexWrap: "wrap" }}>

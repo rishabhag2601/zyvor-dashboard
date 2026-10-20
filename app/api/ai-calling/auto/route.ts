@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { mainDb } from "@/lib/db";
-import { getAutoCallRun, getAutoCallSettings, getExcludedOrders, AUTO_EXCLUDED_KEY, AUTO_COD_KEY, AUTO_NDR_KEY, AUTO_CALL_SLOTS, MAX_AUTO_CALLS, MAX_AUTO_DAYS, MAX_COD_ORDER_AGE_DAYS, MAX_NDR_ORDER_AGE_DAYS } from "@/lib/voiceAgent/autoCalling";
+import { getAutoCallRun, getAutoCallSettings, getExcludedOrders, AUTO_EXCLUDED_KEY, AUTO_COD_KEY, AUTO_NDR_KEY, AUTO_CALL_SLOTS, MAX_AUTO_CALLS, MAX_AUTO_DAYS, MAX_COD_ORDER_AGE_DAYS } from "@/lib/voiceAgent/autoCalling";
 
 // Scheduled auto-calling switches + last run, for the AI Calling page.
 // Gated to the admin-only "ai-calling" module by lib/zyvorAccess.ts.
@@ -13,7 +13,6 @@ export async function GET() {
     maxCalls: MAX_AUTO_CALLS,
     maxDays: MAX_AUTO_DAYS,
     maxCodAgeDays: MAX_COD_ORDER_AGE_DAYS,
-    maxNdrAgeDays: MAX_NDR_ORDER_AGE_DAYS,
   });
 }
 

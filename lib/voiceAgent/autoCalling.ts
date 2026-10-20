@@ -9,11 +9,13 @@ import { writeWithRetry } from "./dbGuard";
 //   - COD confirmation (AI Calling module): orders in getAiCallableOrders().
 //   - NDR re-delivery (Shipping > NDR): orders in the NDR list that have no
 //     agreed re-delivery or refusal yet.
-// Only orders up to MAX_COD_ORDER_AGE_DAYS / MAX_NDR_ORDER_AGE_DAYS old, and
-// not COD orders staff excluded on the AI Calling page.
+// COD: only orders up to MAX_COD_ORDER_AGE_DAYS old, and not orders staff
+// excluded on the AI Calling page. NDR (owner, 2026-10-20): no age or call
+// limit; every order in the NDR list is called each slot until it is
+// delivered or leaves the list, except the skips in ndrCandidates().
 // Calls go out in fixed IST slots, because customers pick up most after work
 // hours (owner): 11:00, 17:00, 19:00, 21:00. Each slot dials an order at most
-// once. An order gets at most MAX_AUTO_CALLS scheduled calls over at most
+// once. A COD order gets at most MAX_AUTO_CALLS scheduled calls over at most
 // MAX_AUTO_DAYS; then it is flagged in its order comment and left to staff.
 // Manual calls are not counted and still work.
 //
@@ -37,12 +39,10 @@ const MIN_GAP_MS = 60 * 60_000;
 const BUSY_RETRY_MS = 15_000;
 const BETWEEN_DIALS_MS = 2_000;
 
-// Only fairly fresh orders are auto-called. An unconfirmed COD order older
-// than this is stale (staff cancel or chase it by hand), and an NDR parcel
-// older than this is close to RTO anyway. On 2026-10-17, 19 of 36 queued COD
-// orders were over 8 days old and already called by hand.
+// Only fairly fresh COD orders are auto-called. An unconfirmed COD order
+// older than this is stale (staff cancel or chase it by hand). On 2026-10-17,
+// 19 of 36 queued COD orders were over 8 days old and already called by hand.
 export const MAX_COD_ORDER_AGE_DAYS = 6; // 3 -> 6 on 2026-10-20 (owner)
-export const MAX_NDR_ORDER_AGE_DAYS = 21;
 
 // Orders staff untick on the AI Calling page. Scheduled calls skip them too.
 export const AUTO_EXCLUDED_KEY = "zyvor:ai_calling_excluded";
@@ -98,11 +98,11 @@ export async function getAutoCallSettings(): Promise<{ cod: boolean; ndr: boolea
 type AutoFields = { autoCalls: number; firstAutoCallAt: Date | null; lastAutoSlot: string | null; autoStoppedAt: Date | null; lastCalledAt: Date | null };
 
 // Why this order must not be auto-dialled in this slot, or null if it may be.
-// "limit" means the order has used up its scheduled calls.
-function blockReason(row: AutoFields | undefined, slot: string): "limit" | "slot" | "gap" | null {
+// "limit" means a COD order has used up its scheduled calls (NDR has none).
+function blockReason(queue: AutoQueue, row: AutoFields | undefined, slot: string): "limit" | "slot" | "gap" | null {
   if (!row) return null;
   const tooOld = row.firstAutoCallAt && Date.now() - row.firstAutoCallAt.getTime() > MAX_AUTO_DAYS * 86_400_000;
-  if (row.autoCalls >= MAX_AUTO_CALLS || tooOld) return "limit";
+  if (queue === "cod" && (row.autoCalls >= MAX_AUTO_CALLS || tooOld)) return "limit";
   if (row.lastAutoSlot === slot) return "slot";
   if (row.lastCalledAt && Date.now() - row.lastCalledAt.getTime() < MIN_GAP_MS) return "gap";
   return null;
@@ -138,7 +138,6 @@ async function ndrCandidates(): Promise<string[]> {
   return list.orders
     .filter((o) => {
       if (!o.order) return false;
-      if (!o.orderCreatedAt || new Date(o.orderCreatedAt).getTime() < ageCutoff(MAX_NDR_ORDER_AGE_DAYS)) return false;
       // Same skips as the NDR tab's Call All (owner, 2026-10-20): AI result
       // Re-delivery agreed (incl. Agreed — confirm day/time) or Customer
       // refused, and the manual Call Confirmed / Refused on Call badges (an AI
@@ -171,7 +170,7 @@ async function pickTargets(queue: AutoQueue, slot: string): Promise<{ dial: stri
   const limitReached: string[] = [];
   for (const name of names) {
     const row = rows.get(name);
-    const reason = blockReason(row, slot);
+    const reason = blockReason(queue, row, slot);
     if (reason === null && !state.tried.keys.has(`${queue}:${name}`)) dial.push(name);
     else if (reason === "limit" && !row!.autoStoppedAt) limitReached.push(name);
   }
@@ -274,7 +273,7 @@ async function loop(run: AutoCallRun) {
     // by hand since the run started.
     const rows = await autoRows(t.queue, [t.orderName]);
     const stillListed = t.queue === "cod" ? (await codCandidates()).includes(t.orderName) : true;
-    const blocked = blockReason(rows.get(t.orderName), run.slot);
+    const blocked = blockReason(t.queue, rows.get(t.orderName), run.slot);
     if (!stillListed || blocked) {
       run.skipped.push({ ...t, error: !stillListed ? "no longer needs a call" : `skipped (${blocked})` });
       run.done++;
