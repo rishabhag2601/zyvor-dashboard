@@ -29,6 +29,7 @@ export interface Source {
   productCosts: ProductCostEntry[];
   settings: Record<string, string>;
   salesByDate: Record<string, SalesAnalytics> | null; // null = Shopify unreachable
+  aiCallsByDate: Record<string, number>; // answered AI calls per day, for the P&L's AI Calls cost
 }
 
 
@@ -125,8 +126,9 @@ export function useAnalyticsSource(store: string) {
       getJson<{ transactions: PnlWalletTx[] }>("/api/shipmozo/wallet-transactions"),
       getJson<{ products: ProductCostEntry[] }>("/api/product-costs"),
       getJson<Record<string, string>>("/api/settings/public"),
+      getJson<{ byDate: Record<string, number> }>("/api/pnl/ai-calls"),
     ])
-      .then(async ([o, m, s, w, pc, st]) => {
+      .then(async ([o, m, s, w, pc, st, ac]) => {
         const orders = o.orders ?? [];
         const from = firstOrderDate(store, orders) ?? until;
         // Shopify net sales per day, as the P&L's statement uses. If Shopify
@@ -135,7 +137,7 @@ export function useAnalyticsSource(store: string) {
           .then((d) => d.days ?? {})
           .catch((e) => { if (e instanceof HttpError && e.status === 403) throw e; return null; });
         if (cancelled) return;
-        setSrc({ orders, daily: m.daily ?? [], shipments: s.shipments ?? [], walletTx: w.transactions ?? [], productCosts: pc.products ?? [], settings: st ?? {}, salesByDate: sales });
+        setSrc({ orders, daily: m.daily ?? [], shipments: s.shipments ?? [], walletTx: w.transactions ?? [], productCosts: pc.products ?? [], settings: st ?? {}, salesByDate: sales, aiCallsByDate: ac.byDate ?? {} });
       })
       .catch((e) => {
         if (cancelled) return;

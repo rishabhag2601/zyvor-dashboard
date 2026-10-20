@@ -277,6 +277,15 @@ export function getAIModelCosts(brand: StoreId | string, settings: Record<string
   return { ...ac, total: ac.claude + ac.gemini + ac.chatgpt };
 }
 
+/** Default ₹ per answered AI call (OpenAI gpt-realtime-2 about ₹7.2 + Plivo about ₹0.3),
+ *  measured from token usage in the voice-agent logs, 16-20 Oct 2026. */
+export const DEFAULT_AI_CALL_COST = 7.5;
+
+/** ₹ charged per answered (connected) AI call: COD confirmation + NDR. Not pro-rated. */
+export function getAICallCost(settings: Record<string, string>): number {
+  return num(settings.ai_call_cost, DEFAULT_AI_CALL_COST);
+}
+
 /** Targets from per-store settings (towish-agnostic defaults). */
 export function getTargets(settings: Record<string, string>) {
   return {

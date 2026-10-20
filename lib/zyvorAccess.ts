@@ -75,6 +75,8 @@ export const API_RULES: ApiRule[] = [
 
   // Cost/price data feeds Today + P&L + Settings.
   { prefix: "/api/product-costs", modules: ["today", "pnl", "settings"] },
+  // Answered AI call counts for the P&L / Analytics "AI Calls" cost line.
+  { prefix: "/api/pnl", modules: ["pnl", "analytics"] },
   { prefix: "/api/product-prices", modules: ["today", "pnl", "settings"] },
 
   { prefix: "/api/refresh", modules: ["today"] },

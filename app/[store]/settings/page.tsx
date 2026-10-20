@@ -4,7 +4,7 @@ import { useParams } from "next/navigation";
 import { FIXED_MONTHLY_COSTS, DEFAULT_TARGETS } from "@/lib/constants";
 import { STORES, isStoreId } from "@/lib/stores";
 import { inr } from "@/lib/format";
-import type { ProductCostEntry } from "@/lib/costs";
+import { DEFAULT_AI_CALL_COST, type ProductCostEntry } from "@/lib/costs";
 
 interface Settings {
   [key: string]: string;
@@ -478,6 +478,7 @@ export default function SettingsPage() {
             ].map(({ k, l, def }) => (
               <SettingField key={k} label={l} settingKey={k} settings={{ [k]: String(getVal(k, def)) }} onChange={handleChange} />
             ))}
+            <SettingField label="AI Calls — cost per answered call (not pro-rated)" settingKey="ai_call_cost" settings={{ ai_call_cost: String(getVal("ai_call_cost", DEFAULT_AI_CALL_COST)) }} onChange={handleChange} />
             <div style={{ padding: "10px 0 4px", borderTop: "2px solid #d6dbe6", marginTop: "4px" }}>
               <div style={{ display: "flex", justifyContent: "space-between" }}>
                 <span style={{ fontSize: "13px", fontWeight: 700, color: "#101a33" }}>Total AI Models / Month</span>

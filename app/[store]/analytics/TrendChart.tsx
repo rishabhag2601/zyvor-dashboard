@@ -74,6 +74,7 @@ export default function TrendChart({ store, range, src, error }: { store: string
       settings: src.settings,
       salesByDate: src.salesByDate,
       orderByName: new Map(src.orders.map((o) => [o.name, o])),
+      aiCallsByDate: src.aiCallsByDate,
     });
     const grain = grainChoice === "auto" ? autoGrain(dates.length) : grainChoice;
     const byKey = new Map<string, Point>();

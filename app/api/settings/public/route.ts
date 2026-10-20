@@ -12,7 +12,7 @@ import { getActiveBrand } from "@/lib/activeStore";
 const SAFE_KEYS = new Set([
   "fixed_warehouse_rent", "fixed_gokwik", "fixed_personal_rent", "fixed_maid",
   "fixed_electricity", "fixed_food_other", "ad_gokwik_engage",
-  "ai_claude", "ai_gemini", "ai_chatgpt",
+  "ai_claude", "ai_gemini", "ai_chatgpt", "ai_call_cost",
   "target_cpp", "target_roas", "bank_red_line", "daily_ad_budget",
 ]);
 

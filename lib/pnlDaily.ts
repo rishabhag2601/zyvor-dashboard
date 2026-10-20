@@ -1,6 +1,6 @@
 import { toISTDate } from "@/lib/format";
 import { RTO_PACKAGING_COST, RTO_FALLBACK_SELLING_PRICE, RTO_FALLBACK_PRODUCT_COST } from "@/lib/constants";
-import { makeOrderCostCalc, makeLineMatcher, getRentalCosts, getAdvertisingExtras, getAIModelCosts, type ProductCostEntry } from "@/lib/costs";
+import { makeOrderCostCalc, makeLineMatcher, getRentalCosts, getAdvertisingExtras, getAIModelCosts, getAICallCost, type ProductCostEntry } from "@/lib/costs";
 import type { ShopifyOrder, SalesAnalytics } from "@/lib/shopify";
 
 // Day-by-day P&L statement, shared by the P&L page (statement RTO lines,
@@ -189,7 +189,7 @@ export interface DailyPnlRow {
   rtoPackaging: number;   // packaging recovered from those RTOs
   rtoProductBack: number; // product cost received back from those RTOs
   adSpend: number;        // Meta spend + that day's share of fixed ad extras
-  fixedCosts: number;     // that day's share of rental + AI model costs
+  fixedCosts: number;     // that day's share of rental + AI model costs, plus that day's answered AI calls
   varCosts: number;       // everything between net sales and ads (see profit)
   profit: number;         // net profit / loss, as on the P&L statement
 }
@@ -206,6 +206,7 @@ export interface DailyPnlInput {
   productCosts: ProductCostEntry[];
   settings: Record<string, string>;
   orderByName: Map<string, OrderForRto>;    // full order history, to price RTOs of older orders
+  aiCallsByDate?: Record<string, number>;    // answered AI calls per day (/api/pnl/ai-calls), charged at getAICallCost()
 }
 
 export function dailyPnl(input: DailyPnlInput): DailyPnlRow[] {
@@ -214,6 +215,7 @@ export function dailyPnl(input: DailyPnlInput): DailyPnlRow[] {
   const rental = getRentalCosts(store, settings);
   const adExtras = getAdvertisingExtras(store, settings);
   const aiModels = getAIModelCosts(store, settings);
+  const aiCallCost = getAICallCost(settings);
 
   const walletByDate: Record<string, number> = {};
   const cancelRefundByDate: Record<string, number> = {};
@@ -257,7 +259,8 @@ export function dailyPnl(input: DailyPnlInput): DailyPnlRow[] {
     const [y, m] = date.split("-").map(Number);
     const dim = input.daysInMonth ?? new Date(y, m, 0).getDate();
     const adSpend = (metaSpendByDate[date] ?? 0) + (hasMetaRow ? adExtras.goKwikEngage / dim : 0);
-    const fixedCosts = hasMetaRow ? (rental.total + aiModels.total) / dim : 0;
+    // AI calls are a real per-call charge, so they count on every day.
+    const fixedCosts = (hasMetaRow ? (rental.total + aiModels.total) / dim : 0) + (input.aiCallsByDate?.[date] ?? 0) * aiCallCost;
 
     const varCosts = cogs + walletDeduction + txnFees - cancelRefund + rtoValue - rtoPackaging - rtoProductBack;
     return {

@@ -6,7 +6,7 @@ import {
 } from "recharts";
 import { inr, inrK, pct, todayIST, toISTDate, fmtDate } from "@/lib/format";
 import { GST_RATE, PNL_GST_RATE_BY_BRAND, RTO_PACKAGING_COST, RTO_FALLBACK_SELLING_PRICE, RTO_FALLBACK_PRODUCT_COST } from "@/lib/constants";
-import { makeOrderCostCalc, findUnmatchedProductCosts, getRentalCosts, getPersonalCosts, getAdvertisingExtras, getAIModelCosts, type ProductCostEntry } from "@/lib/costs";
+import { makeOrderCostCalc, findUnmatchedProductCosts, getRentalCosts, getPersonalCosts, getAdvertisingExtras, getAIModelCosts, getAICallCost, type ProductCostEntry } from "@/lib/costs";
 import { isStoreId } from "@/lib/stores";
 import DateRangePicker from "@/app/components/DateRangePicker";
 import type { ShopifyOrder, SalesAnalytics } from "@/lib/shopify";
@@ -193,6 +193,8 @@ export default function PnLPage() {
   const [earliestOrderDate, setEarliestOrderDate] = useState<string | null>(null);
   const [productCosts, setProductCosts] = useState<ProductCostEntry[]>([]);
   const [settings, setSettings] = useState<Record<string, string>>({});
+  // Answered AI calls per IST day; null = the count could not be loaded.
+  const [aiCallsByDate, setAiCallsByDate] = useState<Record<string, number> | null>({});
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [newOrderId, setNewOrderId] = useState("");
@@ -214,7 +216,7 @@ export default function PnLPage() {
     setLoading(true);
     const s = since ?? "2026-01-01";
     const u = until ?? todayIST();
-    const [od, md, sd, wt, wb, pc, st, ao] = await Promise.all([
+    const [od, md, sd, wt, wb, pc, st, ao, ac] = await Promise.all([
       fetch(`/api/shopify/orders?since=${s}&until=${u}`).then((r) => r.json()),
       fetch(`/api/meta/insights?since=${s}&until=${u}`).then((r) => r.json()),
       fetch("/api/shipmozo/shipments/all").then((r) => r.json()),
@@ -223,6 +225,7 @@ export default function PnLPage() {
       fetch("/api/product-costs").then((r) => r.json()),
       fetch("/api/settings/public").then((r) => r.json()),
       fetch("/api/shopify/orders/all").then((r) => r.json()),
+      fetch("/api/pnl/ai-calls").then((r) => (r.ok ? r.json() : null)).catch(() => null),
     ]);
     setOrders(od.orders ?? []);
     setDaily(md.daily ?? []);
@@ -231,6 +234,7 @@ export default function PnLPage() {
     setWalletBalance(wb && !wb.error ? wb : null);
     setProductCosts(pc.products ?? []);
     setSettings(st ?? {});
+    setAiCallsByDate(ac?.byDate ?? null);
     setAllOrdersByName(new Map((ao.orders ?? []).map((o: { name: string; totalPrice: number; lineItems: { title: string; quantity: number; productId?: string; sku?: string }[] }) => [o.name, { totalPrice: o.totalPrice, lineItems: o.lineItems }])));
     setLoading(false);
   }, []);
@@ -520,7 +524,11 @@ export default function PnLPage() {
 
   const rentalProrated = (rental.total / daysInMonth) * totalDays;
   const personalProrated = (personal.total / daysInMonth) * totalDays;
-  const aiModelsProrated = (aiModels.total / daysInMonth) * totalDays;
+  // Answered AI calls are a per-call charge (OpenAI + Plivo), not pro-rated.
+  const aiCallCost = getAICallCost(settings);
+  const aiCallsInRange = aiCallsByDate ? sumByDateInRange(aiCallsByDate) : 0;
+  const aiCallsTotal = aiCallsInRange * aiCallCost;
+  const aiModelsProrated = (aiModels.total / daysInMonth) * totalDays + aiCallsTotal;
 
   const netProfit = grossProfitAfterAds - rentalProrated - aiModelsProrated;
   const netMargin = netRevenue > 0 ? (netProfit / netRevenue) * 100 : 0;
@@ -544,9 +552,9 @@ export default function PnLPage() {
       store, dates, daysInMonth, orders: filteredOrders,
       metaSpendByDate: Object.fromEntries(filteredDaily.map((d) => [d.date, d.metaSpend])),
       salesByDate: salesAnalytics?.days ?? null,
-      shipments, walletTx, productCosts, settings, orderByName,
+      shipments, walletTx, productCosts, settings, orderByName, aiCallsByDate: aiCallsByDate ?? undefined,
     });
-  }, [store, startDate, endDate, earliestOrderDate, daysInMonth, filteredOrders, filteredDaily, salesAnalytics, shipments, walletTx, productCosts, settings, orderByName]);
+  }, [store, startDate, endDate, earliestOrderDate, daysInMonth, filteredOrders, filteredDaily, salesAnalytics, shipments, walletTx, productCosts, settings, orderByName, aiCallsByDate]);
   const chartData = dailyRows.map((r) => ({ label: fmtDate(r.date, { day: "2-digit", month: "short" }), profit: Math.round(r.profit), revenue: r.netSales }));
 
   const chartInterval = Math.max(0, Math.floor(dailyRows.length / 7));
@@ -691,6 +699,7 @@ export default function PnLPage() {
           <PnLRow label="Claude" value={-(aiModels.claude / daysInMonth * totalDays)} indent={1} muted />
           <PnLRow label="Gemini" value={-(aiModels.gemini / daysInMonth * totalDays)} indent={1} muted />
           <PnLRow label="ChatGPT" value={-(aiModels.chatgpt / daysInMonth * totalDays)} indent={1} muted />
+          <PnLRow label={aiCallsByDate ? `AI Calls (${aiCallsInRange.toLocaleString("en-IN")} answered × ${inr(aiCallCost)})` : "AI Calls (count unavailable)"} value={-aiCallsTotal} indent={1} muted />
           <PnLRow label="Total AI Models (pro-rated)" value={-aiModelsProrated} bold separator />
 
           <div style={{ padding: "16px 24px", background: netProfit >= 0 ? "rgba(15, 153, 96,0.05)" : "rgba(220, 47, 74,0.05)", borderTop: "2px solid " + (netProfit >= 0 ? "#0f9960" : "#dc2f4a") }}>
