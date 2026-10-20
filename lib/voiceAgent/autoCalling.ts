@@ -1,7 +1,7 @@
 import { getDb, mainDb } from "@/lib/db";
 import { listNdrOrders } from "@/app/api/shipmozo/ndr";
 import { getAiCallableOrders, triggerAiConfirmationCall, flagOrderComment, VOICE_AGENT_BRAND } from "./aiCalling";
-import { triggerNdrCall, ndrAiCallDone } from "./ndrCalling";
+import { triggerNdrCall } from "./ndrCalling";
 import { writeWithRetry } from "./dbGuard";
 
 // Scheduled auto-calling (2026-10-17, owner request). Replaces staff pressing
@@ -139,11 +139,15 @@ async function ndrCandidates(): Promise<string[]> {
     .filter((o) => {
       if (!o.order) return false;
       if (!o.orderCreatedAt || new Date(o.orderCreatedAt).getTime() < ageCutoff(MAX_NDR_ORDER_AGE_DAYS)) return false;
-      // Only the AI call result decides (owner, 2026-10-20), same as the NDR
-      // tab's Call All: everyone is called except "Re-delivery agreed" (incl.
-      // "Agreed — confirm day/time") and "Customer refused". Manual badges and
-      // courier tracking (refused / max attempts) no longer skip an order.
-      return !ndrAiCallDone(o.aiCall?.outcome);
+      // Same skips as the NDR tab's Call All (owner, 2026-10-20): AI result
+      // Re-delivery agreed (incl. Agreed — confirm day/time) or Customer
+      // refused, and the manual Call Confirmed / Refused on Call badges (an AI
+      // agree/refuse also sets ndrCallOutcome). Everyone else is called,
+      // Wrong person included. triggerNdrCall() also skips courier-refused and
+      // "Maximum attempts reached" orders (skipCourierRefused).
+      if (o.ndrCallOutcome === "CALL_CONFIRMED" || o.ndrCallOutcome === "REFUSED_ON_CALL") return false;
+      const outcome = o.aiCall?.outcome;
+      return !(outcome === "reattempt" || outcome === "refused");
     })
     .map((o) => o.order as string);
 }
@@ -277,7 +281,7 @@ async function loop(run: AutoCallRun) {
       continue;
     }
 
-    const dial = () => (t.queue === "cod" ? triggerAiConfirmationCall(t.orderName) : triggerNdrCall(t.orderName));
+    const dial = () => (t.queue === "cod" ? triggerAiConfirmationCall(t.orderName) : triggerNdrCall(t.orderName, { skipCourierRefused: true }));
     let result = await dial();
     while (!result.ok && result.reason === "agent_busy") {
       await sleep(BUSY_RETRY_MS);
