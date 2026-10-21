@@ -160,13 +160,13 @@ async function build(): Promise<AgentsSnapshot> {
 
   const [voiceLine, settingRows, callLogs, ndrActions, replyLogs, drafts, inbound, commentLogs, pendingDrafts, flaggedReplies, newComments, replySettings, cases, openActions, logs] = await Promise.all([
     voiceHealth(),
-    mainDb.setting.findMany({ where: { key: { in: ["zyvor:ai_calling_enabled", AUTO_COD_KEY, AUTO_NDR_KEY, "zyvor:ndr_auto_raise_enabled", "zyvor:support_auto_send_status", AUTO_SEND_ALL_KEY] } } }),
+    mainDb.setting.findMany({ where: { key: { in: ["zyvor:ai_calling_enabled", AUTO_COD_KEY, AUTO_NDR_KEY, "zyvor:ndr_auto_raise_enabled", "zyvor:ndr_followup_enabled", "zyvor:support_auto_send_status", AUTO_SEND_ALL_KEY] } } }),
     db.voiceAgentLog.findMany({
       where: { brand: BRAND, createdAt: { gte: since }, endpoint: { in: ["trigger-call", "ndr-trigger-call", "ndr-call-webhook", ...CALL_RESULT_ENDPOINTS] } },
       select: { endpoint: true, orderId: true, outcome: true, resultOk: true, createdAt: true },
       orderBy: { createdAt: "asc" },
     }),
-    db.ndrAction.findMany({ where: { brand: BRAND, action: "REATTEMPT", createdAt: { gte: since } }, select: { orderId: true, status: true, createdAt: true } }),
+    db.ndrAction.findMany({ where: { brand: BRAND, action: { in: ["REATTEMPT", "FOLLOW_UP"] }, createdAt: { gte: since } }, select: { orderId: true, action: true, status: true, createdAt: true } }),
     db.ndrAutoReplyLog.findMany({ where: { brand: BRAND, createdAt: { gte: since } }, select: { orderName: true, category: true, action: true, createdAt: true } }),
     db.supportEmailDraft.findMany({ where: { brand: BRAND, OR: [{ createdAt: { gte: since } }, { sentAt: { gte: since } }] }, select: { subject: true, status: true, createdBy: true, approvedBy: true, createdAt: true, sentAt: true } }),
     db.supportEmail.findMany({ where: { brand: BRAND, direction: "in", createdAt: { gte: since } }, select: { category: true, subject: true, createdAt: true } }),
@@ -179,6 +179,7 @@ async function build(): Promise<AgentsSnapshot> {
     db.supportCase.count({ where: { brand: BRAND, actionStatus: "open" } }),
     Promise.all([
       lastLogLine("ndr-auto-raise.log", /^ndr auto-raise:/),
+      lastLogLine("ndr-ticket-followup.log", /^ndr follow-up:/),
       lastLogLine("ndr-auto-reply.log", /^auto-reply pass:/),
       lastLogLine("support-email-sync.log", /^support email sync:/),
       lastLogLine("ad-comments-sync-zyvor.log", /^comments sync:/),
@@ -272,6 +273,12 @@ async function build(): Promise<AgentsSnapshot> {
 
   // ── cron agents ────────────────────────────────────────────────────────
   for (const a of ndrActions) {
+    if (a.action === "FOLLOW_UP") {
+      feed.push(a.status === "COMMENT_POSTED"
+        ? { at: a.createdAt.toISOString(), agent: "ndr-follower", kind: "good", text: `Followed up ${a.orderId}'s quiet ticket` }
+        : { at: a.createdAt.toISOString(), agent: "ndr-follower", kind: "bad", text: `Follow-up on ${a.orderId}'s ticket failed` });
+      continue;
+    }
     if (a.status !== "TICKET_RAISED") continue;
     feed.push({ at: a.createdAt.toISOString(), agent: "ndr-raiser", kind: "good", text: `Raised a reattempt ticket for ${a.orderId}` });
   }
@@ -321,7 +328,7 @@ async function build(): Promise<AgentsSnapshot> {
     if (c.decision === "accepted") caseStats.accepted++;
   }
 
-  const [raiseLog, replyLog, inboxLog, commentLog] = logs;
+  const [raiseLog, followLog, replyLog, inboxLog, commentLog] = logs;
   function cronAgent(id: PulseAgentId, meta: { name: string; role: string; schedule: string; next: string | null; log: Awaited<ReturnType<typeof lastLogLine>>; logKeys: [string, string][] }): AgentStatus {
     const pulse = getAgentPulse(id);
     const lastRun = pulse.lastRun
@@ -347,6 +354,11 @@ async function build(): Promise<AgentsSnapshot> {
   const raiser = cronAgent("ndr-raiser", { name: "Ticket Raiser", role: "Opens a reattempt ticket for every fresh NDR", schedule: "Every 15 min", next: nextCronRun(now, everyN(15, 9), 15), log: raiseLog, logKeys: [["checked", "checked"], ["raised", "raised"], ["failed", "failed"]] });
   raiser.today = [{ label: "Tickets raised", value: todayCount("ndr-raiser"), tone: "good" }];
   if (setting("zyvor:ndr_auto_raise_enabled") === "false") Object.assign(raiser, { state: "off", nextWakeAt: null, note: "Switched off (zyvor:ndr_auto_raise_enabled)" });
+
+  // ndr-ticket-followup-cron.mjs: `30 5 * * *` + sleep 25 (11:00 IST).
+  const follower = cronAgent("ndr-follower", { name: "Ticket Follow-up", role: "Chases quiet tickets of NDR orders the customer agreed to on a call", schedule: "Daily 11:00", next: nextCronRun(now, (t) => t.getUTCHours() === 5 && t.getUTCMinutes() === 30, 25), log: followLog, logKeys: [["agreed", "agreed"], ["posted", "followed up"], ["failed", "failed"]] });
+  follower.today = [{ label: "Followed up", value: todayCount("ndr-follower", (e) => e.kind === "good"), tone: "good" }, { label: "Failed", value: todayCount("ndr-follower", (e) => e.kind === "bad"), tone: "bad" }];
+  if (setting("zyvor:ndr_followup_enabled") === "false") Object.assign(follower, { state: "off", nextWakeAt: null, note: "Switched off (zyvor:ndr_followup_enabled)" });
 
   const replier = cronAgent("ndr-replier", { name: "Ticket Replier", role: "Reads courier NDR reasons and answers the ticket", schedule: "Every 5 min", next: nextCronRun(now, everyN(5, 1), 20), log: replyLog, logKeys: [["checked", "checked"], ["replied", "replied"], ["flagged", "flagged"], ["errors", "errors"]] });
   replier.today = [{ label: "Replied", value: todayCount("ndr-replier", (e) => e.kind === "good"), tone: "good" }, { label: "Flagged", value: flaggedReplies, tone: "warn" }];
@@ -391,7 +403,7 @@ async function build(): Promise<AgentsSnapshot> {
   return {
     generatedAt: now.toISOString(),
     voiceLine,
-    agents: [caller("cod"), caller("ndr"), raiser, replier, inbox, orderDesk, inspector, writer, social],
+    agents: [caller("cod"), caller("ndr"), raiser, follower, replier, inbox, orderDesk, inspector, writer, social],
     feed: feed.slice(0, 60),
   };
 }
