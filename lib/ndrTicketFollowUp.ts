@@ -14,14 +14,15 @@ import { listNdrOrders, fetchNdrTrackingBulk, fetchTicketConversation, sendTicke
 // with no message for QUIET_MS, post a comment that repeats what the
 // customer said on the call and asks for the re-attempt date. It keeps
 // going daily until the order leaves the NDR list or the ticket closes.
-// Plain facts from the DB, no AI. Skipped like auto-raise: courier says
-// refused, "Maximum attempts reached" (#3897), orders over MAX_ORDER_AGE_DAYS.
+// Plain facts from the DB, no AI. Skipped: courier says refused, "Maximum
+// attempts reached" (#3897), refused on call. No age limit (owner,
+// 2026-10-21: "follow on ticket till delivered"), like the NDR calls. If
+// Shipmozo closes the ticket, auto-raise opens a new one and this picks it up.
 // Each comment is an NdrAction row (action FOLLOW_UP).
 // Kill switch: Setting("zyvor:ndr_followup_enabled") = "false" (mainDb).
 
 const STORE = "zyvor" as const;
 const ENABLED_KEY = "zyvor:ndr_followup_enabled";
-const MAX_ORDER_AGE_DAYS = 21;
 // Under 24h so a daily run is not pushed a day later by our own comment
 // from yesterday's run landing a few seconds later in the minute.
 const QUIET_MS = 20 * 3_600_000;
@@ -61,18 +62,28 @@ function istIsoDate(ms: number): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms));
 }
 
-// Agreed on a call: AI re-delivery agreed and posted to the courier (a
-// day/time mismatch posts nothing and needs staff, see ndrCalling.ts), or
-// the NDR Call badge says Call Confirmed (staff, or set by the AI call).
-function agreedCall(o: NdrOrder): { at: number; ai: boolean } | null {
+type AgreedCall = { at: number; ai: boolean; dayTimeConfirmed: boolean };
+
+// Agreed on a call: AI re-delivery agreed, or the NDR Call badge says Call
+// Confirmed (staff, or set by the AI call). "Agreed — confirm day/time"
+// (the transcript check confirmed the agreement but not the recorded day or
+// time, so ndrCalling.ts posted nothing) counts as agreed too (owner,
+// 2026-10-21); its comment leaves out the unconfirmed day and time.
+// Dry-run calls never reached the courier and don't count.
+function agreedCall(o: NdrOrder): AgreedCall | null {
   const ai = o.aiCall;
-  const aiAgreed = ai?.status === "DONE" && ai.outcome === "reattempt" && !!ai.lastCalledAt && !/^(DRY RUN — )?Nothing posted/.test(ai.ticketAction ?? "");
-  if (aiAgreed) return { at: new Date(ai!.lastCalledAt!).getTime(), ai: true };
-  if (o.ndrCallOutcome === "CALL_CONFIRMED" && o.ndrCallAt) return { at: new Date(o.ndrCallAt).getTime(), ai: false };
+  const action = ai?.ticketAction ?? "";
+  if (ai?.status === "DONE" && ai.outcome === "reattempt" && ai.lastCalledAt && !action.startsWith("DRY RUN")) {
+    const dayTimeUnconfirmed = action.startsWith("Nothing posted — the recorded");
+    if (!action.startsWith("Nothing posted") || dayTimeUnconfirmed) {
+      return { at: new Date(ai.lastCalledAt).getTime(), ai: true, dayTimeConfirmed: !dayTimeUnconfirmed };
+    }
+  }
+  if (o.ndrCallOutcome === "CALL_CONFIRMED" && o.ndrCallAt) return { at: new Date(o.ndrCallAt).getTime(), ai: false, dayTimeConfirmed: false };
   return null;
 }
 
-export function buildFollowUpComment(o: NdrOrder, call: { at: number; ai: boolean }, info: {
+export function buildFollowUpComment(o: NdrOrder, call: AgreedCall, info: {
   lastScan: { status: string | null; date: string | null; time: string | null } | null;
   lastMessageAt: string | null;
   followUpNo: number;
@@ -85,7 +96,7 @@ export function buildFollowUpComment(o: NdrOrder, call: { at: number; ai: boolea
   } else {
     lines.push(`Follow-up: the customer was contacted by phone on ${istDate(call.at)} and confirmed re-delivery at the same address.`);
   }
-  if (ai?.preferredDate) {
+  if (ai?.preferredDate && call.dayTimeConfirmed) {
     const [y, m, d] = ai.preferredDate.split("-").map(Number);
     const when = [istDate(Date.UTC(y, m - 1, d, 6, 30)), ai.preferredTime].filter(Boolean).join(", ");
     lines.push(`Preferred delivery given by the customer: ${when}${ai.preferredDate < istIsoDate(info.now) ? " (this date has passed)" : ""}.`);
@@ -110,9 +121,8 @@ export async function runNdrTicketFollowUp(opts: { dryRun?: boolean; only?: stri
   if (!list.ok) return { ...result, ok: false, error: `NDR list unavailable: ${list.error ?? "unknown error"}` };
   const skip = (why: string) => { result.skipped[why] = (result.skipped[why] ?? 0) + 1; };
   const now = Date.now();
-  const minCreated = now - MAX_ORDER_AGE_DAYS * 86_400_000;
 
-  const candidates: { o: NdrOrder; call: { at: number; ai: boolean } }[] = [];
+  const candidates: { o: NdrOrder; call: AgreedCall }[] = [];
   for (const o of list.orders) {
     if (opts.only && !opts.only.includes(o.order ?? "")) continue;
     result.checked++;
@@ -121,7 +131,6 @@ export async function runNdrTicketFollowUp(opts: { dryRun?: boolean; only?: stri
     result.agreed++;
     if (!o.order || !o.awb) { skip("no order/AWB"); continue; }
     if (!o.ticketId) { skip("no open ticket"); continue; }
-    if (!o.orderCreatedAt || new Date(o.orderCreatedAt).getTime() < minCreated) { skip("too old"); continue; }
     if (o.ndrCallOutcome === "REFUSED_ON_CALL" || o.aiCall?.outcome === "refused") { skip("refused on call"); continue; }
     candidates.push({ o, call });
   }
