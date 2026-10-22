@@ -260,7 +260,11 @@ async function dismissModals(pg) {
 }
 
 let ctx = null;
-let page = null; // kept only for /health isLoggedIn check
+let page = null; // first tab; parked on about:blank once login is checked
+// Login state for /health, set at boot and by every composer wait. The idle
+// chatgpt.com tab kept one renderer at ~80% CPU on this 1-vCPU box (animated
+// home-page promo, 2026-10-22), so the tab is no longer left on chatgpt.com.
+let loggedIn = false;
 let _browserInitPromise = null; // guards against parallel ensureBrowser() races
 const seenImageKeys = new Set(); // skip image URLs already captured in prior generations
 
@@ -296,15 +300,17 @@ async function ensureBrowser() {
       await page.goto(URL, { waitUntil: "domcontentloaded" });
       await sleep(2000);
       await recoverIfBroken(page).catch(() => {});
-      console.log("[chatgpt-worker] browser ready");
+      loggedIn = !!(await page.waitForSelector(SEL.editor, { timeout: 75_000 }).catch(() => null));
+      // Park the tab. To log in over noVNC, open chatgpt.com in this tab.
+      await page.goto("about:blank").catch(() => {});
+      console.log(`[chatgpt-worker] browser ready (loggedIn: ${loggedIn})`);
     })();
   }
   await _browserInitPromise;
 }
 
 async function isLoggedIn() {
-  if (!page) return false;
-  return !!(await page.$(SEL.editor));
+  return loggedIn;
 }
 
 // Detect and recover from "Content failed to load / Try again" error state.
@@ -337,9 +343,10 @@ async function gotoAndWaitForComposer(pg, retries = 3) {
     await sleep(2000);
     await recoverIfBroken(pg);
     const found = await pg.waitForSelector(SEL.editor, { timeout: 75_000 }).catch(() => null);
-    if (found) return;
+    if (found) { loggedIn = true; return; }
     console.log(`[chatgpt-worker] composer not found, retry ${i + 1}/${retries}…`);
   }
+  loggedIn = false;
   throw new Error(`ChatGPT composer never appeared after ${retries} page loads — check login (noVNC) or chatgpt.com selectors`);
 }
 
