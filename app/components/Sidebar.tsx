@@ -52,6 +52,18 @@ const NAV: { href: string; label: string; module: ModuleKey; icon: React.ReactNo
     ),
   },
   {
+    href: "/diagnosis",
+    module: "diagnosis",
+    label: "Diagnosis",
+    icon: (
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="11" cy="11" r="7" />
+        <path d="m21 21-4.3-4.3" />
+        <path d="M8 11h2l1-2 1.5 4 1-2H15" />
+      </svg>
+    ),
+  },
+  {
     href: "/support",
     module: "support",
     label: "Customer Support",
@@ -188,7 +200,7 @@ const AI_AGENTS_ICON = (
 // Menu order (owner's choice, 2026-09-25). Items a user can't see are simply
 // skipped; anything not listed goes to the end in its original order.
 const NAV_ORDER = [
-  "/", "/pnl", "/shipping", "/ai-calling", "/ai-agents", "/meta", "/analytics", "/support", "/inventory",
+  "/", "/pnl", "/shipping", "/ai-calling", "/ai-agents", "/meta", "/analytics", "/diagnosis", "/support", "/inventory",
   "/whatsapp", "/prompt", "/automation-shopify", "/expenses", "/my-account",
   "/system-users", "/settings",
 ];

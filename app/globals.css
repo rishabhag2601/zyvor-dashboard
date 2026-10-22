@@ -23,6 +23,7 @@
    don't carry this class. */
 @media (max-width: 700px) {
   .grid-stack-mobile { grid-template-columns: 1fr !important; }
+  .grid-2-mobile { grid-template-columns: 1fr 1fr !important; }
 }
 
 :root {

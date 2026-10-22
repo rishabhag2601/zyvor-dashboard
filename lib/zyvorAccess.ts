@@ -9,6 +9,7 @@ export const PAGE_MODULE_MAP: Record<string, ModuleKey> = {
   "/pnl": "pnl",
   "/meta": "meta",
   "/analytics": "analytics", // product sales speed (2026-09-25)
+  "/diagnosis": "diagnosis", // one product's profit, RTO, payment mix and trend (2026-10-22)
   "/support": "support", // Customer Support: email inbox + AI reply drafts; its Ad Comments tab still needs "meta" (API rule below)
   "/comments": "meta", // old Ad Comments URL, now redirects to /support?tab=comments
   "/inventory": "inventory",
@@ -69,6 +70,7 @@ export const API_RULES: ApiRule[] = [
   { prefix: "/api/sync/meta", modules: ["today", "meta"] },
   { prefix: "/api/meta", modules: ["today", "meta"] },
   { prefix: "/api/analytics", modules: ["analytics"] },
+  { prefix: "/api/diagnosis", modules: ["diagnosis"] },
   { prefix: "/api/ad-comments", modules: ["meta"] },
   // Customer Support email: reads customer mail, sends approved replies.
   { prefix: "/api/support", modules: ["support"] },
