@@ -140,12 +140,41 @@ export async function saveAdSetsForProduct(brand: StoreId, productKey: string, a
 }
 
 // An ad set is auto-matched when its cleaned name (2+ words) appears inside
-// the product title, or the title inside the ad set name.
+// the product title, or the title inside the ad set name, or (looseMatches
+// below) it fits this product's title loosely and no other product's. An ad
+// set that matches another product too is never auto-matched.
 function autoMatches(adSetName: string, title: string): boolean {
   const a = normAdSet(adSetName);
   const t = normAdSet(title);
   if (!a || a.split(" ").length < 2) return false;
   return t.includes(a) || a.includes(t);
+}
+
+// Looser match for ad sets named with a typo or a shortened title
+// ("Classic hemetite bracelet", "Classic Wooden Stretch Bracelet" for
+// "Classic Hematite & Wooden Stretch Bracelet"): every meaningful word of the
+// ad set is in the title, in any order, allowing one wrong letter in words of
+// 5+ letters. Generic names ("Signet Ring", "rope chain") fit many products,
+// so the caller uses this only when the ad set fits no other product.
+const LOOSE_STOP = new Set(["and", "for", "men", "mens", "s", "the", "of", "with", "adset", "ad", "set", "copy"]);
+function editDistance(a: string, b: string): number {
+  const d = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = d[0];
+    d[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const tmp = d[j];
+      d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = tmp;
+    }
+  }
+  return d[b.length];
+}
+function looseMatches(adSetName: string, title: string): boolean {
+  const words = normAdSet(adSetName).split(" ").filter((w) => w && !LOOSE_STOP.has(w));
+  if (words.length < 2) return false;
+  const tw = normAdSet(title).split(" ");
+  return words.every((w) => tw.some((x) => x === w || (w.length >= 5 && x.length >= 5 && editDistance(w, x) <= 1)));
 }
 
 // ── Diagnosis ───────────────────────────────────────────────────────────────
@@ -305,7 +334,14 @@ export async function diagnoseProduct(brand: StoreId, productKey: string, since:
     if (a.date > e.lastDate) e.lastDate = a.date;
     adSetAgg.set(a.adSetName, e);
   }
-  const autoSet = new Set([...adSetAgg.keys()].filter((n) => autoMatches(n, title)));
+  // An ad set that fits several products ("Signet Ring", "rope chain") is
+  // left for the owner to tick, so its spend is not counted in each of them.
+  const otherTitles = products.filter((p) => `p:${p.id}` !== productKey).map((p) => p.title);
+  const autoSet = new Set([...adSetAgg.keys()].filter((n) => {
+    if (otherTitles.some((o) => autoMatches(n, o))) return false;
+    if (autoMatches(n, title)) return true;
+    return looseMatches(n, title) && !otherTitles.some((o) => looseMatches(n, o));
+  }));
   const selected = new Set(saved ?? [...autoSet]);
 
   // Per-day buckets across the range (capped at the product's first order).

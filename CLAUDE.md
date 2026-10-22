@@ -109,7 +109,7 @@ CLAUDE.md holds only current facts and rules. The full history lives in these fi
 
 ## Diagnosis (2026-10-22)
 
-- `/diagnosis` (RBAC module `diagnosis`, all brands): one product's orders, outcomes (delivered / RTO / cancelled / open), COD vs prepaid, costs, ads, AI calls, profit, expected profit of open orders, weekly trend, RTO by state and courier. Logic in `lib/diagnosis.ts` (rules in its header comment), API `/api/diagnosis`. Ad spend = the Meta ad sets mapped to the product: auto-matched by name, or the owner's choice in `Setting("{brand}:diagnosis_adsets")` (mainDb, JSON map product key → ad set names). Keep its formulas in line with the P&L page (passbook RTO, `TXN_FEE_RATE`, `PNL_GST_RATE_BY_BRAND`, `RTO_PACKAGING_COST`, `getAICallCost()`).
+- `/diagnosis` (RBAC module `diagnosis`, all brands): one product's orders, outcomes (delivered / RTO / cancelled / open), COD vs prepaid, costs, ads, AI calls, profit, expected profit of open orders, weekly trend, RTO by state and courier. Logic in `lib/diagnosis.ts` (rules in its header comment), API `/api/diagnosis`. Ad spend = the Meta ad sets mapped to the product: auto-matched by name (exact, or loose word match with typo tolerance; never an ad set that fits two products), or the owner's choice in `Setting("{brand}:diagnosis_adsets")` (mainDb, JSON map product key → ad set names). Keep its formulas in line with the P&L page (passbook RTO, `TXN_FEE_RATE`, `PNL_GST_RATE_BY_BRAND`, `RTO_PACKAGING_COST`, `getAICallCost()`).
 
 ## Customer Support (Zyvor-only, 2026-10-03)
 
