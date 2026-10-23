@@ -419,6 +419,7 @@ class EndCallState:
         # transcript has arrived for their latest turn. confirm_order and
         # end_call("confirmed") check them, see is_question_not_yes().
         self.customer_text = ""
+        self.no_yes_refusals = 0  # see _customer_words_if_question
         self.customer_text_ready = asyncio.Event()
         self.customer_text_ready.set()
 
@@ -526,8 +527,36 @@ def is_no_not_yes(text: str) -> bool:
     return says_no and not _YES_WORDS.search(t)
 
 
+# Yes-word guard (2026-10-23, #4285): the customer said only "तो" and the
+# model confirmed. Past confirms in the logs also fired on "बोलो", "नमस्कार",
+# "मतलब", "आप", "Hi", "Thanks" and "कैंसल कर दोकलो". A confirm now needs a
+# yes-word, in _YES_WORDS or the wider list below (common garbled forms of
+# "confirm" / "theek" and regional yeses). Without one it is refused, at most
+# NO_YES_MAX_REFUSALS times per call, so a yes in a language or garbling this
+# list misses can't loop forever; the dashboard's transcript check is still
+# the backstop. A cancel word always refuses: "कर दो" in "कैंसल कर दो" is not a yes.
+_MORE_YES_WORDS = re.compile(
+    r"(जी|जीं|यप|यप्प|कम्फ|कनफ|कन्फ|कोंफ|कॉन्फ|टीक|प्लीज़|प्लीज|"
+    r"ഉവ്വ്|അതെ|ശരി|ஆமா|ஆம்|சரி|అవును|సరే|ಹೌದು|ಸರಿ|হ্যাঁ|হ্যা|ঠিক|હા|બરાબર|ਹਾਂ|ਠੀਕ|ହଁ|ଠିକ|"
+    r"\b(?:ji|jee|yup|yea|ya|please|done|right|correct|go ahead|sheri|shari|athe|aama|aam|sari|avunu|sare|"
+    r"haudu|hyan|thik ache|ho)\b)",
+    re.IGNORECASE,
+)
+_CANCEL_WORDS = re.compile(r"(कैंसल|कैन्सल|केंसल|रद्द|\b(?:cancel|cancelled|cancle)\b)", re.IGNORECASE)
+NO_YES_MAX_REFUSALS = 2
+
+
+def has_yes_word(text: str) -> bool:
+    return bool(_YES_WORDS.search(text) or _MORE_YES_WORDS.search(text))
+
+
+def says_cancel(text: str) -> bool:
+    return bool(_CANCEL_WORDS.search(text or ""))
+
+
 async def _customer_words_if_question(state: EndCallState) -> str | None:
-    """The customer's latest words if they are a question and not a yes.
+    """The customer's latest words if they are a question, a no, a cancel, or
+    hold no yes-word (see has_yes_word).
     Their live transcript usually lands within a few ms of the tool call
     (#3523: 6ms), so wait for it briefly rather than check stale text."""
     try:
@@ -535,7 +564,13 @@ async def _customer_words_if_question(state: EndCallState) -> str | None:
     except asyncio.TimeoutError:
         logger.info("[confirm-guard] customer transcript not in yet — checking the previous words")
     text = state.customer_text
-    return text if is_question_not_yes(text) or is_no_not_yes(text) else None
+    if is_question_not_yes(text) or is_no_not_yes(text) or says_cancel(text):
+        return text
+    if text.strip() and not has_yes_word(text) and state.no_yes_refusals < NO_YES_MAX_REFUSALS:
+        state.no_yes_refusals += 1
+        logger.info(f"[confirm-guard] no yes-word in {text!r} (refusal {state.no_yes_refusals})")
+        return text
+    return None
 
 
 def _not_a_yes_result(words: str) -> dict:
@@ -544,7 +579,8 @@ def _not_a_yes_result(words: str) -> dict:
         "error": "not_confirmed",
         "next": (
             f"NOT confirmed. The customer's last words were not a yes: \"{words}\". The customer has not heard "
-            "anything from you since. If they asked a question, answer it briefly in their language (for \"kaun sa "
+            "anything from you since. If you could not make out a clear answer, ask again in fresh, simpler words "
+            "whether to confirm the order. If they asked a question, answer it briefly in their language (for \"kaun sa "
             "order?\" / \"which order?\": the item they ordered from Zyvor and its COD amount, from your call details), then ask "
             "again in fresh words whether to confirm it. If they said no, gently find out what they mean, exactly as "
             "your instructions say for a \"nahi\". Do not say the order is confirmed. Then stop and wait."
