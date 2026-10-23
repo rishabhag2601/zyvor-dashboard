@@ -738,6 +738,7 @@ class BotSpeakingTracker(FrameProcessor):
         self.last_activity = time.monotonic()
         self.user_spoke = False  # set on the customer's first turn
         self.stopped_at = 0.0  # monotonic time bot audio last stopped
+        self.customer_at = 0.0  # monotonic time of the customer's last turn edge / transcript
 
     def touch(self) -> None:
         self.last_activity = time.monotonic()
@@ -852,6 +853,91 @@ async def _vad_stall_watchdog(state: EndCallState, tracker: BotSpeakingTracker,
             continue
         await llm.recover_stalled_turn(f"{voiced:.1f}s of customer speech with no OpenAI turn")
         tracker.touch()
+
+
+# Customer-silence close (owner, 2026-10-23, #4285): Simran confirmed the
+# order, asked "Kya aap kuch aur poochna chahenge?", and the customer never
+# answered. The line sat silent for the full 60s DEAD_AIR_SECS window, which
+# was ~60s of a 93s billed call. Now, once the customer has spoken at least
+# once: if Simran finished her line and nobody (customer, OpenAI, our own
+# level check) has done anything for SILENCE_NUDGE_SECS, she checks once
+# whether they are there. If they are still silent SILENCE_GOODBYE_SECS later,
+# she says a short thank-you goodbye and the call ends. Once the order is
+# confirmed there is nothing left to wait for, so she skips the check and
+# goes straight to the goodbye. The model picks end_call's outcome, so every
+# confirm / cancel / NDR guard still applies; silence is never a yes.
+SILENCE_NUDGE_SECS = float(os.getenv("SILENCE_NUDGE_SECS", "4.0"))
+SILENCE_GOODBYE_SECS = float(os.getenv("SILENCE_GOODBYE_SECS", "4.0"))
+SILENCE_MAX_NUDGES = 2  # per call; each one needs the customer to speak in between
+SILENCE_VOICE_SECS = 0.4  # this much locally heard speech counts as the customer talking
+SILENCE_GOODBYE_DEADLINE_SECS = 20.0  # hang up anyway if the goodbye never comes
+
+SILENCE_NUDGE_NOTE = (
+    "\n\n# RIGHT NOW\nThe customer has been silent for a few seconds since your last line. Check they are still "
+    "there with one very short line in their current language — Hindi like \"Hello, kya aap mujhe sun pa rahe "
+    "hain?\", English \"Hello, can you hear me?\". Nothing else, no goodbye. Then stop and wait."
+)
+SILENCE_GOODBYE_NOTE = (
+    "\n\n# RIGHT NOW\nThe customer has gone silent and is not answering. End the call now: say one short warm "
+    "thank-you goodbye in their current language — Hindi like \"Koi baat nahi, aapka samay dene ke liye "
+    "dhanyavaad, aapka din shubh ho\", English \"No problem, thank you so much for your time, have a lovely "
+    "day\" — ask nothing, and call end_call with the outcome the conversation so far supports. Silence is never "
+    "a yes, an agreement or a cancel: if the customer had not clearly said it before going silent, the outcome "
+    "is \"unclear\"."
+)
+
+
+async def _silence_watchdog(worker_holder: dict, call_uuid: str | None, state: EndCallState,
+                            tracker: BotSpeakingTracker, llm: "PrewarmableRealtimeLLMService",
+                            recorder: CustomerAudioRecorder) -> None:
+    await tracker.first_turn_done.wait()
+    nudged_at = 0.0  # Simran's last "are you there?"; 0 = none since the customer last spoke
+    nudges = 0
+    while not state.ended:
+        await asyncio.sleep(0.5)
+        if (state.ending or not tracker.user_spoke or tracker.speaking or llm.customer_speaking
+                or llm.screening_on_hold or llm.retry_pending or llm._tool_output_pending()
+                or llm.fatal_error or llm.connection_lost):
+            continue
+        if tracker.customer_at > nudged_at:
+            nudged_at = 0.0  # they answered the check, start over
+        # Only count silence after Simran's own line: a gap after the
+        # customer spoke is OpenAI preparing a reply, not the customer.
+        if tracker.stopped_at <= tracker.customer_at:
+            continue
+        since = max(tracker.stopped_at, llm.last_event_at, nudged_at)
+        voiced, _ = recorder.voiced_after(since)
+        if voiced >= SILENCE_VOICE_SECS:
+            continue  # they are saying something; the stall watchdog handles a lost turn
+        silent = time.monotonic() - since
+        if not nudged_at and not state.confirmed and nudges < SILENCE_MAX_NUDGES:
+            if silent < SILENCE_NUDGE_SECS:
+                continue
+            nudges += 1
+            nudged_at = time.monotonic()
+            logger.info(f"[silence] customer silent {silent:.1f}s after Simran's line — asking if they are there")
+            await llm.send_client_event(realtime_events.ResponseCreateEvent(
+                response=realtime_events.ResponseProperties(instructions=llm.base_instructions + SILENCE_NUDGE_NOTE),
+            ))
+            continue
+        if silent < SILENCE_GOODBYE_SECS:
+            continue
+        logger.info(f"[silence] customer silent {silent:.1f}s ({'confirmed' if state.confirmed else 'after a check'}) "
+                    "— saying goodbye and ending the call")
+        state.note = f"customer silent for {silent:.0f}s; agent said goodbye"
+        await llm.send_client_event(realtime_events.ResponseCreateEvent(
+            response=realtime_events.ResponseProperties(instructions=llm.base_instructions + SILENCE_GOODBYE_NOTE),
+        ))
+        # The goodbye normally ends the call through end_call or the
+        # warm-goodbye check in on_assistant_turn_stopped. If it never comes,
+        # don't fall back to the 60s dead-air timer.
+        deadline = time.monotonic() + SILENCE_GOODBYE_DEADLINE_SECS
+        while not state.ended and (time.monotonic() < deadline or tracker.speaking):
+            await asyncio.sleep(0.5)
+        if not state.ended:
+            logger.warning("[silence] goodbye never ended the call — hanging up")
+            await _finish_call(worker_holder.get("worker"), call_uuid, state)
+        return
 
 
 async def _unpause_audio_input_after_greeting(llm: OpenAIRealtimeLLMService, tracker: BotSpeakingTracker) -> None:
@@ -1526,6 +1612,7 @@ async def run_bot(
         # AudioInput.transcription to be set above; without it this fires
         # with empty content since there's no STT running on the input side.
         speaking_tracker.touch()
+        speaking_tracker.customer_at = time.monotonic()
         logger.info(f"user: {message.content}")
         end_call_state.customer_text = message.content or ""
         end_call_state.customer_text_ready.set()
@@ -1582,6 +1669,7 @@ async def run_bot(
     asyncio.create_task(_end_call_fallback_watchdog(worker_holder, call_uuid, end_call_state, speaking_tracker, llm))
     asyncio.create_task(_dead_air_watchdog(worker_holder, call_uuid, end_call_state, speaking_tracker, llm))
     asyncio.create_task(_vad_stall_watchdog(end_call_state, speaking_tracker, llm, customer_audio))
+    asyncio.create_task(_silence_watchdog(worker_holder, call_uuid, end_call_state, speaking_tracker, llm, customer_audio))
 
     # A customer turn starting or stopping is activity too — but a turn that
     # starts and never stops (the 70aa4625 case) must still time out, so
@@ -1590,10 +1678,12 @@ async def run_bot(
     async def on_user_turn_started(aggregator, strategy):
         speaking_tracker.user_spoke = True
         speaking_tracker.touch()
+        speaking_tracker.customer_at = time.monotonic()
 
     @user_aggregator.event_handler("on_user_turn_stopped")
     async def on_user_turn_stopped(aggregator, strategy, message):
         speaking_tracker.touch()
+        speaking_tracker.customer_at = time.monotonic()
         end_call_state.customer_text_ready.clear()  # this turn's transcript is on its way
         await screening.on_speech_stopped()
 
