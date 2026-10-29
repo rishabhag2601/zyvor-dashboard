@@ -79,7 +79,11 @@ async function lastAssistantText(pg) {
 // Fallback for the same UI text when claude.ai renders it without the
 // classes removed above (seen 2026-10-29: "Claude responded: PONG\n\nPONG\n\njust now").
 function cleanReply(text) {
-  let t = text.replace(/^\s*Claude responded:\s*/i, "");
+  // Zero-width characters from the page survive String.trim() (seen as
+  // "PONG\n\n\n\n\n\n" after the label was removed), so drop them first.
+  let t = text.replace(/[\u200B-\u200D\u2060\uFEFF\u00A0]/g, (c) => (c === "\u00A0" ? " " : ""));
+  t = t.replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n");
+  t = t.replace(/^\s*Claude responded:\s*/i, "");
   t = t.replace(/\n\s*(?:just now|\d+\s+(?:seconds?|minutes?|hours?)\s+ago)\s*$/i, "");
   t = t.trim();
   // The label repeats the reply, so a doubled first paragraph is one reply.
