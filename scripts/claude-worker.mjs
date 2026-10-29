@@ -79,16 +79,20 @@ async function isStreaming(pg) {
 }
 
 let ctx = null;
-let page = null; // kept only for /health isLoggedIn check
+let page = null; // first tab; parked on about:blank once login is checked
+// Login state for /health, set at boot and by every composer wait. An idle
+// claude.ai tab would keep a renderer busy on this 1-vCPU box (the ChatGPT
+// worker's idle tab sat at ~80% CPU), so the first tab is parked instead.
+let loggedIn = false;
 let _browserInitPromise = null;
 
 async function ensureBrowser() {
   if (ctx) return;
   if (!_browserInitPromise) {
     _browserInitPromise = (async () => {
-      if (!existsSync(PROFILE)) {
-        throw new Error(`profile dir '${PROFILE}' missing — run scripts/claude-login.mjs first`);
-      }
+      // A missing profile is created empty: log in over noVNC (open claude.ai
+      // in the parked tab), as with the ChatGPT worker.
+      if (!existsSync(PROFILE)) console.log(`[claude-worker] profile '${PROFILE}' missing — starting logged out`);
       console.log("[claude-worker] launching browser…");
       ctx = await chromium.launchPersistentContext(PROFILE, {
         headless: false,
@@ -96,17 +100,18 @@ async function ensureBrowser() {
         args: ["--disable-blink-features=AutomationControlled", "--no-sandbox", "--hide-crash-restore-bubble"],
       });
       page = ctx.pages()[0] || (await ctx.newPage());
-      await page.goto(URL, { waitUntil: "domcontentloaded" });
-      await sleep(2000);
-      console.log("[claude-worker] browser ready");
+      await page.goto(URL, { waitUntil: "domcontentloaded" }).catch(() => {});
+      loggedIn = !!(await page.waitForSelector(SEL.editor, { timeout: 75_000 }).catch(() => null));
+      // Park the tab. To log in over noVNC, open claude.ai in this tab.
+      await page.goto("about:blank").catch(() => {});
+      console.log(`[claude-worker] browser ready (loggedIn: ${loggedIn})`);
     })();
   }
   await _browserInitPromise;
 }
 
 async function isLoggedIn() {
-  if (!page) return false;
-  return !!(await page.$(SEL.editor));
+  return loggedIn;
 }
 
 async function gotoAndWaitForComposer(pg, retries = 3) {
@@ -114,9 +119,10 @@ async function gotoAndWaitForComposer(pg, retries = 3) {
     await pg.goto(URL, { waitUntil: "domcontentloaded" });
     await sleep(2000);
     const found = await pg.waitForSelector(SEL.editor, { timeout: 20_000 }).catch(() => null);
-    if (found) return;
+    if (found) { loggedIn = true; return; }
     console.log(`[claude-worker] composer not found, retry ${i + 1}/${retries}…`);
   }
+  loggedIn = false;
   throw new Error("not logged into claude.ai (composer never appeared) — run claude-login.mjs, or SEL_EDITOR needs updating");
 }
 
@@ -280,7 +286,6 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, BIND, () => {
   console.log(`[claude-worker] listening on http://${BIND}:${PORT} (profile: ${PROFILE})`);
   ensureBrowser()
-    .then(() => console.log("[claude-worker] browser ready"))
     .catch((e) => console.error("[claude-worker] browser launch failed:", e.message));
 });
 
