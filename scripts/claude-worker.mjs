@@ -79,16 +79,20 @@ async function lastAssistantText(pg) {
 // Fallback for the same UI text when claude.ai renders it without the
 // classes removed above (seen 2026-10-29: "Claude responded: PONG\n\nPONG\n\njust now").
 function cleanReply(text) {
-  // Zero-width characters from the page survive String.trim() (seen as
+  // Invisible format characters from the page survive String.trim() (seen as
   // "PONG\n\n\n\n\n\n" after the label was removed), so drop them first.
-  let t = text.replace(/[\u200B-\u200D\u2060\uFEFF\u00A0]/g, (c) => (c === "\u00A0" ? " " : ""));
+  let t = text.replace(/\p{Cf}/gu, "").replace(/\p{Zs}/gu, " ");
   t = t.replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n");
   t = t.replace(/^\s*Claude responded:\s*/i, "");
   t = t.replace(/\n\s*(?:just now|\d+\s+(?:seconds?|minutes?|hours?)\s+ago)\s*$/i, "");
-  t = t.trim();
+  // Strip any leftover invisible or control characters at both ends.
+  t = t.replace(/^[\s\p{C}\p{Z}]+|[\s\p{C}\p{Z}]+$/gu, "");
   // The label repeats the reply, so a doubled first paragraph is one reply.
   const parts = t.split(/\n\s*\n/);
   if (parts.length === 2 && parts[0].trim() === parts[1].trim()) t = parts[0].trim();
+  if (/[\s\p{C}\p{Z}]$/u.test(t)) {
+    console.log("[claude-worker] reply still ends in invisible characters:", [...t.slice(-8)].map((c) => c.codePointAt(0).toString(16)).join(" "));
+  }
   return t;
 }
 
