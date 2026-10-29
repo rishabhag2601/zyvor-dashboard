@@ -61,9 +61,31 @@ async function lastAssistantText(pg) {
     return await pg.evaluate((sel) => {
       const turns = document.querySelectorAll(sel);
       const last = turns[turns.length - 1];
-      return last ? last.innerText.trim() : "";
-    }, SEL.assistantTurn);
+      if (!last) return "";
+      // The turn container also holds a screen-reader label ("Claude
+      // responded: …") and a timestamp ("just now"). Read a copy without them.
+      const copy = last.cloneNode(true);
+      copy.querySelectorAll(".sr-only, time, [class*='timestamp' i]").forEach((el) => el.remove());
+      // innerText needs layout, so measure the copy off-screen.
+      copy.style.cssText = "position:absolute;left:-99999px;top:0;width:800px";
+      document.body.appendChild(copy);
+      const text = copy.innerText;
+      copy.remove();
+      return text;
+    }, SEL.assistantTurn).then(cleanReply);
   } catch { return ""; }
+}
+
+// Fallback for the same UI text when claude.ai renders it without the
+// classes removed above (seen 2026-10-29: "Claude responded: PONG\n\nPONG\n\njust now").
+function cleanReply(text) {
+  let t = text.replace(/^\s*Claude responded:\s*/i, "");
+  t = t.replace(/\n\s*(?:just now|\d+\s+(?:seconds?|minutes?|hours?)\s+ago)\s*$/i, "");
+  t = t.trim();
+  // The label repeats the reply, so a doubled first paragraph is one reply.
+  const parts = t.split(/\n\s*\n/);
+  if (parts.length === 2 && parts[0].trim() === parts[1].trim()) t = parts[0].trim();
+  return t;
 }
 
 async function countAssistantTurns(pg) {
