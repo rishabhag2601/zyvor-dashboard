@@ -610,7 +610,7 @@ async function importNewShipments() {
 
   let imported = 0, enriched = 0;
   for (const order of toImport) {
-    const num = order.name.replace(/^#/, "");
+    const num = order.name.replace(/^(?:#|ZYV-)/, "");
     const candidates = [...(orderPrefix ? [`${orderPrefix}${num}`] : []), order.name, num];
     let detail = null, resolvedOrderId = null;
     for (const candidate of candidates) {

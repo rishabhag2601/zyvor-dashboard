@@ -268,7 +268,7 @@ async function main() {
   let imported = 0;
   let enriched = 0;
   for (const order of toImport) {
-    const num = order.name.replace(/^#/, "");
+    const num = order.name.replace(/^(?:#|ZYV-)/, "");
     const candidates = [...(orderPrefix ? [`${orderPrefix}${num}`] : []), order.name, num];
 
     let detail = null;

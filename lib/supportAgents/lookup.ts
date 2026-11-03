@@ -1,3 +1,4 @@
+import { ORDER_REF_RE, orderNameCandidates } from "../orderName";
 import { callOpenAIJson } from "../aiClient";
 import { getDb } from "../db";
 import type { StoreId } from "../stores";
@@ -55,7 +56,7 @@ export interface LookupResult {
   aiError: string | null;
 }
 
-const ORDER_NUM_RES = [/#\s?(\d{3,6})\b/g, /\border\s*(?:no\.?|number|num|id)?\s*(?:is|:|-)?\s*#?\s*(\d{3,6})\b/gi];
+const ORDER_NUM_RES = [ORDER_REF_RE, /\b(?:order|ref)\.?\s*(?:no\.?|number|num|id)?\s*(?:is|:|-)?\s*(?:#|ZYV-?)?\s*(\d{3,6})\b/gi];
 const PHONE_RE = /(?:\+?91[\s-]?)?\b([6-9]\d{9})\b/g;
 const SHIPMOZO_ID_RE = /\b(?:55063GR|54797PD)(\d{3,6})\b/gi;
 const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
@@ -66,7 +67,7 @@ const digits = (s: string) => s.replace(/\D/g, "");
 const EXTRACT_SYSTEM = `You read one customer support email for an Indian online jewellery store and list every identifier the customer gives for finding their order. Read the subject, the body and any signature. Ignore identifiers that belong to the store itself (support@zyvor.fashion, zyvor.fashion) and anything inside quoted earlier replies from the store.
 Return ONLY a JSON object:
 {"orderNumbers":["#4192"],"phones":["9876543210"],"emails":["a@b.com"],"names":["Full Name"],"awbs":["1234567890123"]}
-- orderNumbers: Shopify order numbers, written "#" + 3-6 digits. "my order 4192" → "#4192".
+- orderNumbers: Shopify order numbers, written "#" + 3-6 digits. "my order 4192" → "#4192". Newer orders are written "ZYV-4598" (e.g. "Ref. ID: ZYV-4598") → "#4598".
 - phones: 10-digit Indian mobile numbers, digits only.
 - emails: email addresses the customer says they ordered with (not just the sender address).
 - names: the customer's own full name if they state or sign it.
@@ -158,7 +159,7 @@ export async function lookupOrders(brand: StoreId, mail: { fromAddress: string; 
     signals.get(o.name)!.add(s);
   };
 
-  if (ids.orderNumbers.length) for (const o of await db.order.findMany({ where: { brand, name: { in: ids.orderNumbers.slice(0, 6) } } })) add(o, "order_number");
+  if (ids.orderNumbers.length) for (const o of await db.order.findMany({ where: { brand, name: { in: ids.orderNumbers.slice(0, 6).flatMap(orderNameCandidates) } } })) add(o, "order_number");
   if (ids.awbs.length) {
     const ships = await db.shipment.findMany({ where: { brand, awbNumber: { in: ids.awbs.slice(0, 4) } }, select: { shopifyOrderName: true } });
     const names = ships.map((s) => s.shopifyOrderName).filter((n): n is string => !!n);

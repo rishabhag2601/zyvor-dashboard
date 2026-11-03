@@ -1,4 +1,5 @@
 import { getDb } from "@/lib/db";
+import { orderNameCandidates, orderNumberOf } from "@/lib/orderName";
 
 // Zyvor-only surface (see docs/voice-agent-api.md) — brand is fixed, never
 // derived from a cookie (Sarvam calls carry no session/cookie at all).
@@ -14,14 +15,17 @@ export function normPhone(raw: string | null | undefined): string | null {
   return digits.length === 10 ? digits : null;
 }
 
-// Accepts "3071", "#3071", " 3071 " — Shopify order names on this store are
-// always "#<digits>". Any input containing no digits is left as-is (caller's
-// findFirst will just miss, handled as not_found — cheaper than a second
-// error path for a shape that shouldn't occur from a real order number).
+// Accepts "3071", "#3071", " 3071 ", "ZYV-4598". Shopify names Zyvor orders
+// "#<digits>" up to #4592 and "ZYV-<digits>" after (see lib/orderName.ts), so
+// a "ZYV-" name is kept as it is and anything else becomes "#<digits>". Any
+// input containing no digits is left as-is (caller's findFirst will just
+// miss, handled as not_found — cheaper than a second error path for a shape
+// that shouldn't occur from a real order number).
 export function normalizeOrderName(raw: string): string {
   const trimmed = String(raw).trim();
-  const digits = trimmed.replace(/^#/, "");
-  return digits ? `#${digits}` : trimmed;
+  const digits = orderNumberOf(trimmed);
+  if (!digits) return trimmed;
+  return /^ZYV/i.test(trimmed) && /^\d+$/.test(digits) ? `ZYV-${digits}` : `#${digits}`;
 }
 
 export type OrderLookupResult =
@@ -36,9 +40,8 @@ export type OrderLookupResult =
 // caller who guessed/brute-forced an order number without the right phone.
 export async function findOrder(orderIdRaw: string, phone?: string | null): Promise<OrderLookupResult> {
   const db = getDb(VOICE_AGENT_BRAND);
-  const name = normalizeOrderName(orderIdRaw);
-
-  const order = await db.order.findFirst({ where: { brand: VOICE_AGENT_BRAND, name } });
+  // Both spellings: the voice agent may pass "4598" for order "ZYV-4598".
+  const order = await db.order.findFirst({ where: { brand: VOICE_AGENT_BRAND, name: { in: orderNameCandidates(orderIdRaw) } } });
   if (!order) return { status: "not_found" };
 
   if (phone) {
@@ -48,7 +51,7 @@ export async function findOrder(orderIdRaw: string, phone?: string | null): Prom
   }
 
   const shipment = await db.shipment.findFirst({
-    where: { brand: VOICE_AGENT_BRAND, provider: "shipmozo", shopifyOrderName: name },
+    where: { brand: VOICE_AGENT_BRAND, provider: "shipmozo", shopifyOrderName: order.name },
   });
 
   return { status: "ok", order, shipment };

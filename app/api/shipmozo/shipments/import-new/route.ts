@@ -1,3 +1,4 @@
+import { orderNumberOf } from "@/lib/orderName";
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getActiveBrand } from "@/lib/activeStore";
@@ -57,7 +58,7 @@ export async function POST() {
 
   let imported = 0, enriched = 0, notFound = 0;
   for (const order of toImport) {
-    const num = order.name.replace(/^#/, "");
+    const num = orderNumberOf(order.name);
     const candidates = [...(orderPrefix ? [`${orderPrefix}${num}`] : []), order.name, num];
     let detail: SmOrderDetail | null = null;
     let resolvedOrderId: string | null = null;

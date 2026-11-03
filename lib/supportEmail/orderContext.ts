@@ -6,6 +6,7 @@
 // Indian mobile number in the body. Every match records HOW it matched, so
 // staff can see when an order was found only by number and the sender's
 // email differs from the order's.
+import { ORDER_REF_RE, orderNameCandidates } from "../orderName";
 import { getDb } from "../db";
 import type { StoreId } from "../stores";
 
@@ -30,7 +31,7 @@ export interface OrderFact {
   };
 }
 
-const ORDER_NUM_RES = [/#\s?(\d{3,6})\b/g, /\border\s*(?:no\.?|number|num|id)?\s*(?:is|:|-)?\s*#?\s*(\d{3,6})\b/gi];
+const ORDER_NUM_RES = [ORDER_REF_RE, /\b(?:order|ref)\.?\s*(?:no\.?|number|num|id)?\s*(?:is|:|-)?\s*(?:#|ZYV-?)?\s*(\d{3,6})\b/gi];
 const PHONE_RE = /(?:\+?91[\s-]?)?\b([6-9]\d{9})\b/g;
 
 function orderNumbersIn(text: string): string[] {
@@ -71,8 +72,9 @@ export async function findOrdersForEmail(
   type OrderRow = { name: string; createdAt: Date; customerName: string; lineItems: string; totalPrice: number; financialStatus: string; email: string | null; phone: string | null; cancelledAt: Date | null };
   const rows = new Map<string, OrderRow>();
   if (picked.size) {
-    for (const o of await db.order.findMany({ where: { brand, name: { in: [...picked.keys()] } } })) rows.set(o.name, o);
-    for (const n of [...picked.keys()]) if (!rows.has(n)) picked.delete(n); // a number that is not one of our orders
+    const found = await db.order.findMany({ where: { brand, name: { in: [...picked.keys()].flatMap(orderNameCandidates) } } });
+    picked.clear(); // re-key "#4598" to the real name ("ZYV-4598"); numbers that are not our orders drop out
+    for (const o of found) if (picked.size < MAX_ORDERS) { rows.set(o.name, o); picked.set(o.name, "order_number"); }
   }
   if (picked.size < MAX_ORDERS && from) {
     const byEmail = await db.order.findMany({ where: { brand, email: from }, orderBy: { createdAt: "desc" }, take: MAX_ORDERS });

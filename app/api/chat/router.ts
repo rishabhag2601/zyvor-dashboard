@@ -22,7 +22,7 @@ export interface RoutedCall {
 
 function extractIdentifiers(message: string): string[] {
   const ids = new Set<string>();
-  for (const m of message.matchAll(/#\d{2,7}\b/g)) ids.add(m[0]);
+  for (const m of message.matchAll(/(?:#|\bZYV-)\d{2,7}\b/gi)) ids.add(m[0].toUpperCase());
   for (const m of message.matchAll(/\b\d{8,15}\b/g)) ids.add(m[0]);
   for (const m of message.matchAll(/\b\d{3,8}[A-Za-z]{1,4}\d{2,6}\b/g)) ids.add(m[0]);
   return [...ids].slice(0, 3); // cap — avoid runaway fan-out on a message with many numbers

@@ -7,6 +7,7 @@
 // 1-row-per-order with no duplicates, so ref_order_id alone is a safe unique
 // key for the order set; the ITEM detail per order still needs the local
 // join for correctness on true multi-item orders).
+import { orderNumberOf } from "@/lib/orderName";
 import ExcelJS from "exceljs";
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from "pdf-lib";
 import { getDb } from "../../../lib/db";
@@ -76,7 +77,7 @@ export async function buildPickList({ store, dateFrom, dateTo, selectedOrderName
     for (const name of orderNames) {
       const items = lineItemsByName.get(name);
       if (!items || items.length === 0) { missingLocalData.push(name); continue; }
-      const orderNum = name.replace(/^#/, "");
+      const orderNum = orderNumberOf(name);
       const totalUnits = items.reduce((sum, li) => sum + li.quantity, 0);
 
       // Section 1 rule, exactly: one product AND quantity 1. Anything else — 2+
@@ -103,7 +104,7 @@ export async function buildPickList({ store, dateFrom, dateTo, selectedOrderName
     // order-id sort when no sequence is supplied (e.g. the standalone
     // GET route, unfiltered/no label run behind it).
     const seqIndex = new Map<string, number>();
-    (orderSequence ?? []).forEach((ref, i) => seqIndex.set(ref.replace(/^#/, ""), i));
+    (orderSequence ?? []).forEach((ref, i) => seqIndex.set(orderNumberOf(ref), i));
     const orderRank = (orderNum: string): number => seqIndex.get(orderNum) ?? (seqIndex.size > 0 ? Number.MAX_SAFE_INTEGER : Number(orderNum));
 
     const section1: PickListSection1Row[] = [...section1Orders.keys()]
@@ -187,7 +188,7 @@ export async function buildPickListGrouped({ store, orderSequence }: { store: St
     const lineItemsByName = new Map(orders.map((o) => [o.name, parseLineItems(o.lineItems)]));
 
     const seqIndex = new Map<string, number>();
-    orderSequence.forEach((ref, i) => seqIndex.set(ref.replace(/^#/, ""), i));
+    orderSequence.forEach((ref, i) => seqIndex.set(orderNumberOf(ref), i));
 
     const groups = new Map<string, { display: string; orderIds: Set<string>; quantity: number; minRank: number }>();
     const multiItemOrders: PickListMultiItemOrder[] = [];
@@ -196,7 +197,7 @@ export async function buildPickListGrouped({ store, orderSequence }: { store: St
     for (const name of names) {
       const items = lineItemsByName.get(name);
       if (!items || items.length === 0) { missingLocalData.push(name); continue; }
-      const orderId = name.replace(/^#/, "");
+      const orderId = orderNumberOf(name);
       const rank = seqIndex.get(orderId) ?? Number.MAX_SAFE_INTEGER;
       // Classify the ORDER first (same rule as buildPickList's Section 1):
       // only one product at quantity 1 goes into the item groups. Grouping

@@ -342,7 +342,7 @@ export async function GET(req: NextRequest) {
 
   const idRows = await db.$queryRaw<{ id: number }[]>(Prisma.sql`
     SELECT s."id" as id ${joinSql}
-    ORDER BY CAST(REPLACE(s."shopifyOrderName", '#', '') AS INTEGER) DESC
+    ORDER BY CAST(REPLACE(REPLACE(s."shopifyOrderName", '#', ''), 'ZYV-', '') AS INTEGER) DESC
     LIMIT ${limit} OFFSET ${offset}
   `);
   const pageIds = idRows.map((r) => Number(r.id));

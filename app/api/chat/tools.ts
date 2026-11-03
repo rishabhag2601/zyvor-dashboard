@@ -2,6 +2,7 @@
 // through one of these instead of the LIVE DB SNAPSHOT text block, so the
 // model answers from an exact fetched record rather than a summary that can
 // omit rows. No writes, no actions — pure lookups, scoped to one brand.
+import { orderNameCandidates, orderNumberOf } from "@/lib/orderName";
 import { getDb } from "../../../lib/db";
 import type { StoreId } from "../../../lib/stores";
 import { smGet, smOk, type SmResponse } from "../shipmozo/client";
@@ -76,7 +77,7 @@ export const CHAT_TOOLS = [
 ];
 
 function stripHash(s: string): string {
-  return s.replace(/^#/, "");
+  return orderNumberOf(s);
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -91,7 +92,7 @@ async function findShipment(db: any, brand: StoreId, query: string) {
         { orderId: q },
         { awbNumber: q },
         { shopifyOrderName: q },
-        { shopifyOrderName: `#${qNoHash}` },
+        { shopifyOrderName: { in: orderNameCandidates(qNoHash) } },
         { referenceId: q },
       ],
     },

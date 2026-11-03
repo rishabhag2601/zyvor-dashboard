@@ -1,3 +1,4 @@
+import { ORDER_REF_RE, orderNumberOf } from "../orderName";
 import type { LookupResult, OrderRecord } from "./lookup";
 import type { VisionReport } from "./vision";
 import type { WriterResult } from "./writer";
@@ -44,7 +45,8 @@ export function verifyReply(w: WriterResult, lookup: LookupResult, vision: Visio
   if (!/Team Zyvor\s*$/.test(draft)) problems.push("missing the Team Zyvor sign-off");
 
   // Facts in the reply must come from the matched orders.
-  for (const m of draft.matchAll(/#\s?(\d{3,6})\b/g)) if (!knownNames.has(`#${m[1]}`)) problems.push(`mentions order #${m[1]}, which is not a verified match`);
+  const knownNums = new Set([...knownNames].map(orderNumberOf));
+  for (const m of draft.matchAll(ORDER_REF_RE)) if (!knownNums.has(m[1])) problems.push(`mentions order ${m[0].trim()}, which is not a verified match`);
   if (/(?:\+?91[\s-]?)?\b[6-9]\d{9}\b/.test(draft)) problems.push("contains a phone number");
   const awbs = new Set(orders.map((o) => o.shipment?.awb).filter(Boolean));
   for (const m of draft.matchAll(/\b[A-Z0-9]{9,20}\b/g)) if (/\d{6}/.test(m[0]) && !awbs.has(m[0])) problems.push(`mentions ${m[0]}, which is not this order's AWB`);
@@ -69,7 +71,7 @@ export function verifyReply(w: WriterResult, lookup: LookupResult, vision: Visio
     else if (order.verification === "weak") problems.push("status reply on a name-only match");
   }
   if ((w.decision === "accepted" || w.decision === "denied") && order?.verification !== "strong") problems.push("accept/deny decision without a strongly verified order");
-  if (w.decision === "need_info" && orders.length === 0 && /#\d{3,6}/.test(draft)) problems.push("asks for an order number but quotes one");
+  if (w.decision === "need_info" && orders.length === 0 && /(?:#|\bZYV-?)\d{3,6}/i.test(draft)) problems.push("asks for an order number but quotes one");
 
   // Policy conditions, re-checked from the facts.
   if (w.decision === "accepted") {

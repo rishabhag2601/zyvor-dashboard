@@ -1,3 +1,4 @@
+import { orderNumberOf } from "./orderName";
 import { getDb, mainDb } from "@/lib/db";
 import { fetchShopifyProducts, type ShopifyProduct } from "@/lib/shopify";
 import { makeLineMatcher, getAICallCost, type ProductCostEntry } from "@/lib/costs";
@@ -285,7 +286,7 @@ export async function diagnoseProduct(brand: StoreId, productKey: string, since:
     : [];
   const shipByName = new Map(shipments.map((s) => [s.shopifyOrderName, s]));
   const prefix = prefixRow?.value?.trim() ?? "";
-  const oidOf = (name: string) => shipByName.get(name)?.orderId ?? (prefix ? `${prefix}${name.replace(/^#/, "")}` : null);
+  const oidOf = (name: string) => shipByName.get(name)?.orderId ?? (prefix ? `${prefix}${orderNumberOf(name)}` : null);
   const oids = names.map(oidOf).filter((x): x is string => !!x);
 
   const [wallet, calls, adRows] = await Promise.all([
