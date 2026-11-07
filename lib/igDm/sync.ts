@@ -130,9 +130,17 @@ export async function syncIgDms(brand: StoreId): Promise<DmSyncResult> {
     if (conv.draftForId === conv.lastInboundId || !insideWindow(conv.lastInboundAt)) continue;
     const thread = await threadOf(brand, conv.id);
     const lastCustomer = thread.filter((m) => !m.fromMe).slice(-3).map((m) => m.text).join("\n");
+    // The product of the latest post this customer commented on (comment
+    // replies send price questions to DMs).
+    const commented = await db.adComment.findFirst({
+      where: { brand, platform: "instagram", productId: { not: "" }, createdTime: { gte: new Date(Date.now() - 14 * 86400_000) }, OR: [{ fromId: conv.igsid }, ...(conv.username ? [{ fromName: conv.username }] : [])] },
+      orderBy: { createdTime: "desc" },
+      select: { productId: true },
+    });
+    const product = commented ? catalog.find((p) => p.id === commented.productId) ?? null : null;
     let d: Awaited<ReturnType<typeof draftDmReply>>;
     try {
-      d = await draftDmReply(brand, thread, { catalog, learning: await socialLearningContext(brand, lastCustomer, "dm") });
+      d = await draftDmReply(brand, thread, { catalog, learning: await socialLearningContext(brand, lastCustomer, "dm"), product });
     } catch (e) {
       await log(brand, conv.id, "draft", "auto", {}, {}, false, e instanceof Error ? e.message : "draft failed");
       continue; // retried next run
@@ -167,7 +175,7 @@ export async function syncIgDms(brand: StoreId): Promise<DmSyncResult> {
     let issue = blocker ?? (sentToday >= MAX_AUTO_PER_CONVERSATION_DAY ? `already ${sentToday} replies in 24h` : null);
     if (!issue) {
       try {
-        issue = await factCheckReply(lastCustomer, english, { product: null, catalog }, d.orderFacts);
+        issue = await factCheckReply(lastCustomer, english, { product, catalog }, d.orderFacts);
       } catch (e) {
         issue = `fact check failed: ${e instanceof Error ? e.message : "error"}`;
       }

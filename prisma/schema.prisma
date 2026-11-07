@@ -988,6 +988,9 @@ model AdComment {
   suggestedReplyEn String    @default("") // English meaning of suggestedReply; "" when English or not translated yet
   attackType       String    @default("") // classifier: ABUSE | BRAND_ATTACK | PROMO_SPAM, or "" — auto-delete candidates
   productId        String    @default("") // Shopify product the post sells (ad landing URL or caption match), for price replies
+  dmText           String    @default("") // Instagram price/buy: private DM with price + clickable link, sent before the public "check your DMs" reply
+  dmTextEn         String    @default("") // literal English of dmText; "" when English
+  dmSentAt         DateTime? // when the private reply went out (Instagram allows one, within 7 days of the comment)
   replyText        String    @default("") // reply we posted (by staff or auto)
   repliedBy        String    @default("") // "auto" | "user:<email>" | "meta" (our account replied outside the dashboard)
   status           String    @default("new") // new | replying (reply in flight) | replied | dismissed | hidden | deleted

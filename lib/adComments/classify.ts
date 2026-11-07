@@ -34,6 +34,8 @@ export interface ClassifyResult {
   language: string; // comment language in English words, e.g. "English", "Hinglish", "Tamil"
   messageEn: string; // English translation of the comment; "" when it is already English
   suggestedReplyEn: string; // literal English of suggestedReply; "" when the reply is English
+  dmText: string; // Instagram price/buy: private DM sent before the public reply; "" otherwise
+  dmTextEn: string; // literal English of dmText; "" when English
 }
 
 export interface CommentContext {
@@ -45,7 +47,7 @@ export interface CommentContext {
   learning?: string; // style guide + similar past replies (socialLearningContext)
 }
 
-const EMPTY = { language: "", messageEn: "", suggestedReplyEn: "", attackType: "" as AttackType };
+const EMPTY = { language: "", messageEn: "", suggestedReplyEn: "", attackType: "" as AttackType, dmText: "", dmTextEn: "" };
 
 // Deterministic spam signals — links, phone numbers, and boilerplate
 // promo/scam phrasing. Checked before the LLM call.
@@ -122,7 +124,7 @@ Intents:
 Translations (staff read only English): "language" is the comment's language in English words ("English", "Hinglish", "Hindi", "Tamil"…; emoji-only is "English"). "messageEnglish" is a faithful English translation of the comment, or "" if the comment is already plain English. "reason" is always in English.
 
 Respond with ONLY a json object:
-{"classification":"GOOD|SPAM|NEGATIVE","intent":"COMPLIMENT|PRODUCT_QUESTION|SIZE_FIT|PRICE_BUY|TAG|ORDER_STATUS|COMPLAINT|OTHER","attackType":"ABUSE|BRAND_ATTACK|PROMO_SPAM|","answerable":true|false,"reason":"<one short sentence>","suggestedReply":"<reply text, or empty string>","language":"<language>","messageEnglish":"<translation or empty>"}`;
+{"classification":"GOOD|SPAM|NEGATIVE","intent":"COMPLIMENT|PRODUCT_QUESTION|SIZE_FIT|PRICE_BUY|TAG|ORDER_STATUS|COMPLAINT|OTHER","attackType":"ABUSE|BRAND_ATTACK|PROMO_SPAM|","answerable":true|false,"reason":"<one short sentence>","suggestedReply":"<reply text, or empty string>","language":"<language>","messageEnglish":"<translation or empty>","privateMessage":"<DM text, or empty>"}`;
 
 function parseResult(parsed: Record<string, unknown>): ClassifyResult | null {
   const intent: Intent = (INTENTS as readonly string[]).includes(String(parsed.intent)) ? (parsed.intent as Intent) : "OTHER";
@@ -148,6 +150,8 @@ function parseResult(parsed: Record<string, unknown>): ClassifyResult | null {
     language: str(parsed.language),
     messageEn: str(parsed.messageEnglish),
     suggestedReplyEn: "", // filled by classifyComment from a separate back-translation
+    dmText: suggestedReply ? str(parsed.privateMessage) : "",
+    dmTextEn: "",
   };
 }
 
@@ -224,6 +228,15 @@ export async function classifyComment(message: string, ctx: CommentContext): Pro
 
   const user = [
     pricesBlock(ctx),
+    // Instagram does not make links in comments clickable, so price and
+    // buying comments there are invited to DM, where the DM agent sends the
+    // price and a clickable link (owner, 2026-11-07).
+    ctx.platform === "instagram"
+      ? `INSTAGRAM RULE (overrides the price and buying rules above): for price questions and buying intent, we send the details privately as a DM, because links in Instagram comments are not clickable. Then:
+- "suggestedReply" (public) is ONE short, warm line telling them we have sent the details to their DMs / messages (e.g. "Check your DMs 😊, we've sent you the price and link!"), in the comment's language. No price, no link, no @ handle.
+- "privateMessage" is the DM: warm and inviting, the short product name, its price, the extra ${PREPAID_DISCOUNT_PCT}% off on prepaid orders and the product's own link from the PRICES block (copied exactly), in the comment's language, up to 3 short sentences. If the product is not clear, the DM thanks them and asks which product they mean (answerable false).
+For every other comment "privateMessage" is "".`
+      : "",
     ctx.learning ?? "",
     `Platform: ${ctx.platform}`,
     `Post: ${ctx.postTitle || "(no caption)"}`,
@@ -264,7 +277,13 @@ async function draftOnce(user: string): Promise<{ result: ClassifyResult; langua
     const commentLang = (result.language || "english").toLowerCase();
     const replyLang = (t.language || "").toLowerCase();
     if (replyLang !== "english" || commentLang !== "english") result.suggestedReplyEn = t.english;
-    return { result, languageMismatch: sameLanguage(commentLang, replyLang) ? "" : t.language || "an unknown language" };
+    let mismatch = sameLanguage(commentLang, replyLang) ? "" : t.language || "an unknown language";
+    if (result.dmText) {
+      const td = await translateToEnglish(result.dmText);
+      if ((td.language || "").toLowerCase() !== "english" || commentLang !== "english") result.dmTextEn = td.english;
+      if (!mismatch && !sameLanguage(commentLang, (td.language || "").toLowerCase())) mismatch = `${td.language || "an unknown language"} (the DM)`;
+    }
+    return { result, languageMismatch: mismatch };
   } catch {
     return { result, languageMismatch: "" };
   }

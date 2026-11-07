@@ -104,3 +104,19 @@ export async function sendDm(pageToken: string, igsid: string, text: string): Pr
   if (data?.error) return { ok: false, error: data.error.message ?? `HTTP ${res.status}`, code: data.error.code };
   return { ok: true, data: { messageId: data.message_id ?? "" } };
 }
+
+// Instagram "private reply": one DM to the author of a comment on our
+// post, allowed once per comment and within 7 days of it. Opens a normal
+// DM conversation (the DM sync picks it up as one of ours).
+export const PRIVATE_REPLY_WINDOW_MS = 7 * 86400_000;
+
+export async function sendPrivateReply(pageToken: string, commentId: string, text: string): Promise<Graph<{ messageId: string }>> {
+  const res = await fetch(`${GRAPH}/${ZYVOR_PAGE_ID}/messages?access_token=${encodeURIComponent(pageToken)}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ recipient: { comment_id: commentId }, message: { text } }),
+  });
+  const data = await res.json();
+  if (data?.error) return { ok: false, error: data.error.message ?? `HTTP ${res.status}`, code: data.error.code };
+  return { ok: true, data: { messageId: data.message_id ?? "" } };
+}

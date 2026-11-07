@@ -97,14 +97,17 @@ function transcript(thread: ThreadMessage[]): string {
 export async function draftDmReply(
   brand: StoreId,
   thread: ThreadMessage[], // oldest first
-  ctx: { catalog: CatalogProduct[]; learning: string }
+  // product: what the ad / post this customer recently commented on sells, so
+  // "price?" after "DM us for the price" gets that product.
+  ctx: { catalog: CatalogProduct[]; learning: string; product?: CatalogProduct | null }
 ): Promise<DmDraft> {
   const customerText = thread.filter((m) => !m.fromMe).map((m) => m.text).filter(Boolean).join("\n");
   const lastAt = thread[thread.length - 1]?.createdTime ?? new Date();
   const lookup = await lookupOrders(brand, { fromAddress: "", fromName: "", subject: "Instagram DM", text: customerText, asOf: lastAt });
   const facts = orderFactsOf(lookup.orders);
   const user = [
-    pricesBlock({ product: null, catalog: ctx.catalog }),
+    pricesBlock({ product: ctx.product ?? null, catalog: ctx.catalog }) +
+      (ctx.product ? "\n(\"This post's product\" is the product of the post this customer recently commented on. Comment replies invite people to DM for the price and link, so a price or buying question that names no product means this one.)" : ""),
     facts.text + (lookup.aiError ? `\n(Note: identifier reading partly failed: ${lookup.aiError})` : ""),
     ctx.learning,
     `CHAT (oldest first; answer the customer's latest message):\n${transcript(thread)}`,

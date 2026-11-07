@@ -49,6 +49,9 @@ interface AdComment {
   suggestedReplyEn: string;
   attackType: string;
   productId: string;
+  dmText: string;
+  dmTextEn: string;
+  dmSentAt: string | null;
   status: string;
 }
 interface AdRef { adId: string; adName: string; postId: string }
@@ -91,6 +94,7 @@ export default function AdComments() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [editingReply, setEditingReply] = useState<Record<string, string>>({});
+  const [editingDm, setEditingDm] = useState<Record<string, string>>({});
   // Comment translations the user opened (id → English), and draft
   // translations keyed by the exact draft text they were made from.
   const [commentEn, setCommentEn] = useState<Record<string, string>>({});
@@ -220,7 +224,8 @@ export default function AdComments() {
   const doReply = async (c: AdComment) => {
     const message = (editingReply[c.id] ?? c.suggestedReply).trim();
     if (!message) return;
-    const r = await act(c.id, "reply", { message }) as { ok: boolean; reason?: string; error?: string; learnError?: string };
+    const dm = c.platform === "instagram" && !c.dmSentAt ? (editingDm[c.id] ?? c.dmText).trim() : "";
+    const r = await act(c.id, "reply", { message, dm }) as { ok: boolean; reason?: string; error?: string; learnError?: string };
     if (r.ok && r.learnError) alert(`Reply posted, but it could not be saved for the agent to learn from: ${r.learnError}`);
     if (r.ok) await Promise.all([loadComments(), loadLearning()]);
     else alert(`Reply failed: ${r.error ?? r.reason ?? "unknown error"}`);
@@ -469,6 +474,25 @@ export default function AdComments() {
                         </div>
                       );
                     })()}
+                    {c.platform === "instagram" && !c.dmSentAt && (c.dmText || editingDm[c.id] !== undefined || c.intent === "PRICE_BUY") && (() => {
+                      const dm = editingDm[c.id] ?? c.dmText;
+                      const dmEn = dm === c.dmText ? c.dmTextEn || (c.language && c.language !== "English" ? "" : dm) : "";
+                      return (
+                        <div>
+                          <div style={{ fontSize: "11px", fontWeight: 700, color: "#8a94aa", margin: "2px 0 4px" }}>
+                            Private DM to this person, sent first (links are clickable in DMs). Leave empty to send only the public reply.
+                          </div>
+                          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "8px" }}>
+                            <textarea style={{ ...input, minHeight: "70px", width: "100%", resize: "vertical" }} value={dm} onChange={(e) => setEditingDm((s) => ({ ...s, [c.id]: e.target.value }))} />
+                            <div style={{ fontSize: "13px", color: dmEn ? "#101a33" : "#8a94aa", padding: "8px 10px", borderRadius: "8px", background: "#f6f7fb", border: "1px solid #e6e9f1", whiteSpace: "pre-wrap", minHeight: "70px" }}>
+                              <span style={{ fontSize: "11px", fontWeight: 700, color: "#8a94aa", display: "block", marginBottom: "2px" }}>DM in English</span>
+                              {dmEn || (dm.trim() ? "Edited: English not shown." : "")}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })()}
+                    {c.dmSentAt && <div style={{ fontSize: "11.5px", color: "#0f9960" }}>Private DM already sent {timeAgo(c.dmSentAt)}.</div>}
                     <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
                       <button style={btn("#25D366", "#062b16")} disabled={busy || !canModerate} onClick={() => doReply(c)}>
                         {busy ? "…" : "Approve & Send"}

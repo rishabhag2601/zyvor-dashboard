@@ -3,7 +3,7 @@ import { getActiveBrand } from "@/lib/activeStore";
 import { getDb } from "@/lib/db";
 import { getZyvorSessionUser } from "@/lib/zyvorSession";
 import { getPageToken } from "@/lib/adComments/pageToken";
-import { replyToComment, type Platform } from "@/lib/adComments/graph";
+import { postCommentReply } from "@/lib/adComments/sync";
 import { recordSocialReply } from "@/lib/adComments/learning";
 
 // Manual reply — the Approve/Edit/Send action for GOOD comments. Honest on
@@ -14,6 +14,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const id = (await params).id;
   const body = await req.json().catch(() => ({}));
   const message = typeof body.message === "string" ? body.message.trim() : "";
+  // Instagram price/buy: the private DM (sent first); "" sends only the public reply.
+  const dm = typeof body.dm === "string" ? body.dm.trim() : "";
   if (!message) return NextResponse.json({ error: "message required" }, { status: 400 });
 
   const db = getDb(brand);
@@ -28,12 +30,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const claim = await db.adComment.updateMany({ where: { id, status: { notIn: ["replied", "replying", "deleted"] } }, data: { status: "replying" } });
   if (claim.count !== 1) return NextResponse.json({ ok: false, reason: "other", error: "already replied or being replied" }, { status: 409 });
 
-  let result: Awaited<ReturnType<typeof replyToComment>>;
+  let result: Awaited<ReturnType<typeof postCommentReply>>;
   try {
     const pageToken = await getPageToken();
-    result = await replyToComment(comment.platform as Platform, id, message, pageToken);
+    result = await postCommentReply(brand, comment, message, dm, pageToken);
   } catch (e) {
-    result = { ok: false, reason: "token_error", error: e instanceof Error ? e.message : "failed to mint page token" };
+    result = { ok: false, stage: "public", error: e instanceof Error ? e.message : "failed to mint page token" };
   }
 
   await db.adCommentLog.create({
@@ -43,7 +45,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       action: "reply",
       actor,
       before: JSON.stringify({ message: comment.message }),
-      after: JSON.stringify(result.ok ? { reply: message } : result),
+      after: JSON.stringify(result.ok ? { reply: message, dm: result.dmSent ? dm : "" } : result),
       ok: result.ok,
       error: result.ok ? "" : result.error,
     },
@@ -51,7 +53,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   if (!result.ok) {
     await db.adComment.update({ where: { id }, data: { status: comment.status } });
-    return NextResponse.json({ ok: false, reason: result.reason, error: result.error });
+    return NextResponse.json({ ok: false, error: result.error });
   }
 
   await db.adComment.update({ where: { id }, data: { status: "replied", repliedBy: actor, replyText: message, moderatedAt: new Date() } });

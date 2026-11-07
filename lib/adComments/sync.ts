@@ -36,6 +36,7 @@ import { autoReplySafetyIssue, classifyComment, commentNeedsPerson, confirmAttac
 import { getAdCommentSettings } from "./settings";
 import { getCatalog, productForPost, type CatalogProduct } from "./products";
 import { getSocialAutoIntents, learnFromSocialReplies, recordSocialReply, socialLearningContext } from "./learning";
+import { PRIVATE_REPLY_WINDOW_MS, sendPrivateReply } from "../igDm/graph";
 
 const ORGANIC_DAYS = 30;
 // LLM calls per run; a first sync with a big backlog drains over a few runs.
@@ -102,7 +103,7 @@ async function logAction(
 // fact check, which needs a model call and runs only at send time).
 // Exported so the UI route can show the reason next to a waiting comment.
 export function autoReplyBlocker(
-  row: { status: string; classification: string; intent: string; answerable: boolean; parentId: string; createdTime: Date; message: string; suggestedReply: string; suggestedReplyEn: string; language: string; attackType: string },
+  row: { status: string; classification: string; intent: string; answerable: boolean; parentId: string; createdTime: Date; message: string; suggestedReply: string; suggestedReplyEn: string; language: string; attackType: string; dmText: string; dmTextEn: string },
   opts: { autoIntents: string[]; prices: number[]; links: string[] },
   now = Date.now()
 ): string | null {
@@ -118,7 +119,36 @@ export function autoReplyBlocker(
   const english = !row.language || row.language.toLowerCase() === "english" ? row.suggestedReply : row.suggestedReplyEn;
   if (!english) return "the reply has no English translation to check";
   const safety = { prices: opts.prices, allowTrackLink: row.intent === "ORDER_STATUS", allowTexts: opts.links };
-  return autoReplySafetyIssue(english, safety) ?? (english === row.suggestedReply ? null : autoReplySafetyIssue(row.suggestedReply, safety));
+  const pub = autoReplySafetyIssue(english, safety) ?? (english === row.suggestedReply ? null : autoReplySafetyIssue(row.suggestedReply, safety));
+  if (pub || !row.dmText) return pub;
+  // The private DM (Instagram price/buy) gets the same checks.
+  const dmEnglish = !row.language || row.language.toLowerCase() === "english" ? row.dmText : row.dmTextEn;
+  if (!dmEnglish) return "the DM has no English translation to check";
+  if (now - row.createdTime.getTime() > PRIVATE_REPLY_WINDOW_MS) return "older than 7 days: Instagram no longer allows a private reply";
+  const dm = autoReplySafetyIssue(dmEnglish, { ...safety, maxLength: 600 }) ?? (dmEnglish === row.dmText ? null : autoReplySafetyIssue(row.dmText, { ...safety, maxLength: 600 }));
+  return dm ? `DM: ${dm}` : null;
+}
+
+// Posts a comment's reply. For an Instagram price/buy comment the private
+// DM goes first; if it fails the public "check your DMs" line is not posted
+// (it would be untrue). Shared by the auto path and Approve & Send.
+export async function postCommentReply(
+  brand: StoreId,
+  row: { id: string; platform: string; dmSentAt: Date | null },
+  publicText: string,
+  dmText: string,
+  pageToken: string
+): Promise<{ ok: true; dmSent: boolean } | { ok: false; error: string; stage: "dm" | "public" }> {
+  let dmSent = false;
+  if (dmText.trim() && row.platform === "instagram" && !row.dmSentAt) {
+    const d = await sendPrivateReply(pageToken, row.id, dmText.trim());
+    if (!d.ok) return { ok: false, error: `private DM failed: ${d.error}`, stage: "dm" };
+    await getDb(brand).adComment.update({ where: { id: row.id }, data: { dmSentAt: new Date() } });
+    dmSent = true;
+  }
+  const r = await replyToComment(row.platform as Platform, row.id, publicText, pageToken);
+  if (!r.ok) return { ok: false, error: r.error, stage: "public" };
+  return { ok: true, dmSent };
 }
 
 async function readComments(
@@ -327,6 +357,8 @@ export async function syncAdComments(brand: StoreId): Promise<SyncResult> {
         language: cls.language,
         messageEn: cls.messageEn,
         suggestedReplyEn: cls.suggestedReplyEn,
+        dmText: cls.dmText,
+        dmTextEn: cls.dmTextEn,
         attackType: cls.attackType,
         // Tag-only comments need nothing from us; keep them out of the queue.
         ...(cls.intent === "TAG" ? { status: "dismissed", moderatedAt: new Date() } : {}),
@@ -395,7 +427,8 @@ export async function syncAdComments(brand: StoreId): Promise<SyncResult> {
       const english = !row.language || row.language.toLowerCase() === "english" ? row.suggestedReply : row.suggestedReplyEn;
       let issue: string | null;
       try {
-        issue = await factCheckReply(row.messageEn || row.message, english, { product: catalog.find((p) => p.id === row.productId) ?? null, catalog });
+        const dmEnglish = row.dmText ? row.dmTextEn || row.dmText : "";
+        issue = await factCheckReply(row.messageEn || row.message, dmEnglish ? `PUBLIC REPLY: ${english}\nPRIVATE DM SENT WITH IT: ${dmEnglish}` : english, { product: catalog.find((p) => p.id === row.productId) ?? null, catalog });
       } catch (e) {
         issue = `fact check failed: ${e instanceof Error ? e.message : "error"}`;
       }
@@ -407,8 +440,8 @@ export async function syncAdComments(brand: StoreId): Promise<SyncResult> {
       // Claim the row first, so an overlapping manual sync cannot post twice.
       const claim = await db.adComment.updateMany({ where: { id: row.id, status: "new" }, data: { status: "replying" } });
       if (claim.count !== 1) continue;
-      const r = await replyToComment(row.platform as Platform, row.id, row.suggestedReply, pageToken);
-      await logAction(brand, row.id, "reply", "auto", { message: row.message, intent: row.intent }, r.ok ? { reply: row.suggestedReply, id: r.id } : r, r.ok, r.ok ? "" : r.error);
+      const r = await postCommentReply(brand, row, row.suggestedReply, row.dmText, pageToken);
+      await logAction(brand, row.id, "reply", "auto", { message: row.message, intent: row.intent }, r.ok ? { reply: row.suggestedReply, dm: r.dmSent ? row.dmText : "" } : r, r.ok, r.ok ? "" : r.error);
       await db.adComment.update({
         where: { id: row.id },
         data: r.ok
