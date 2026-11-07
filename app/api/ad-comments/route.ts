@@ -30,16 +30,16 @@ export async function GET(req: NextRequest) {
 
   const limit = Math.min(Number(sp.get("limit")) || 200, 500);
 
-  const [rows, adRows, autoIntents, prices] = await Promise.all([
+  const [rows, adRows, autoIntents, catalog] = await Promise.all([
     db.adComment.findMany({ where, orderBy: { createdTime: "desc" }, take: limit }),
     db.adComment.findMany({ where: { brand }, select: { adId: true, adName: true, postId: true }, distinct: ["adId"] }),
     getSocialAutoIntents(brand),
-    getCatalog(brand).then((c) => c.map((p) => p.price), () => [] as number[]),
+    getCatalog(brand).catch(() => []),
   ]);
 
   return NextResponse.json({
     // autoBlocker: why auto-reply left this comment for a person (null = eligible).
-    comments: rows.map((r) => ({ ...r, autoBlocker: r.classification === "GOOD" && r.status === "new" ? autoReplyBlocker(r, { autoIntents, prices }) : null })),
+    comments: rows.map((r) => ({ ...r, autoBlocker: r.classification === "GOOD" && r.status === "new" ? autoReplyBlocker(r, { autoIntents, prices: catalog.map((p) => p.price), links: catalog.map((p) => p.url) }) : null })),
     ads: adRows.filter((a) => a.adId),
   });
 }

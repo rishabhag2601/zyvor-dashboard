@@ -103,7 +103,7 @@ async function logAction(
 // Exported so the UI route can show the reason next to a waiting comment.
 export function autoReplyBlocker(
   row: { status: string; classification: string; intent: string; answerable: boolean; parentId: string; createdTime: Date; message: string; suggestedReply: string; suggestedReplyEn: string; language: string; attackType: string },
-  opts: { autoIntents: string[]; prices: number[] },
+  opts: { autoIntents: string[]; prices: number[]; links: string[] },
   now = Date.now()
 ): string | null {
   if (row.status !== "new") return "already handled";
@@ -117,7 +117,7 @@ export function autoReplyBlocker(
   // The checks read English: the reply itself, or its literal translation.
   const english = !row.language || row.language.toLowerCase() === "english" ? row.suggestedReply : row.suggestedReplyEn;
   if (!english) return "the reply has no English translation to check";
-  const safety = { prices: opts.prices, allowTrackLink: row.intent === "ORDER_STATUS" };
+  const safety = { prices: opts.prices, allowTrackLink: row.intent === "ORDER_STATUS", allowTexts: opts.links };
   return autoReplySafetyIssue(english, safety) ?? (english === row.suggestedReply ? null : autoReplySafetyIssue(row.suggestedReply, safety));
 }
 
@@ -375,6 +375,7 @@ export async function syncAdComments(brand: StoreId): Promise<SyncResult> {
   const autoIntents = await getSocialAutoIntents(brand);
   if (autoIntents.length) {
     const prices = catalog.map((p) => p.price);
+    const links = catalog.map((p) => p.url);
     const candidates = await db.adComment.findMany({
       where: { brand, status: "new", classification: "GOOD", parentId: "", intent: { in: autoIntents }, createdTime: { gte: new Date(Date.now() - AUTO_REPLY_MAX_AGE_MS) } },
       orderBy: { createdTime: "asc" },
@@ -382,7 +383,7 @@ export async function syncAdComments(brand: StoreId): Promise<SyncResult> {
     for (const row of candidates) {
       if (autoReplied >= MAX_AUTO_REPLIES_PER_RUN) break;
       if (!canManage[row.platform as Platform]) continue;
-      if (autoReplyBlocker(row, { autoIntents, prices })) continue;
+      if (autoReplyBlocker(row, { autoIntents, prices, links })) continue;
       // At most one automatic reply per person per day, across all posts.
       if (row.fromId) {
         const recent = await db.adComment.count({

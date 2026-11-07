@@ -161,8 +161,8 @@ export async function syncIgDms(brand: StoreId): Promise<DmSyncResult> {
     const english = d.replyEn || d.reply;
     const blocker =
       (!d.answerable ? "needs facts a person must check" : null) ??
-      autoReplySafetyIssue(english, { prices: catalog.map((p) => p.price), allowTrackLink: true, allowTexts: d.allowTexts, maxLength: 600 }) ??
-      (english === d.reply ? null : autoReplySafetyIssue(d.reply, { prices: catalog.map((p) => p.price), allowTrackLink: true, allowTexts: d.allowTexts, maxLength: 600 }));
+      autoReplySafetyIssue(english, { prices: catalog.map((p) => p.price), allowTrackLink: true, allowTexts: [...d.allowTexts, ...catalog.map((p) => p.url)], maxLength: 600 }) ??
+      (english === d.reply ? null : autoReplySafetyIssue(d.reply, { prices: catalog.map((p) => p.price), allowTrackLink: true, allowTexts: [...d.allowTexts, ...catalog.map((p) => p.url)], maxLength: 600 }));
     const sentToday = await db.igMessage.count({ where: { brand, conversationId: conv.id, fromMe: true, createdTime: { gte: new Date(Date.now() - 24 * 3600_000) } } });
     let issue = blocker ?? (sentToday >= MAX_AUTO_PER_CONVERSATION_DAY ? `already ${sentToday} replies in 24h` : null);
     if (!issue) {

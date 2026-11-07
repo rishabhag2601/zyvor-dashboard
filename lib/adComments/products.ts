@@ -5,7 +5,9 @@
 import { fetchShopifyProducts } from "../shopify";
 import type { StoreId } from "../stores";
 
-export interface CatalogProduct { id: string; title: string; handle: string; price: number }
+export interface CatalogProduct { id: string; title: string; handle: string; price: number; url: string }
+
+export const STORE_URL = "https://zyvor.fashion";
 
 // Prepaid offer the replies may mention (owner, 2026-11-07).
 export const PREPAID_DISCOUNT_PCT = 10;
@@ -22,7 +24,7 @@ export async function getCatalog(brand: StoreId): Promise<CatalogProduct[]> {
   if (!live) throw new Error("Shopify catalog unavailable");
   const products = live
     .filter((p) => p.status === "ACTIVE" && p.price != null && p.price > 0)
-    .map((p) => ({ id: p.id, title: p.title, handle: p.handle ?? "", price: p.price as number }));
+    .map((p) => ({ id: p.id, title: p.title, handle: p.handle ?? "", price: p.price as number, url: p.handle ? `${STORE_URL}/products/${p.handle}` : STORE_URL }));
   cache.set(brand, { at: Date.now(), products });
   return products;
 }
