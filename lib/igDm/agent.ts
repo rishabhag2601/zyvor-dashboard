@@ -9,6 +9,7 @@ import { lookupOrders, type OrderRecord } from "../supportAgents/lookup";
 import type { StoreId } from "../stores";
 import { BRAND_FACTS, pricesBlock, sameLanguage, translateToEnglish, TRACK_URL } from "../adComments/classify";
 import { PREPAID_DISCOUNT_PCT, type CatalogProduct } from "../adComments/products";
+import { UNSUPPORTED_ATTACHMENT } from "./graph";
 
 const DM_MODEL = process.env.SOCIAL_REPLY_MODEL || "gpt-4o";
 
@@ -90,7 +91,7 @@ function orderFactsOf(orders: OrderRecord[]): { text: string; allowTexts: string
 function transcript(thread: ThreadMessage[]): string {
   return thread
     .slice(-14)
-    .map((m) => `${m.fromMe ? "Zyvor" : "Customer"}: ${m.text || ""}${m.attachments.length ? ` [${m.attachments.map((a) => a.type).join(", ")}]` : ""}`)
+    .map((m) => `${m.fromMe ? "Zyvor" : "Customer"}: ${m.text || ""}${m.attachments.length ? ` [${m.attachments.map((a) => (a.type === UNSUPPORTED_ATTACHMENT ? "shared an Instagram post or ad we cannot see" : a.type)).join(", ")}]` : ""}`)
     .join("\n");
 }
 
@@ -99,7 +100,9 @@ export async function draftDmReply(
   thread: ThreadMessage[], // oldest first
   // product: what the ad / post this customer recently commented on sells, so
   // "price?" after "DM us for the price" gets that product.
-  ctx: { catalog: CatalogProduct[]; learning: string; product?: CatalogProduct | null }
+  // adProducts: what our running ads sell, for a customer who shared a post
+  // or ad Instagram does not show us.
+  ctx: { catalog: CatalogProduct[]; learning: string; product?: CatalogProduct | null; adProducts?: CatalogProduct[] }
 ): Promise<DmDraft> {
   const customerText = thread.filter((m) => !m.fromMe).map((m) => m.text).filter(Boolean).join("\n");
   const lastAt = thread[thread.length - 1]?.createdTime ?? new Date();
@@ -107,7 +110,10 @@ export async function draftDmReply(
   const facts = orderFactsOf(lookup.orders);
   const user = [
     pricesBlock({ product: ctx.product ?? null, catalog: ctx.catalog }) +
-      (ctx.product ? "\n(\"This post's product\" is the product of the post this customer recently commented on. Comment replies invite people to DM for the price and link, so a price or buying question that names no product means this one.)" : ""),
+      (ctx.product ? "\n(\"This post's product\" is the product of the post this customer recently commented on. Comment replies invite people to DM for the price and link, so a price or buying question that names no product means this one.)" : "") +
+      (!ctx.product && ctx.adProducts?.length
+        ? `\nSHARED POST: the customer shared an Instagram post or ad that Instagram does not show us. Our running ads sell: ${ctx.adProducts.map((p) => p.title).join("; ")}. If that is one product, a price or buying question about "this" means it. If it is several, give each one's short name and price in one line and ask which one they mean (answerable false); send no link until they say.`
+        : ""),
     facts.text + (lookup.aiError ? `\n(Note: identifier reading partly failed: ${lookup.aiError})` : ""),
     ctx.learning,
     `CHAT (oldest first; answer the customer's latest message):\n${transcript(thread)}`,

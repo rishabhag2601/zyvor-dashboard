@@ -8,9 +8,10 @@ import { getDb } from "../db";
 import type { StoreId } from "../stores";
 import { getPageToken, invalidatePageToken } from "../adComments/pageToken";
 import { autoReplySafetyIssue, factCheckReply } from "../adComments/classify";
-import { getCatalog, type CatalogProduct } from "../adComments/products";
+import { getCatalog, productForPost, type CatalogProduct } from "../adComments/products";
+import { fetchActiveAdPosts } from "../adComments/graph";
 import { getSocialAutoIntents, learnFromSocialReplies, recordSocialReply, socialLearningContext } from "../adComments/learning";
-import { DM_REPLY_WINDOW_MS, fetchDmConversations, sendDm, ZYVOR_IG_ID } from "./graph";
+import { DM_REPLY_WINDOW_MS, fetchDmConversations, sendDm, UNSUPPORTED_ATTACHMENT, ZYVOR_IG_ID } from "./graph";
 import { draftDmReply, type ThreadMessage } from "./agent";
 
 const LOOKBACK_DAYS = 14;
@@ -72,13 +73,32 @@ export async function syncIgDms(brand: StoreId): Promise<DmSyncResult> {
     res.catalogError = e instanceof Error ? e.message : "catalog fetch failed";
   }
 
+  // Products our running Instagram ads sell, fetched at most once per run.
+  let adProductsCache: CatalogProduct[] | null = null;
+  const adProductsOnce = async (): Promise<CatalogProduct[]> => {
+    if (adProductsCache) return adProductsCache;
+    const ads = await fetchActiveAdPosts(brand);
+    if (!ads.ok) {
+      res.catalogError = `active ads: ${ads.error}`;
+      return (adProductsCache = []);
+    }
+    const ids = new Set(ads.igMedia.map((m) => productForPost(catalog, m.ads.find((a) => a.landingUrl)?.landingUrl ?? "", "")).filter(Boolean));
+    return (adProductsCache = catalog.filter((p) => ids.has(p.id)));
+  };
+
   // ── Store messages and update each conversation's state ──
   for (const c of fetched.data) {
     if (!c.customer) continue;
     res.conversations++;
     for (const m of c.messages) {
-      const exists = await db.igMessage.findUnique({ where: { id: m.id }, select: { id: true } });
-      if (exists) continue;
+      const exists = await db.igMessage.findUnique({ where: { id: m.id }, select: { text: true, attachments: true } });
+      if (exists) {
+        // Messages stored before unsupported shares were kept (2026-11-07).
+        if (!exists.text && !exists.attachments && m.attachments.length) {
+          await db.igMessage.update({ where: { id: m.id }, data: { attachments: JSON.stringify(m.attachments) } });
+        }
+        continue;
+      }
       await db.igMessage.create({
         data: { id: m.id, brand, conversationId: c.id, fromMe: m.fromId === ZYVOR_IG_ID, text: m.text, attachments: m.attachments.length ? JSON.stringify(m.attachments) : "", createdTime: new Date(m.createdTime) },
       });
@@ -138,9 +158,15 @@ export async function syncIgDms(brand: StoreId): Promise<DmSyncResult> {
       select: { productId: true },
     });
     const product = commented ? catalog.find((p) => p.id === commented.productId) ?? null : null;
+    // A shared ad or post Instagram hides from us: offer what our ads sell.
+    const recentCustomer = thread.filter((m) => !m.fromMe).slice(-3);
+    const sharedHidden = recentCustomer.some((m) => m.attachments.some((a) => a.type === UNSUPPORTED_ATTACHMENT));
+    const adProducts = sharedHidden && !product ? await adProductsOnce() : [];
     let d: Awaited<ReturnType<typeof draftDmReply>>;
     try {
-      d = await draftDmReply(brand, thread, { catalog, learning: await socialLearningContext(brand, lastCustomer, "dm"), product });
+      d = await draftDmReply(brand, thread, { catalog, learning: await socialLearningContext(brand, lastCustomer, "dm"), product, adProducts });
+      // Several products in our ads: a person checks which one they shared.
+      if (sharedHidden && !product && adProducts.length !== 1 && d.answerable) d = { ...d, answerable: false, reason: `${d.reason} [shared post not visible to us]`.trim() };
     } catch (e) {
       await log(brand, conv.id, "draft", "auto", {}, {}, false, e instanceof Error ? e.message : "draft failed");
       continue; // retried next run

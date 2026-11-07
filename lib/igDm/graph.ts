@@ -33,7 +33,13 @@ interface RawMsg {
   attachments?: { data?: { image_data?: { url?: string }; video_data?: { url?: string }; file_url?: string; mime_type?: string }[] };
   shares?: { data?: { link?: string }[] };
   story?: { reply_to?: { link?: string }; mention?: { link?: string } };
+  is_unsupported?: boolean;
 }
+
+// Instagram does not give apps the content of some messages, e.g. a shared
+// ad or post: Graph returns an empty message with is_unsupported. Kept as
+// an attachment of this type so staff and the agent know something was sent.
+export const UNSUPPORTED_ATTACHMENT = "unsupported";
 
 function attachmentsOf(m: RawMsg): DmMessage["attachments"] {
   const out: DmMessage["attachments"] = [];
@@ -44,6 +50,7 @@ function attachmentsOf(m: RawMsg): DmMessage["attachments"] {
   for (const s of m.shares?.data ?? []) out.push({ type: "share", url: s.link ?? "" });
   if (m.story?.reply_to) out.push({ type: "story reply", url: m.story.reply_to.link ?? "" });
   if (m.story?.mention) out.push({ type: "story mention", url: m.story.mention.link ?? "" });
+  if (m.is_unsupported && !out.length) out.push({ type: UNSUPPORTED_ATTACHMENT, url: "" });
   return out;
 }
 
@@ -56,7 +63,7 @@ export async function fetchDmConversations(pageToken: string, days: number, perC
     `${GRAPH}/${ZYVOR_PAGE_ID}/conversations?` +
     new URLSearchParams({
       platform: "instagram",
-      fields: `id,updated_time,participants,messages.limit(${perConversation}){id,created_time,from,message,attachments,shares,story}`,
+      fields: `id,updated_time,participants,messages.limit(${perConversation}){id,created_time,from,message,attachments,shares,story,is_unsupported}`,
       limit: "25",
       access_token: pageToken,
     });

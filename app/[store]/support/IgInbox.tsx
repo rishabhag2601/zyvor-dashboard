@@ -12,6 +12,11 @@ const btnGhost = { padding: "6px 14px", borderRadius: "7px", border: "1px solid 
 const small = { ...btnGhost, padding: "2px 8px", fontSize: "11px" } as const;
 const enBox = { fontSize: "13px", padding: "8px 10px", borderRadius: "8px", background: "#f6f7fb", border: "1px solid #e6e9f1", whiteSpace: "pre-wrap" } as const;
 
+// "unsupported" = a message Instagram does not show apps (e.g. a shared ad).
+function attachmentLabel(type: string): string {
+  return type === "unsupported" ? "Shared a post or ad" : type;
+}
+
 interface Msg { id: string; fromMe: boolean; text: string; textEn: string; attachments: { type: string; url: string }[]; createdTime: string }
 interface OrderInfo {
   orderName: string;
@@ -217,8 +222,11 @@ export default function IgInbox() {
               {shown.map((m) => (
                 <div key={m.id} style={{ alignSelf: m.fromMe ? "flex-end" : "flex-start", maxWidth: "85%" }}>
                   <div style={{ padding: "7px 10px", borderRadius: "12px", fontSize: "13px", whiteSpace: "pre-wrap", background: m.fromMe ? "#eef0fd" : "#f3f4f7", color: "#101a33" }}>
-                    {m.text || <i style={{ color: "#8a94aa" }}>{m.attachments.map((a) => a.type).join(", ") || "(no text)"}</i>}
-                    {m.text && m.attachments.length > 0 && <span style={{ color: "#8a94aa", fontSize: "11px" }}> [{m.attachments.map((a) => a.type).join(", ")}]</span>}
+                    {m.text || <i style={{ color: "#8a94aa" }}>{m.attachments.map((a) => attachmentLabel(a.type)).join(", ") || "(no text)"}</i>}
+                    {m.text && m.attachments.length > 0 && <span style={{ color: "#8a94aa", fontSize: "11px" }}> [{m.attachments.map((a) => attachmentLabel(a.type)).join(", ")}]</span>}
+                    {m.attachments.some((a) => a.type === "unsupported") && (
+                      <span style={{ display: "block", fontSize: "11px", color: "#b26b00" }}>Instagram hides shared ads and posts from apps. Open this chat in the Instagram app to see it.</span>
+                    )}
                     {m.attachments.filter((a) => a.url).map((a, i) => (
                       <a key={i} href={a.url} target="_blank" rel="noreferrer" style={{ display: "block", fontSize: "11px", color: "#4a54e1" }}>Open {a.type}</a>
                     ))}
