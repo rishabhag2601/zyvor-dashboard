@@ -8,7 +8,7 @@
 // restart forgets the last run, and lib/aiAgents/status.ts then falls back to
 // the cron log file for "last run".
 
-export type PulseAgentId = "ndr-raiser" | "ndr-follower" | "ndr-replier" | "support-inbox" | "social-comments" | "order-desk" | "image-inspector" | "reply-writer";
+export type PulseAgentId = "ndr-raiser" | "ndr-follower" | "ndr-replier" | "support-inbox" | "social-comments" | "instagram-dms" | "order-desk" | "image-inspector" | "reply-writer";
 
 export interface AgentPulse {
   running: { startedAt: string; task: string } | null;

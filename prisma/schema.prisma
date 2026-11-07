@@ -1178,6 +1178,48 @@ model SupportLesson {
   @@index([brand, status])
 }
 
+// Instagram DM conversation (Customer Support → Instagram DMs). The agent
+// keeps one draft for the customer's latest message; nothing is sent unless a
+// person approves it or the reply type is switched to auto
+// (lib/igDm/, Setting "{brand}:social_dm_auto_intents").
+model IgConversation {
+  id            String    @id // Meta conversation id
+  brand         String
+  igsid         String    // customer's Instagram-scoped id: where replies go
+  username      String    @default("")
+  lastMessageAt DateTime
+  lastInboundAt DateTime? // Instagram allows replies only within 24h of this
+  lastInboundId String    @default("")
+  status        String    @default("new") // new (customer waiting) | sending | replied | dismissed
+  draftForId    String    @default("") // lastInboundId the draft answers; "" = not drafted yet
+  draft         String    @default("")
+  draftEn       String    @default("") // literal English of draft; "" when the draft is English
+  intent        String    @default("")
+  language      String    @default("")
+  answerable    Boolean   @default(false)
+  reason        String    @default("")
+  abusive       Boolean   @default(false) // abuse / brand attack / spam: no reply
+  ordersJson    String    @default("[]") // orders the agent matched (lib/supportAgents/lookup.ts OrderRecord, trimmed)
+  repliedBy     String    @default("") // auto | user:<email> | meta (typed in the Instagram app)
+  syncedAt      DateTime  @default(now())
+  updatedAt     DateTime  @default(now()) @updatedAt
+
+  @@index([brand, status, lastMessageAt])
+}
+
+model IgMessage {
+  id             String   @id // Meta message id
+  brand          String
+  conversationId String
+  fromMe         Boolean
+  text           String   @default("")
+  attachments    String   @default("") // JSON [{type,url}] for photos / stickers / shares
+  createdTime    DateTime
+  textEn         String   @default("") // English translation, filled on demand
+
+  @@index([brand, conversationId, createdTime])
+}
+
 // One reply a person sent on a social comment (or, later, an Instagram DM),
 // next to the agent's draft: the social agent learns its style guide and its
 // per-intent readiness from these (lib/adComments/learning.ts).

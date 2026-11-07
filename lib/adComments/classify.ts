@@ -152,7 +152,7 @@ function parseResult(parsed: Record<string, unknown>): ClassifyResult | null {
 
 // The prices the reply may use: this post's product, plus the catalog so a
 // comment naming another product can still be answered.
-function pricesBlock(ctx: CommentContext): string {
+export function pricesBlock(ctx: Pick<CommentContext, "product" | "catalog">): string {
   const lines: string[] = [];
   if (ctx.product) lines.push(`This post's product: ${ctx.product.title} — ${inr(ctx.product.price)}`);
   else lines.push("This post's product: not known.");
@@ -170,11 +170,15 @@ const ALLOWED_DIGITS_RE = /\b1[ -](years?|saal|साल)|\b3[ -]inch(es)?/gi;
 // Checks the English reply (the reply itself, or its literal back-translation)
 // so it works for any language. Only the given prices, the prepaid percentage
 // and the tracking link (order status only) may appear.
-export function autoReplySafetyIssue(reply: string, opts: { prices?: number[]; allowTrackLink?: boolean } = {}): string | null {
+// allowTexts: exact strings the reply may repeat (a DM's order number, AWB,
+// dates from the order facts), taken out before the number checks.
+export function autoReplySafetyIssue(reply: string, opts: { prices?: number[]; allowTrackLink?: boolean; allowTexts?: string[]; maxLength?: number } = {}): string | null {
   if (!reply.trim()) return "empty reply";
-  if (reply.length > 400) return "reply longer than 400 characters";
+  if (reply.length > (opts.maxLength ?? 400)) return `reply longer than ${opts.maxLength ?? 400} characters`;
   const allowed = new Set((opts.prices ?? []).map((p) => Math.round(p)));
   let rest = reply;
+  for (const t of opts.allowTexts ?? []) if (t.trim()) rest = rest.split(t).join(" ");
+  reply = rest;
   for (const m of reply.match(PRICE_RE) ?? []) {
     const n = Number(m.replace(/[^\d]/g, ""));
     if (!allowed.has(n)) return `reply mentions a price (${m.trim()}) that is not the product's price`;
@@ -268,7 +272,7 @@ async function draftOnce(user: string): Promise<{ result: ClassifyResult; langua
 // Hinglish and Hindi count as one language for this check: a Hinglish
 // comment answered in Devanagari (or the other way) is fine; English and
 // Hinglish are not, since that is the mistake the check exists for.
-function sameLanguage(a: string, b: string): boolean {
+export function sameLanguage(a: string, b: string): boolean {
   const k = (x: string) => (x === "hinglish" || x === "hindi" ? "hindi" : x);
   return !!b && k(a) === k(b);
 }
@@ -281,10 +285,13 @@ ok is false when the reply: states anything not in the facts (a wrong or invente
 
 // Run on every automatic reply. Throws on a failed call, so the caller
 // leaves the comment for a person rather than posting unchecked.
-export async function factCheckReply(commentEn: string, replyEn: string, ctx: Pick<CommentContext, "product" | "catalog">): Promise<string | null> {
+export const BRAND_FACTS = SYSTEM_PROMPT.split("Rules for the reply:")[0].split("Facts you may state:")[1].trim();
+
+export async function factCheckReply(commentEn: string, replyEn: string, ctx: Pick<CommentContext, "product" | "catalog">, extraFacts = ""): Promise<string | null> {
   const r = await callOpenAIJson(FACT_CHECK_PROMPT, [
-    `FACTS:\n${SYSTEM_PROMPT.split("Rules for the reply:")[0]}`,
-    pricesBlock(ctx as CommentContext),
+    `FACTS:\n${BRAND_FACTS}`,
+    pricesBlock(ctx),
+    extraFacts,
     `COMMENT:\n${commentEn}`,
     `REPLY:\n${replyEn}`,
   ].join("\n\n"), { model: SOCIAL_MODEL, maxTokens: 200 });

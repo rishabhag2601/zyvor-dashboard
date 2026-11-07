@@ -26,41 +26,44 @@ export const SOCIAL_READY_MIN_RATE = 0.85;
 // "other" always need a person.
 export const SOCIAL_AUTO_ELIGIBLE = ["COMPLIMENT", "PRODUCT_QUESTION", "SIZE_FIT", "PRICE_BUY", "ORDER_STATUS"] as const;
 
-const GUIDE_KEY = (brand: StoreId) => `${brand}:social_style_guide`;
-const AUTO_KEY = (brand: StoreId) => `${brand}:social_auto_intents`;
+export type SocialChannel = "comment" | "dm";
+// Comments and Instagram DMs learn separately: a private chat reads
+// differently from a public comment reply.
+const GUIDE_KEY = (brand: StoreId, ch: SocialChannel) => (ch === "dm" ? `${brand}:social_dm_style_guide` : `${brand}:social_style_guide`);
+const AUTO_KEY = (brand: StoreId, ch: SocialChannel) => (ch === "dm" ? `${brand}:social_dm_auto_intents` : `${brand}:social_auto_intents`);
 
-export async function getSocialStyleGuide(brand: StoreId): Promise<StyleGuide> {
-  const row = await mainDb.setting.findUnique({ where: { key: GUIDE_KEY(brand) } });
+export async function getSocialStyleGuide(brand: StoreId, ch: SocialChannel = "comment"): Promise<StyleGuide> {
+  const row = await mainDb.setting.findUnique({ where: { key: GUIDE_KEY(brand, ch) } });
   if (!row) return { rules: [], removed: [], updatedAt: null };
   const g = JSON.parse(row.value) as StyleGuide;
-  if (!Array.isArray(g.rules)) throw new Error(`Setting ${GUIDE_KEY(brand)} has no rules array`);
+  if (!Array.isArray(g.rules)) throw new Error(`Setting ${GUIDE_KEY(brand, ch)} has no rules array`);
   return { rules: g.rules, removed: g.removed ?? [], updatedAt: g.updatedAt ?? null };
 }
 
-export async function saveSocialStyleGuide(brand: StoreId, g: StyleGuide): Promise<void> {
+export async function saveSocialStyleGuide(brand: StoreId, g: StyleGuide, ch: SocialChannel = "comment"): Promise<void> {
   const value = JSON.stringify({ ...g, updatedAt: new Date().toISOString() });
-  await mainDb.setting.upsert({ where: { key: GUIDE_KEY(brand) }, update: { value }, create: { key: GUIDE_KEY(brand), value } });
+  await mainDb.setting.upsert({ where: { key: GUIDE_KEY(brand, ch) }, update: { value }, create: { key: GUIDE_KEY(brand, ch), value } });
 }
 
-export async function getSocialAutoIntents(brand: StoreId): Promise<string[]> {
-  const row = await mainDb.setting.findUnique({ where: { key: AUTO_KEY(brand) } });
+export async function getSocialAutoIntents(brand: StoreId, ch: SocialChannel = "comment"): Promise<string[]> {
+  const row = await mainDb.setting.findUnique({ where: { key: AUTO_KEY(brand, ch) } });
   if (!row) return [];
   const v = JSON.parse(row.value);
-  if (!Array.isArray(v)) throw new Error(`Setting ${AUTO_KEY(brand)} is not a JSON array`);
+  if (!Array.isArray(v)) throw new Error(`Setting ${AUTO_KEY(brand, ch)} is not a JSON array`);
   return v.filter((x): x is string => typeof x === "string" && (SOCIAL_AUTO_ELIGIBLE as readonly string[]).includes(x));
 }
 
-export async function setSocialAutoIntents(brand: StoreId, intents: string[]): Promise<string[]> {
+export async function setSocialAutoIntents(brand: StoreId, intents: string[], ch: SocialChannel = "comment"): Promise<string[]> {
   const clean = [...new Set(intents.filter((x) => (SOCIAL_AUTO_ELIGIBLE as readonly string[]).includes(x)))];
   const value = JSON.stringify(clean);
-  await mainDb.setting.upsert({ where: { key: AUTO_KEY(brand) }, update: { value }, create: { key: AUTO_KEY(brand), value } });
+  await mainDb.setting.upsert({ where: { key: AUTO_KEY(brand, ch) }, update: { value }, create: { key: AUTO_KEY(brand, ch), value } });
   return clean;
 }
 
 // ── 1. record ──────────────────────────────────────────────────────────
 export async function recordSocialReply(
   brand: StoreId,
-  r: { channel: "comment" | "dm"; refId: string; intent: string; language: string; customerText: string; aiDraft: string; finalReply: string; sentBy: string }
+  r: { channel: SocialChannel; refId: string; intent: string; language: string; customerText: string; aiDraft: string; finalReply: string; sentBy: string }
 ): Promise<void> {
   const db = getDb(brand);
   const kind = r.aiDraft.trim() ? "edited" : "manual";
@@ -90,13 +93,13 @@ export async function recordSocialReply(
 }
 
 // ── 2. learn ───────────────────────────────────────────────────────────
-const EXTRACT_SYSTEM = `You coach the AI that drafts public replies to Instagram and Facebook comments for Zyvor, an Indian men's jewellery brand. You get a customer's comment, the AI's draft (if any) and the reply the team actually posted. Work out what the team's version teaches the AI for FUTURE comments.
+const EXTRACT_SYSTEM = (ch: SocialChannel) => `You coach the AI that drafts ${ch === "dm" ? "private Instagram direct-message replies" : "public replies to Instagram and Facebook comments"} for Zyvor, an Indian men's jewellery brand. You get a customer's ${ch === "dm" ? "messages" : "comment"}, the AI's draft (if any) and the reply the team actually sent. Work out what the team's version teaches the AI for FUTURE comments.
 Return ONLY a json object: {"lessons":["..."]}
-- 0-3 short imperative rules in English that generalise to other comments, e.g. "Keep replies to one sentence", "Use 'bhai' for Hinglish comments", "Add a heart emoji to compliments", "For price questions, lead with the prepaid offer". No names, prices or order numbers of this case.
+- 0-3 short imperative rules in English that generalise to other customers, e.g. "Keep replies to one sentence", "Use 'bhai' for Hinglish comments", "Add a heart emoji to compliments", "For price questions, lead with the prepaid offer". No names, prices or order numbers of this case.
 - Learn ONLY from what the team did differently from the AI (tone, length, emojis, wording habits, what they add or leave out). Skip typo fixes and anything specific to this one comment. If there is no real pattern, return an empty list.
 - Without an AI draft, learn only concrete habits of the team's reply.`;
 
-const MERGE_SYSTEM = `You maintain the style guide the social-comment reply AI follows. You get the current rules (with how many edits taught each) and new lessons. Merge them:
+const MERGE_SYSTEM = `You maintain the style guide a social-media reply AI follows. You get the current rules (with how many edits taught each) and new lessons. Merge them:
 - A new lesson that says the same as an existing rule: keep the clearer wording and add to its count.
 - A new lesson that contradicts a LEARNED rule: the newer lesson wins.
 - Never change or drop OWNER rules; never re-add a rule from the REMOVED list or one that means the same.
@@ -105,8 +108,8 @@ Return ONLY a json object: {"rules":[{"id":"<existing id, or empty for a new rul
 
 const newId = () => Math.random().toString(36).slice(2, 10);
 
-async function mergeIntoGuide(brand: StoreId, lessons: string[]): Promise<void> {
-  const g = await getSocialStyleGuide(brand);
+async function mergeIntoGuide(brand: StoreId, lessons: string[], ch: SocialChannel): Promise<void> {
+  const g = await getSocialStyleGuide(brand, ch);
   const r = await callOpenAIJson(MERGE_SYSTEM, JSON.stringify({
     current: g.rules.map((x) => ({ id: x.id, text: x.text, count: x.count, source: x.source.toUpperCase() })),
     removed: g.removed,
@@ -123,22 +126,22 @@ async function mergeIntoGuide(brand: StoreId, lessons: string[]): Promise<void> 
     merged.push({ id: old?.id ?? newId(), text: raw.text.trim().slice(0, 300), count: Math.max(1, Math.round(Number(raw.count) || 1)), source: "learned", updatedAt: old && old.text === raw.text.trim() ? old.updatedAt : now });
   }
   for (const o of g.rules) if (o.source === "owner" && !merged.some((x) => x.id === o.id)) merged.push(o);
-  await saveSocialStyleGuide(brand, { rules: merged.slice(0, MAX_RULES + g.rules.filter((x) => x.source === "owner").length), removed: g.removed, updatedAt: now });
+  await saveSocialStyleGuide(brand, { rules: merged.slice(0, MAX_RULES + g.rules.filter((x) => x.source === "owner").length), removed: g.removed, updatedAt: now }, ch);
 }
 
-export async function learnFromSocialReplies(brand: StoreId): Promise<{ learned: number; failed: number; rules: number }> {
+export async function learnFromSocialReplies(brand: StoreId, ch: SocialChannel = "comment"): Promise<{ learned: number; failed: number; rules: number }> {
   const db = getDb(brand);
-  const pending = await db.socialLesson.findMany({ where: { brand, status: "pending" }, orderBy: { createdAt: "asc" }, take: LEARN_PER_RUN });
+  const pending = await db.socialLesson.findMany({ where: { brand, channel: ch, status: "pending" }, orderBy: { createdAt: "asc" }, take: LEARN_PER_RUN });
   let learned = 0;
   let failed = 0;
   const lessons: string[] = [];
   const done: number[] = [];
   for (const l of pending) {
     try {
-      const r = await callOpenAIJson(EXTRACT_SYSTEM, [
-        `COMMENT:\n${l.customerText}`,
+      const r = await callOpenAIJson(EXTRACT_SYSTEM(ch), [
+        `${ch === "dm" ? "CUSTOMER MESSAGES" : "COMMENT"}:\n${l.customerText}`,
         l.aiDraft ? `\nAI DRAFT:\n${l.aiDraft}` : "\n(No AI draft: the team wrote this reply themselves.)",
-        `\nREPLY THE TEAM POSTED:\n${l.finalReply}`,
+        `\nREPLY THE TEAM SENT:\n${l.finalReply}`,
       ].join("\n"), { model: LEARN_MODEL, maxTokens: 300 });
       const got = Array.isArray(r.lessons) ? (r.lessons as unknown[]).filter((x): x is string => typeof x === "string" && x.trim().length > 3).map((x) => x.trim()).slice(0, 3) : [];
       await db.socialLesson.update({ where: { id: l.id }, data: { lessonsJson: JSON.stringify(got), error: "" } });
@@ -152,7 +155,7 @@ export async function learnFromSocialReplies(brand: StoreId): Promise<{ learned:
   }
   if (lessons.length) {
     try {
-      await mergeIntoGuide(brand, lessons);
+      await mergeIntoGuide(brand, lessons, ch);
     } catch (err) {
       // Lessons stay pending, so the next run merges them again.
       for (const id of done) await db.socialLesson.update({ where: { id }, data: { error: `style guide merge failed: ${err instanceof Error ? err.message : String(err)}` } });
@@ -166,10 +169,10 @@ export async function learnFromSocialReplies(brand: StoreId): Promise<{ learned:
 // ── 3. use ─────────────────────────────────────────────────────────────
 const words = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
 
-export async function socialLearningContext(brand: StoreId, text: string, channel: "comment" | "dm" = "comment"): Promise<string> {
+export async function socialLearningContext(brand: StoreId, text: string, channel: SocialChannel = "comment"): Promise<string> {
   const db = getDb(brand);
   const [guide, rows] = await Promise.all([
-    getSocialStyleGuide(brand),
+    getSocialStyleGuide(brand, channel),
     db.socialLesson.findMany({ where: { brand, channel }, orderBy: { createdAt: "desc" }, take: 300, select: { customerText: true, finalReply: true, intent: true } }),
   ]);
   const want = new Set(words(text).filter((w) => w.length > 2));
@@ -192,11 +195,11 @@ export async function socialLearningContext(brand: StoreId, text: string, channe
 // ── 4. measure ─────────────────────────────────────────────────────────
 export interface SocialReadiness { intent: string; reviewed: number; unchanged: number; minor: number; major: number; rate: number; ready: boolean; auto: boolean }
 
-export async function socialReadiness(brand: StoreId, channel: "comment" | "dm" = "comment"): Promise<SocialReadiness[]> {
+export async function socialReadiness(brand: StoreId, channel: SocialChannel = "comment"): Promise<SocialReadiness[]> {
   const db = getDb(brand);
   const [rows, auto] = await Promise.all([
     db.socialLesson.findMany({ where: { brand, channel, kind: "edited" }, orderBy: { createdAt: "desc" }, take: 1000, select: { intent: true, changeLevel: true } }),
-    getSocialAutoIntents(brand),
+    getSocialAutoIntents(brand, channel),
   ]);
   return SOCIAL_AUTO_ELIGIBLE.map((intent) => {
     const mine = rows.filter((r) => r.intent === intent).slice(0, 30);

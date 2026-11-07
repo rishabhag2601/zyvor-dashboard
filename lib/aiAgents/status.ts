@@ -158,7 +158,7 @@ async function build(): Promise<AgentsSnapshot> {
   const since = new Date(Math.min(dayStart.getTime(), now.getTime() - 24 * 3_600_000));
   const db = getDb(BRAND);
 
-  const [voiceLine, settingRows, callLogs, ndrActions, replyLogs, drafts, inbound, commentLogs, pendingDrafts, flaggedReplies, newComments, replySettings, cases, openActions, logs] = await Promise.all([
+  const [voiceLine, settingRows, callLogs, ndrActions, replyLogs, drafts, inbound, commentLogs, pendingDrafts, flaggedReplies, newComments, replySettings, cases, openActions, logs, dmWaiting] = await Promise.all([
     voiceHealth(),
     mainDb.setting.findMany({ where: { key: { in: ["zyvor:ai_calling_enabled", AUTO_COD_KEY, AUTO_NDR_KEY, "zyvor:ndr_auto_raise_enabled", "zyvor:ndr_followup_enabled", "zyvor:support_auto_send_status", AUTO_SEND_ALL_KEY] } } }),
     db.voiceAgentLog.findMany({
@@ -183,7 +183,9 @@ async function build(): Promise<AgentsSnapshot> {
       lastLogLine("ndr-auto-reply.log", /^auto-reply pass:/),
       lastLogLine("support-email-sync.log", /^support email sync:/),
       lastLogLine("ad-comments-sync-zyvor.log", /^comments sync:/),
+      lastLogLine("ig-dm-sync.log", /^ig dm sync:/),
     ]),
+    db.igConversation.count({ where: { brand: BRAND, status: "new" } }),
   ]);
   const setting = (k: string) => settingRows.find((r) => r.key === k)?.value;
   const feed: AgentEvent[] = [];
@@ -295,6 +297,12 @@ async function build(): Promise<AgentsSnapshot> {
     if (m.category === "SPAM") feed.push({ at: m.createdAt.toISOString(), agent: "support-inbox", kind: "neutral", text: "Filed a spam mail away" });
   }
   for (const l of commentLogs) {
+    if (l.action.startsWith("dm-")) {
+      const a = l.action.slice(3);
+      const verb = a === "reply" ? "Replied to an Instagram DM" : a === "draft" ? "Drafted a DM reply" : a === "auto-reply-held" ? "Held a DM reply for you (checks)" : `${a} on a DM`;
+      feed.push({ at: l.createdAt.toISOString(), agent: "instagram-dms", kind: l.ok ? (a === "auto-reply-held" ? "warn" : a === "draft" ? "neutral" : "good") : "bad", text: l.ok ? verb : `${verb} failed` });
+      continue;
+    }
     const verb = l.action === "reply" ? "Replied to a comment" : l.action === "hide" ? "Hid a spam comment" : l.action === "classify" ? "Sorted a comment" : l.action === "delete" ? "Deleted an abusive / brand-attack comment" : l.action === "delete-skipped" ? "Kept a flagged comment for you (second check said no)" : l.action === "auto-reply-held" ? "Held a reply for you (fact check)" : `${l.action} on a comment`;
     feed.push({ at: l.createdAt.toISOString(), agent: "social-comments", kind: l.ok ? (l.action === "hide" || l.action === "delete" || l.action === "auto-reply-held" ? "warn" : "good") : "bad", text: l.ok ? verb : `${verb} failed` });
   }
@@ -328,7 +336,7 @@ async function build(): Promise<AgentsSnapshot> {
     if (c.decision === "accepted") caseStats.accepted++;
   }
 
-  const [raiseLog, followLog, replyLog, inboxLog, commentLog] = logs;
+  const [raiseLog, followLog, replyLog, inboxLog, commentLog, dmLog] = logs;
   function cronAgent(id: PulseAgentId, meta: { name: string; role: string; schedule: string; next: string | null; log: Awaited<ReturnType<typeof lastLogLine>>; logKeys: [string, string][] }): AgentStatus {
     const pulse = getAgentPulse(id);
     const lastRun = pulse.lastRun
@@ -381,6 +389,10 @@ async function build(): Promise<AgentsSnapshot> {
     Object.assign(social, { state: social.state === "working" ? "working" : "blocked", note: "Waiting for Meta permissions on the ads token" });
   }
 
+  const dms = cronAgent("instagram-dms", { name: "Instagram DM Agent", role: "Drafts DM replies in the customer's language with live order status and prices, learns from your replies", schedule: "Every 5 min", next: nextCronRun(now, everyN(5, 4), 35), log: dmLog, logKeys: [["new", "new messages"], ["waiting", "waiting"], ["drafted", "drafted"], ["autoSent", "auto-sent"], ["held", "held"]] });
+  dms.today = [{ label: "Replies", value: todayCount("instagram-dms", (e) => e.text.startsWith("Replied")), tone: "good" }, { label: "Drafted", value: todayCount("instagram-dms", (e) => e.text.startsWith("Drafted")) }];
+  dms.needsYou = dmWaiting > 0 ? { label: "DMs waiting", count: dmWaiting, href: "/support?tab=dms" } : null;
+
   const nextInbox = inbox.nextWakeAt;
   const supportAgent = (id: PulseAgentId, name: string, role: string): AgentStatus => {
     const a = cronAgent(id, { name, role, schedule: "Runs on each new support mail", next: nextInbox, log: null, logKeys: [] });
@@ -403,7 +415,7 @@ async function build(): Promise<AgentsSnapshot> {
   return {
     generatedAt: now.toISOString(),
     voiceLine,
-    agents: [caller("cod"), caller("ndr"), raiser, follower, replier, inbox, orderDesk, inspector, writer, social],
+    agents: [caller("cod"), caller("ndr"), raiser, follower, replier, inbox, orderDesk, inspector, writer, social, dms],
     feed: feed.slice(0, 60),
   };
 }

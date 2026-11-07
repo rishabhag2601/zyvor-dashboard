@@ -24,6 +24,7 @@ const HUE: Record<AgentId, string> = {
   "image-inspector": "#a2459c",
   "reply-writer": "#5b6bd6",
   "social-comments": "#d6457a",
+  "instagram-dms": "#c13584",
 };
 
 const STATE_LABEL: Record<AgentState, string> = {
