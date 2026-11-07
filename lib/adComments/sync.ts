@@ -89,10 +89,12 @@ async function logAction(
   });
 }
 
+const AUTO_REPLY_LANGUAGES: ReadonlySet<string> = new Set(["english", "hinglish", "hindi"]);
+
 // Why a comment may NOT be auto-replied, or null when it may. Exported so
 // the UI route can show the reason next to a comment waiting for approval.
 export function autoReplyBlocker(
-  row: { status: string; classification: string; intent: string; answerable: boolean; parentId: string; createdTime: Date; message: string; suggestedReply: string },
+  row: { status: string; classification: string; intent: string; answerable: boolean; parentId: string; createdTime: Date; message: string; suggestedReply: string; language: string },
   now = Date.now()
 ): string | null {
   if (row.status !== "new") return "already handled";
@@ -101,6 +103,10 @@ export function autoReplyBlocker(
   if (!row.answerable) return "needs facts a person must check";
   if (row.parentId) return "reply inside a thread";
   if (now - row.createdTime.getTime() > AUTO_REPLY_MAX_AGE_MS) return "older than 48h";
+  // The safety checks below are English/Hindi word lists; a reply in another
+  // language can't be checked (seen: a Bengali draft said a bracelet was
+  // not adjustable), so a person reads its English first.
+  if (row.language && !AUTO_REPLY_LANGUAGES.has(row.language.toLowerCase())) return `reply in ${row.language} needs a person to check`;
   return commentNeedsPerson(row.message) ?? autoReplySafetyIssue(row.suggestedReply);
 }
 
@@ -286,6 +292,9 @@ export async function syncAdComments(brand: StoreId): Promise<SyncResult> {
         answerable: cls.answerable,
         classifiedReason: cls.reason,
         suggestedReply: cls.suggestedReply,
+        language: cls.language,
+        messageEn: cls.messageEn,
+        suggestedReplyEn: cls.suggestedReplyEn,
         // Tag-only comments need nothing from us; keep them out of the queue.
         ...(cls.intent === "TAG" ? { status: "dismissed", moderatedAt: new Date() } : {}),
       },

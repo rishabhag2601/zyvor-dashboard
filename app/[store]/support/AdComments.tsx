@@ -52,6 +52,9 @@ interface AdComment {
   classification: "GOOD" | "SPAM" | "NEGATIVE" | "";
   classifiedReason: string;
   suggestedReply: string;
+  language: string;
+  messageEn: string;
+  suggestedReplyEn: string;
   status: string;
 }
 interface AdRef { adId: string; adName: string; postId: string }
@@ -94,6 +97,11 @@ export default function AdComments() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [editingReply, setEditingReply] = useState<Record<string, string>>({});
+  // Comment translations the user opened (id → English), and draft
+  // translations keyed by the exact draft text they were made from.
+  const [commentEn, setCommentEn] = useState<Record<string, string>>({});
+  const [replyEn, setReplyEn] = useState<Record<string, { text: string; en: string }>>({});
+  const [translating, setTranslating] = useState<string | null>(null);
 
   const loadStatus = useCallback(async (force = false) => {
     const r = await fetch(`/api/ad-comments/status${force ? "?force=true" : ""}`).then((res) => res.json());
@@ -166,6 +174,45 @@ export default function AdComments() {
     } finally {
       setBusyId(null);
     }
+  }
+
+  async function translate(c: AdComment, what: "comment" | "reply", text?: string): Promise<string | null> {
+    setTranslating(`${what}:${c.id}`);
+    try {
+      const r = await fetch(`/api/ad-comments/${c.id}/translate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ what, text }),
+      }).then((res) => res.json());
+      if (!r.ok) {
+        alert(`Translation failed: ${r.error ?? "unknown error"}`);
+        return null;
+      }
+      return r.english as string;
+    } finally {
+      setTranslating(null);
+    }
+  }
+  const toggleCommentEn = async (c: AdComment) => {
+    if (commentEn[c.id] !== undefined) {
+      setCommentEn((s) => { const n = { ...s }; delete n[c.id]; return n; });
+      return;
+    }
+    const en = c.messageEn || (await translate(c, "comment"));
+    if (en) setCommentEn((s) => ({ ...s, [c.id]: en }));
+  };
+  const translateDraft = async (c: AdComment, text: string) => {
+    const en = await translate(c, "reply", text);
+    if (en) setReplyEn((s) => ({ ...s, [c.id]: { text, en } }));
+  };
+  // English shown beside the reply box. stale = the draft was edited after
+  // the last translation, so the text shown may no longer match it.
+  function draftEnglish(c: AdComment, draft: string): { en: string; stale: boolean } {
+    const mine = replyEn[c.id];
+    if (mine && mine.text === draft) return { en: mine.en, stale: false };
+    if (draft === c.suggestedReply && c.suggestedReplyEn) return { en: c.suggestedReplyEn, stale: false };
+    if (draft === c.suggestedReply && c.language === "English") return { en: draft, stale: false };
+    return { en: mine?.en || (draft !== c.suggestedReply ? c.suggestedReplyEn : ""), stale: true };
   }
 
   const doReply = async (c: AdComment) => {
@@ -348,6 +395,7 @@ export default function AdComments() {
                     </span>
                     {c.isHidden && <span style={{ fontSize: "11px", color: "#b45309" }}>hidden</span>}
                     {c.intent && <span style={{ fontSize: "11px", color: "#4a5670" }}>{INTENT_LABEL[c.intent] ?? c.intent}</span>}
+                    {c.language && c.language !== "English" && <span style={{ fontSize: "11px", color: "#8a94aa" }}>{c.language}</span>}
                     {c.status === "replied" && (
                       <span style={{ fontSize: "11px", color: "#0f9960" }}>
                         {c.repliedBy === "auto" ? "auto-replied" : c.repliedBy === "meta" ? "replied on Meta" : "replied"}
@@ -367,6 +415,19 @@ export default function AdComments() {
                   </span>
                 </div>
                 <div style={{ fontSize: "13.5px", color: "#374151", marginBottom: "8px", whiteSpace: "pre-wrap" }}>{c.message}</div>
+                {c.message.trim() && c.language !== "English" && (
+                  <div style={{ marginBottom: "8px" }}>
+                    <button style={{ ...btnGhost, padding: "3px 10px", fontSize: "11.5px" }} disabled={translating === `comment:${c.id}`} onClick={() => toggleCommentEn(c)}>
+                      {translating === `comment:${c.id}` ? "Translating…" : commentEn[c.id] !== undefined ? "Hide translation" : "Translate"}
+                    </button>
+                    {commentEn[c.id] !== undefined && (
+                      <div style={{ marginTop: "6px", fontSize: "13px", color: "#101a33", padding: "8px 10px", borderRadius: "8px", background: "#f6f7fb", border: "1px solid #e6e9f1", whiteSpace: "pre-wrap" }}>
+                        <span style={{ fontSize: "11px", fontWeight: 700, color: "#8a94aa", display: "block", marginBottom: "2px" }}>In English</span>
+                        {commentEn[c.id]}
+                      </div>
+                    )}
+                  </div>
+                )}
                 {c.classifiedReason && <div style={{ fontSize: "11px", color: "#8a94aa", marginBottom: "8px" }}>{c.classifiedReason}</div>}
                 {c.replyText && c.status === "replied" && (
                   <div style={{ fontSize: "12.5px", color: "#4a5670", marginBottom: "8px", paddingLeft: "10px", borderLeft: "2px solid #e6e9f1", whiteSpace: "pre-wrap" }}>{c.replyText}</div>
@@ -377,11 +438,31 @@ export default function AdComments() {
 
                 {(c.classification === "GOOD" || (c.classification === "NEGATIVE" && !!c.suggestedReply)) && c.intent !== "TAG" && c.status === "new" && (
                   <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                    <textarea
-                      style={{ ...input, minHeight: "50px", width: "100%", resize: "vertical" }}
-                      value={editingReply[c.id] ?? c.suggestedReply}
-                      onChange={(e) => setEditingReply((s) => ({ ...s, [c.id]: e.target.value }))}
-                    />
+                    {(() => {
+                      const draft = editingReply[c.id] ?? c.suggestedReply;
+                      const { en, stale } = draftEnglish(c, draft);
+                      const busyTr = translating === `reply:${c.id}`;
+                      return (
+                        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "8px" }}>
+                          <textarea
+                            style={{ ...input, minHeight: "70px", width: "100%", resize: "vertical" }}
+                            value={draft}
+                            onChange={(e) => setEditingReply((s) => ({ ...s, [c.id]: e.target.value }))}
+                          />
+                          <div style={{ fontSize: "13px", color: stale ? "#8a94aa" : "#101a33", padding: "8px 10px", borderRadius: "8px", background: "#f6f7fb", border: "1px solid #e6e9f1", whiteSpace: "pre-wrap", minHeight: "70px" }}>
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "6px", marginBottom: "2px" }}>
+                              <span style={{ fontSize: "11px", fontWeight: 700, color: "#8a94aa" }}>Reply in English{stale && en ? " (before your edit)" : ""}</span>
+                              {(stale || busyTr) && draft.trim() && (
+                                <button style={{ ...btnGhost, padding: "2px 8px", fontSize: "11px" }} disabled={busyTr} onClick={() => translateDraft(c, draft)}>
+                                  {busyTr ? "Translating…" : "Translate"}
+                                </button>
+                              )}
+                            </div>
+                            {en || (draft.trim() ? "Not translated yet." : "")}
+                          </div>
+                        </div>
+                      );
+                    })()}
                     <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
                       <button style={btn("#25D366", "#062b16")} disabled={busy || !canModerate} onClick={() => doReply(c)}>
                         {busy ? "…" : "Approve & Send"}

@@ -983,6 +983,9 @@ model AdComment {
   suggestedReply   String    @default("")
   intent           String    @default("") // see lib/adComments/classify.ts INTENTS; drives auto-reply eligibility
   answerable       Boolean   @default(false) // classifier: reply uses only stated brand facts (auto-reply needs this)
+  language         String    @default("") // classifier: comment language in English words ("Hinglish", "Tamil"); "" = not known yet
+  messageEn        String    @default("") // English translation of message; "" when English or not translated yet
+  suggestedReplyEn String    @default("") // English meaning of suggestedReply; "" when English or not translated yet
   replyText        String    @default("") // reply we posted (by staff or auto)
   repliedBy        String    @default("") // "auto" | "user:<email>" | "meta" (our account replied outside the dashboard)
   status           String    @default("new") // new | replying (reply in flight) | replied | dismissed | hidden | deleted

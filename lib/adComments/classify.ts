@@ -19,6 +19,9 @@ export interface ClassifyResult {
   answerable: boolean; // the reply uses only the facts below — false means a person must check it
   reason: string;
   suggestedReply: string; // "" for SPAM and TAG
+  language: string; // comment language in English words, e.g. "English", "Hinglish", "Tamil"
+  messageEn: string; // English translation of the comment; "" when it is already English
+  suggestedReplyEn: string; // English meaning of suggestedReply; "" when the reply is English
 }
 
 export interface CommentContext {
@@ -40,9 +43,9 @@ const TAG_ONLY_RE = /^(\s*@[\w.]+\s*)+$/;
 
 export function rulesClassify(text: string): ClassifyResult | null {
   const t = (text || "").trim();
-  const spam = (reason: string): ClassifyResult => ({ classification: "SPAM", intent: "OTHER", answerable: false, reason, suggestedReply: "" });
+  const spam = (reason: string): ClassifyResult => ({ classification: "SPAM", intent: "OTHER", answerable: false, reason, suggestedReply: "", language: "", messageEn: "", suggestedReplyEn: "" });
   if (!t) return spam("empty/blank comment");
-  if (TAG_ONLY_RE.test(t)) return { classification: "GOOD", intent: "TAG", answerable: true, reason: "only tags other people", suggestedReply: "" };
+  if (TAG_ONLY_RE.test(t)) return { classification: "GOOD", intent: "TAG", answerable: true, reason: "only tags other people", suggestedReply: "", language: "", messageEn: "", suggestedReplyEn: "" };
   if (LINK_RE.test(t)) return spam("contains an external link");
   if (PHONE_RE.test(t)) return spam("contains a phone number");
   if (SPAM_PHRASE_RE.test(t)) return spam("matches known spam/promo phrasing");
@@ -66,12 +69,12 @@ Facts you may state:
 Rules for the reply:
 - It is PUBLIC. Never ask for or repeat a phone number, address, email or order details in the comment. Never give a phone number.
 - Never state a price, discount, offer, stock level, delivery time, shipping cost, COD availability, return window or refund. Never promise a refund, replacement or exchange. Never invent product details (material grade, colours, sizes) beyond the facts above.
-- Reply in the SAME language and script as the comment: an English comment gets an English reply; Hinglish (Hindi in Latin letters, e.g. "mera order nahi aaya") gets a Hinglish reply; Hindi in Devanagari gets Devanagari. The post's language does not matter. Examples: "Bahut badhiya hai" -> "Thank you ji, khushi hui ki aapko pasand aaya! 😊"; "Is it waterproof?" -> "Yes, every Zyvor piece is water resistant!". One or two short sentences, friendly, at most one emoji, no hashtags, no markdown. Do not start with the commenter's name.
+- Reply in the SAME language and script as the comment: an English comment gets an English reply; Hinglish (Hindi in Latin letters, e.g. "mera order nahi aaya") gets a Hinglish reply; Hindi in Devanagari gets Devanagari; any other language (Tamil, Telugu, Bengali, Marathi, Gujarati, Kannada, Malayalam, Punjabi, Urdu, Arabic…) gets a reply in that language and its script. The post's language does not matter. Examples: "Bahut badhiya hai" -> "Thank you ji, khushi hui ki aapko pasand aaya! 😊"; "Is it waterproof?" -> "Yes, every Zyvor piece is water resistant!". One or two short sentences, friendly, at most one emoji, no hashtags, no markdown. Do not start with the commenter's name.
 - Do not mention that you are an AI.
 
 Classifications ("classification" must be exactly GOOD, SPAM or NEGATIVE; the intent goes in "intent"):
 - GOOD: genuine interest, compliment, product question, purchase intent, order question, tagging friends.
-- SPAM: promo/scam, unrelated links, follow-for-follow, irrelevant bulk-looking text, giveaway bait. Any question from a possible customer (COD, payment, delivery, material) is GOOD, never SPAM.
+- SPAM: promo/scam, unrelated links, follow-for-follow, irrelevant bulk-looking text, giveaway bait. Any question from a possible customer (COD, payment, delivery, material) is GOOD, never SPAM. Wanting the product ("I need this", "I want this one") or asking how to order, the price or contact details is GOOD with intent PRICE_BUY, never SPAM.
 - NEGATIVE: complaint, insult, abuse, "fake/scam" accusation, attack on the brand/product/ad, an order that did not arrive or arrived damaged.
 
 Intents:
@@ -84,10 +87,12 @@ Intents:
 - COMPLAINT: any problem, accusation or negative experience.
 - OTHER: anything else.
 
-"answerable" is true only when the reply answers the comment fully using the facts above and needs nothing a person must look up or decide. A general price or how-to-buy question IS answerable with the Shop Now / zyvor.fashion line. Questions about material or wear (silver, gold, steel grade, plating, tarnish, colour fading, rust, allergy), a specific colour or design, COD, payment, discounts, delivery time, stock or a specific order are NEVER answerable. For SPAM, suggestedReply is "". For NEGATIVE, draft a calm, sorry reply that points to support@zyvor.fashion (a person approves it).
+"answerable" is true only when the reply answers the comment fully using the facts above and needs nothing a person must look up or decide. A compliment answered with a thank-you IS answerable, in any language. A general price or how-to-buy question IS answerable with the Shop Now / zyvor.fashion line. Questions about material or wear (silver, gold, steel grade, plating, tarnish, colour fading, rust, allergy), a specific colour or design, COD, payment, discounts, delivery time, stock or a specific order are NEVER answerable. For SPAM, suggestedReply is "". For NEGATIVE, draft a calm, sorry reply that points to support@zyvor.fashion (a person approves it).
+
+Translations (staff read only English): "language" is the comment's language in English words ("English", "Hinglish", "Hindi", "Tamil"…; emoji-only is "English"). "messageEnglish" is a faithful English translation of the comment, or "" if the comment is already plain English. "reason" is always in English.
 
 Respond with ONLY a JSON object, no markdown fences, no extra text:
-{"classification":"GOOD|SPAM|NEGATIVE","intent":"COMPLIMENT|PRODUCT_QUESTION|SIZE_FIT|PRICE_BUY|TAG|ORDER_STATUS|COMPLAINT|OTHER","answerable":true|false,"reason":"<one short sentence>","suggestedReply":"<reply text, or empty string>"}`;
+{"classification":"GOOD|SPAM|NEGATIVE","intent":"COMPLIMENT|PRODUCT_QUESTION|SIZE_FIT|PRICE_BUY|TAG|ORDER_STATUS|COMPLAINT|OTHER","answerable":true|false,"reason":"<one short sentence>","suggestedReply":"<reply text, or empty string>","language":"<language>","messageEnglish":"<translation or empty>"}`;
 
 function safeParse(raw: string): ClassifyResult | null {
   const cleaned = raw.trim().replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
@@ -103,12 +108,17 @@ function safeParse(raw: string): ClassifyResult | null {
       classification = intent === "COMPLAINT" ? "NEGATIVE" : "GOOD";
       answerable = false;
     }
+    const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+    const suggestedReply = classification !== "SPAM" && intent !== "TAG" ? str(parsed.suggestedReply) : "";
     return {
       classification,
       intent,
       answerable,
-      reason: typeof parsed.reason === "string" ? parsed.reason : "",
-      suggestedReply: classification !== "SPAM" && intent !== "TAG" && typeof parsed.suggestedReply === "string" ? parsed.suggestedReply.trim() : "",
+      reason: str(parsed.reason),
+      suggestedReply,
+      language: str(parsed.language),
+      messageEn: str(parsed.messageEnglish),
+      suggestedReplyEn: "", // filled by classifyComment from a separate back-translation
     };
   } catch {
     return null;
@@ -159,11 +169,32 @@ export async function classifyComment(message: string, ctx: CommentContext): Pro
     .filter(Boolean)
     .join("\n");
   try {
-    const raw = await callOpenAI(SYSTEM_PROMPT, user, { maxTokens: 300, temperature: 0 });
+    const raw = await callOpenAI(SYSTEM_PROMPT, user, { maxTokens: 600, temperature: 0 });
     const parsed = safeParse(raw);
+    if (parsed && parsed.suggestedReply && parsed.language && parsed.language.toLowerCase() !== "english") {
+      // A separate call translates the reply text itself, so a garbled or
+      // wrong reply shows up in English instead of the model's own summary of
+      // what it meant to say. On failure the UI offers its Translate button.
+      parsed.suggestedReplyEn = await translateToEnglish(parsed.suggestedReply).then((t) => t.english, () => "");
+    }
     if (parsed) return parsed;
-    return { classification: "", intent: "", answerable: false, reason: "LLM response could not be parsed", suggestedReply: "" };
+    return { classification: "", intent: "", answerable: false, reason: "LLM response could not be parsed", suggestedReply: "", language: "", messageEn: "", suggestedReplyEn: "" };
   } catch (e) {
-    return { classification: "", intent: "", answerable: false, reason: e instanceof Error ? e.message : "classification request failed", suggestedReply: "" };
+    return { classification: "", intent: "", answerable: false, reason: e instanceof Error ? e.message : "classification request failed", suggestedReply: "", language: "", messageEn: "", suggestedReplyEn: "" };
   }
+}
+
+const TRANSLATE_PROMPT = `Translate a social media comment (or a reply to one) for a staff member who reads only English. The text may be English, Hinglish (Hindi in Latin letters), Hindi, another Indian language, or any other language, and may contain emojis.
+Respond with ONLY a JSON object: {"language":"<the text's language in English words, e.g. English, Hinglish, Tamil>","english":"<literal English translation, keeping emojis and tone; the text itself if it is already plain English>"}
+Translate literally, word for word where needed. Never fix, smooth over or guess past mistakes: the staff member must see exactly what the text says, so wrong words, odd grammar or nonsense stay wrong in the English, and a part that makes no sense is followed by [unclear].`;
+
+// On-demand translation for the Translate button and the "In English" box
+// beside an edited draft. Throws on failure so the UI shows the error
+// instead of an empty translation that looks like "nothing to translate".
+export async function translateToEnglish(text: string): Promise<{ language: string; english: string }> {
+  const raw = await callOpenAI(TRANSLATE_PROMPT, text.slice(0, 2000), { maxTokens: 600, temperature: 0 });
+  const cleaned = raw.trim().replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
+  const parsed = JSON.parse(cleaned);
+  if (typeof parsed?.english !== "string" || !parsed.english.trim()) throw new Error("translation came back empty");
+  return { language: typeof parsed.language === "string" ? parsed.language.trim() : "", english: parsed.english.trim() };
 }
