@@ -68,14 +68,21 @@ function classifyGraphError(data: { error?: { code?: number; message?: string } 
 
 export interface AdPostRef {
   postId: string; // FB: effective_object_story_id; IG: effective_instagram_media_id
-  ads: { id: string; name: string }[];
+  ads: { id: string; name: string; landingUrl: string }[];
 }
 
 interface AdNode {
   id: string;
   name: string;
   effective_status: string;
-  creative?: { id: string; effective_object_story_id?: string; effective_instagram_media_id?: string };
+  creative?: { id: string; effective_object_story_id?: string; effective_instagram_media_id?: string; [k: string]: unknown };
+}
+
+// The product page an ad sends people to (link ads, video CTAs and dynamic
+// creative all keep it in different fields), so price replies know the product.
+function landingUrlOf(ad: AdNode): string {
+  const m = JSON.stringify(ad.creative ?? {}).replace(/\\\//g, "/").match(/https?:\/\/[^"\s]*\/products\/[^"\s?#]+/);
+  return m ? m[0] : "";
 }
 
 // One ad can run on both placements: its Facebook post and its Instagram
@@ -90,13 +97,14 @@ export async function fetchActiveAdPosts(
   const byMedia = new Map<string, AdPostRef>();
   const add = (map: Map<string, AdPostRef>, id: string, ad: AdNode) => {
     const existing = map.get(id);
-    if (existing) existing.ads.push({ id: ad.id, name: ad.name });
-    else map.set(id, { postId: id, ads: [{ id: ad.id, name: ad.name }] });
+    const ref = { id: ad.id, name: ad.name, landingUrl: landingUrlOf(ad) };
+    if (existing) existing.ads.push(ref);
+    else map.set(id, { postId: id, ads: [ref] });
   };
   let url =
     `${GRAPH}/act_${ctx.accountId}/ads?` +
     new URLSearchParams({
-      fields: "id,name,effective_status,creative{id,effective_object_story_id,effective_instagram_media_id}",
+      fields: "id,name,effective_status,creative{id,effective_object_story_id,effective_instagram_media_id,object_story_spec{link_data{link},video_data{call_to_action}},asset_feed_spec{link_urls},link_url}",
       // "filtering" (not "filter" — that name is for the comments edge's
       // stream/toplevel mode below, a different parameter entirely) is the
       // Marketing API's list-filter param for ads/adsets/campaigns.

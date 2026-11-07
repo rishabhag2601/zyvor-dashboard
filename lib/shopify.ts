@@ -139,6 +139,7 @@ export interface ShopifyProduct {
   price: number | null; // first variant price
   createdAt: string | null; // when the product was added in Shopify (Analytics uses it as the launch date)
   imageUrl: string | null;  // featured image, small (Analytics thumbnails)
+  handle?: string;          // URL handle, zyvor.fashion/products/<handle>
 }
 
 // Active product catalog for a store — used by Settings to configure per-product costs.
@@ -157,7 +158,7 @@ export async function fetchShopifyProducts(brand: StoreId): Promise<ShopifyProdu
         products(first: 100${afterClause}) {
           pageInfo { hasNextPage endCursor }
           edges { node {
-            id title status createdAt
+            id title status createdAt handle
             featuredImage { url(transform: { maxWidth: 160, maxHeight: 160 }) }
             variants(first: 1) { edges { node { price } } }
           } }
@@ -171,7 +172,7 @@ export async function fetchShopifyProducts(brand: StoreId): Promise<ShopifyProdu
       const data: {
         data?: { products?: {
           pageInfo: { hasNextPage: boolean; endCursor: string };
-          edges: { node: { id: string; title: string; status: string; createdAt?: string; featuredImage?: { url?: string } | null; variants: { edges: { node: { price: string } }[] } } }[];
+          edges: { node: { id: string; title: string; status: string; createdAt?: string; handle?: string; featuredImage?: { url?: string } | null; variants: { edges: { node: { price: string } }[] } } }[];
         } };
       } = await res.json();
       const p = data?.data?.products;
@@ -183,6 +184,7 @@ export async function fetchShopifyProducts(brand: StoreId): Promise<ShopifyProdu
           price: node.variants.edges[0] ? parseFloat(node.variants.edges[0].node.price) : null,
           createdAt: node.createdAt ?? null,
           imageUrl: node.featuredImage?.url ?? null,
+          handle: node.handle,
         });
       }
       cursor = p?.pageInfo?.hasNextPage ? p.pageInfo.endCursor : null;

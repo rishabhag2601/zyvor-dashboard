@@ -986,6 +986,8 @@ model AdComment {
   language         String    @default("") // classifier: comment language in English words ("Hinglish", "Tamil"); "" = not known yet
   messageEn        String    @default("") // English translation of message; "" when English or not translated yet
   suggestedReplyEn String    @default("") // English meaning of suggestedReply; "" when English or not translated yet
+  attackType       String    @default("") // classifier: ABUSE | BRAND_ATTACK | PROMO_SPAM, or "" — auto-delete candidates
+  productId        String    @default("") // Shopify product the post sells (ad landing URL or caption match), for price replies
   replyText        String    @default("") // reply we posted (by staff or auto)
   repliedBy        String    @default("") // "auto" | "user:<email>" | "meta" (our account replied outside the dashboard)
   status           String    @default("new") // new | replying (reply in flight) | replied | dismissed | hidden | deleted
@@ -1023,6 +1025,7 @@ model AdCommentSettings {
   brand         String   @unique
   autoReplyGood Boolean  @default(false)
   autoHideSpam  Boolean  @default(false)
+  autoDeleteAttacks Boolean @default(false) // permanently delete abuse / brand attacks / promo spam (owner, 2026-11-07)
   updatedAt     DateTime @default(now()) @updatedAt
 }
 
@@ -1172,6 +1175,33 @@ model SupportLesson {
 
   @@unique([brand, draftId])
   @@index([brand, intent, createdAt])
+  @@index([brand, status])
+}
+
+// One reply a person sent on a social comment (or, later, an Instagram DM),
+// next to the agent's draft: the social agent learns its style guide and its
+// per-intent readiness from these (lib/adComments/learning.ts).
+model SocialLesson {
+  id           Int      @id @default(autoincrement())
+  brand        String
+  channel      String   @default("comment") // comment | dm
+  refId        String   // AdComment id (or DM message id)
+  intent       String   @default("")
+  language     String   @default("")
+  kind         String   // edited (AI draft sent as-is or changed) | manual (no AI draft)
+  customerText String   @default("")
+  aiDraft      String   @default("")
+  finalReply   String
+  similarity   Float    @default(0)
+  changeLevel  String   @default("") // none | minor | major | rewritten ("" for manual)
+  lessonsJson  String   @default("[]")
+  status       String   @default("pending") // pending | learned | failed
+  error        String   @default("")
+  sentBy       String   @default("")
+  createdAt    DateTime @default(now())
+
+  @@unique([brand, channel, refId])
+  @@index([brand, channel, intent, createdAt])
   @@index([brand, status])
 }
 

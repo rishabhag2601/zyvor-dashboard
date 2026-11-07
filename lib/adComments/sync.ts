@@ -2,9 +2,10 @@
 // Instagram account: mint the Page token, collect the posts to watch (active
 // ads' posts incl. dark posts, plus organic posts from the last
 // ORGANIC_DAYS days), read + upsert their comments, classify anything new,
-// and act automatically only where Settings opts in: auto-reply to safe
-// questions/compliments (see autoReplyBlocker) and auto-hide SPAM.
-// Auto-delete never exists as a code path, on purpose.
+// and act automatically only where the owner opted in: auto-reply per reply
+// type once the agent has learned it (see autoReplyBlocker, learning.ts),
+// auto-hide rule-detected SPAM, and auto-delete abuse / brand attacks /
+// promo spam after an independent second check (owner, 2026-11-07).
 //
 // Honest-degradation contract: a platform whose scopes are missing is skipped
 // and reported as permission_pending, and a post whose comment read fails
@@ -22,6 +23,7 @@ import {
   fetchOrganicIgMedia,
   probeScopeStatus,
   replyToComment,
+  deleteComment,
   setCommentHidden,
   invalidatePageToken,
   type GraphError,
@@ -30,8 +32,10 @@ import {
   type RawComment,
 } from "./graph";
 import { getPageToken, ZYVOR_PAGE_ID } from "./pageToken";
-import { AUTO_REPLY_INTENTS, autoReplySafetyIssue, classifyComment, commentNeedsPerson, rulesClassify } from "./classify";
+import { autoReplySafetyIssue, classifyComment, commentNeedsPerson, confirmAttack, factCheckReply, rulesClassify } from "./classify";
 import { getAdCommentSettings } from "./settings";
+import { getCatalog, productForPost, type CatalogProduct } from "./products";
+import { getSocialAutoIntents, learnFromSocialReplies, recordSocialReply, socialLearningContext } from "./learning";
 
 const ORGANIC_DAYS = 30;
 // LLM calls per run; a first sync with a big backlog drains over a few runs.
@@ -41,6 +45,7 @@ const MAX_CLASSIFY_PER_RUN = 40;
 const MAX_AUTO_REPLIES_PER_RUN = 15;
 const AUTO_REPLY_MAX_AGE_MS = 48 * 3600_000;
 const AUTO_REPLY_PER_PERSON_MS = 24 * 3600_000;
+const MAX_AUTO_DELETES_PER_RUN = 20;
 
 export interface PlatformResult {
   ok: boolean;
@@ -61,7 +66,10 @@ export interface SyncResult {
   classified?: number;
   autoReplied?: number;
   autoHidden?: number;
+  autoDeleted?: number;
   autoActed?: number;
+  catalogError?: string;
+  learnError?: string;
 }
 
 interface WatchedPost {
@@ -70,7 +78,7 @@ interface WatchedPost {
   source: "ad" | "organic";
   title: string;
   permalink: string;
-  ads: { id: string; name: string }[];
+  ads: { id: string; name: string; landingUrl: string }[];
 }
 
 async function logAction(
@@ -89,25 +97,28 @@ async function logAction(
   });
 }
 
-const AUTO_REPLY_LANGUAGES: ReadonlySet<string> = new Set(["english", "hinglish", "hindi"]);
 
-// Why a comment may NOT be auto-replied, or null when it may. Exported so
-// the UI route can show the reason next to a comment waiting for approval.
+// Why a comment may NOT be auto-replied, or null when it may (before the
+// fact check, which needs a model call and runs only at send time).
+// Exported so the UI route can show the reason next to a waiting comment.
 export function autoReplyBlocker(
-  row: { status: string; classification: string; intent: string; answerable: boolean; parentId: string; createdTime: Date; message: string; suggestedReply: string; language: string },
+  row: { status: string; classification: string; intent: string; answerable: boolean; parentId: string; createdTime: Date; message: string; suggestedReply: string; suggestedReplyEn: string; language: string; attackType: string },
+  opts: { autoIntents: string[]; prices: number[] },
   now = Date.now()
 ): string | null {
   if (row.status !== "new") return "already handled";
-  if (row.classification !== "GOOD") return "not a GOOD comment";
-  if (!AUTO_REPLY_INTENTS.has(row.intent)) return `intent ${row.intent || "unknown"} needs a person`;
+  if (row.classification !== "GOOD" || row.attackType) return "not a GOOD comment";
+  if (!opts.autoIntents.includes(row.intent)) return `auto-reply is not switched on for ${row.intent || "this type"}`;
   if (!row.answerable) return "needs facts a person must check";
   if (row.parentId) return "reply inside a thread";
   if (now - row.createdTime.getTime() > AUTO_REPLY_MAX_AGE_MS) return "older than 48h";
-  // The safety checks below are English/Hindi word lists; a reply in another
-  // language can't be checked (seen: a Bengali draft said a bracelet was
-  // not adjustable), so a person reads its English first.
-  if (row.language && !AUTO_REPLY_LANGUAGES.has(row.language.toLowerCase())) return `reply in ${row.language} needs a person to check`;
-  return commentNeedsPerson(row.message) ?? autoReplySafetyIssue(row.suggestedReply);
+  const needs = commentNeedsPerson(row.message, row.intent);
+  if (needs) return needs;
+  // The checks read English: the reply itself, or its literal translation.
+  const english = !row.language || row.language.toLowerCase() === "english" ? row.suggestedReply : row.suggestedReplyEn;
+  if (!english) return "the reply has no English translation to check";
+  const safety = { prices: opts.prices, allowTrackLink: row.intent === "ORDER_STATUS" };
+  return autoReplySafetyIssue(english, safety) ?? (english === row.suggestedReply ? null : autoReplySafetyIssue(row.suggestedReply, safety));
 }
 
 async function readComments(
@@ -119,6 +130,16 @@ async function readComments(
 
 export async function syncAdComments(brand: StoreId): Promise<SyncResult> {
   const db = getDb(brand);
+
+  // Prices for "kitne ka hai?". Without the catalog the agent still runs,
+  // but gives no price (the post's product is unknown) and says why.
+  let catalog: CatalogProduct[] = [];
+  let catalogError: string | undefined;
+  try {
+    catalog = await getCatalog(brand);
+  } catch (e) {
+    catalogError = e instanceof Error ? e.message : "catalog fetch failed";
+  }
 
   const scope = await probeScopeStatus(true);
   if (!scope.ok) return { ok: false, reason: "token_error", error: scope.error };
@@ -217,6 +238,7 @@ export async function syncAdComments(brand: StoreId): Promise<SyncResult> {
     platforms[post.platform].commentsSeen += result.comments.length;
     commentsSeen += result.comments.length;
     const primaryAd = post.ads[0];
+    const productId = productForPost(catalog, post.ads.find((a) => a.landingUrl)?.landingUrl ?? "", post.title);
 
     for (const c of result.comments) {
       // Our own replies (from the page / IG account) are not customer
@@ -224,10 +246,15 @@ export async function syncAdComments(brand: StoreId): Promise<SyncResult> {
       // by staff replying in Meta Business Suite.
       if (ownIds.has(c.fromId) || (igUsername && post.platform === "instagram" && c.fromName === igUsername)) {
         if (c.parentId) {
-          await db.adComment.updateMany({
+          const parent = await db.adComment.findFirst({ where: { id: c.parentId, brand, status: "new" } });
+          const done = await db.adComment.updateMany({
             where: { id: c.parentId, brand, status: "new" },
             data: { status: "replied", repliedBy: "meta", replyText: c.message, moderatedAt: new Date() },
           });
+          // A reply typed on Meta is a lesson too: the agent's draft vs what the team wrote.
+          if (parent && done.count === 1 && c.message.trim()) {
+            await recordSocialReply(brand, { channel: "comment", refId: parent.id, intent: parent.intent, language: parent.language, customerText: parent.message, aiDraft: parent.suggestedReply, finalReply: c.message, sentBy: "meta" });
+          }
         }
         continue;
       }
@@ -241,6 +268,7 @@ export async function syncAdComments(brand: StoreId): Promise<SyncResult> {
           commentCount: c.commentCount,
           isHidden: c.isHidden,
           postTitle: post.title,
+          ...(productId ? { productId } : {}),
           ...(c.permalink || post.permalink ? { permalink: c.permalink || post.permalink } : {}),
           syncedAt: new Date(),
         },
@@ -254,6 +282,7 @@ export async function syncAdComments(brand: StoreId): Promise<SyncResult> {
           permalink: c.permalink || post.permalink,
           adId: primaryAd?.id ?? "",
           adName: primaryAd?.name ?? "",
+          productId,
           parentId: c.parentId,
           fromId: c.fromId,
           fromName: c.fromName,
@@ -282,6 +311,9 @@ export async function syncAdComments(brand: StoreId): Promise<SyncResult> {
       platform: row.platform as Platform,
       postTitle: row.postTitle || row.adName,
       parentMessage: parent?.message,
+      product: catalog.find((p) => p.id === row.productId) ?? null,
+      catalog,
+      learning: await socialLearningContext(brand, row.message),
     });
     classified++;
     await db.adComment.update({
@@ -295,6 +327,7 @@ export async function syncAdComments(brand: StoreId): Promise<SyncResult> {
         language: cls.language,
         messageEn: cls.messageEn,
         suggestedReplyEn: cls.suggestedReplyEn,
+        attackType: cls.attackType,
         // Tag-only comments need nothing from us; keep them out of the queue.
         ...(cls.intent === "TAG" ? { status: "dismissed", moderatedAt: new Date() } : {}),
       },
@@ -310,21 +343,65 @@ export async function syncAdComments(brand: StoreId): Promise<SyncResult> {
   let autoHidden = 0;
   const canManage: Record<Platform, boolean> = { facebook: scope.manage, instagram: scope.igManage };
 
-  if (settings.autoReplyGood) {
+  // Auto-delete first: an attack must never get a reply or sit visible.
+  let autoDeleted = 0;
+  if (settings.autoDeleteAttacks) {
+    const attacks = await db.adComment.findMany({ where: { brand, attackType: { not: "" }, status: { in: ["new", "hidden"] } }, orderBy: { createdTime: "desc" }, take: MAX_AUTO_DELETES_PER_RUN });
+    for (const row of attacks) {
+      if (!canManage[row.platform as Platform]) continue;
+      let check: { ok: boolean; why: string };
+      try {
+        check = await confirmAttack(row.message, row.messageEn);
+      } catch (e) {
+        await logAction(brand, row.id, "delete-check", "auto", { message: row.message }, {}, false, e instanceof Error ? e.message : "check failed");
+        continue; // try again next run
+      }
+      if (!check.ok) {
+        // Second opinion says keep it: a person decides, and it is not re-checked every run.
+        await db.adComment.update({ where: { id: row.id }, data: { attackType: "" } });
+        await logAction(brand, row.id, "delete-skipped", "auto", { message: row.message, attackType: row.attackType }, { why: check.why }, true);
+        continue;
+      }
+      const r = await deleteComment(row.id, pageToken);
+      // The log keeps the full text: the comment itself is gone from Meta.
+      await logAction(brand, row.id, "delete", "auto", { message: row.message, messageEn: row.messageEn, fromName: row.fromName, attackType: row.attackType, why: check.why }, r.ok ? { deleted: true } : r, r.ok, r.ok ? "" : r.error);
+      if (r.ok) {
+        await db.adComment.update({ where: { id: row.id }, data: { status: "deleted", moderatedAt: new Date() } });
+        autoDeleted++;
+      }
+    }
+  }
+
+  const autoIntents = await getSocialAutoIntents(brand);
+  if (autoIntents.length) {
+    const prices = catalog.map((p) => p.price);
     const candidates = await db.adComment.findMany({
-      where: { brand, status: "new", classification: "GOOD", parentId: "", createdTime: { gte: new Date(Date.now() - AUTO_REPLY_MAX_AGE_MS) } },
+      where: { brand, status: "new", classification: "GOOD", parentId: "", intent: { in: autoIntents }, createdTime: { gte: new Date(Date.now() - AUTO_REPLY_MAX_AGE_MS) } },
       orderBy: { createdTime: "asc" },
     });
     for (const row of candidates) {
       if (autoReplied >= MAX_AUTO_REPLIES_PER_RUN) break;
       if (!canManage[row.platform as Platform]) continue;
-      if (autoReplyBlocker(row)) continue;
+      if (autoReplyBlocker(row, { autoIntents, prices })) continue;
       // At most one automatic reply per person per day, across all posts.
       if (row.fromId) {
         const recent = await db.adComment.count({
           where: { brand, fromId: row.fromId, repliedBy: "auto", moderatedAt: { gte: new Date(Date.now() - AUTO_REPLY_PER_PERSON_MS) } },
         });
         if (recent > 0) continue;
+      }
+      // A second model checks the reply's facts; any doubt leaves it for a person.
+      const english = !row.language || row.language.toLowerCase() === "english" ? row.suggestedReply : row.suggestedReplyEn;
+      let issue: string | null;
+      try {
+        issue = await factCheckReply(row.messageEn || row.message, english, { product: catalog.find((p) => p.id === row.productId) ?? null, catalog });
+      } catch (e) {
+        issue = `fact check failed: ${e instanceof Error ? e.message : "error"}`;
+      }
+      if (issue) {
+        await logAction(brand, row.id, "auto-reply-held", "auto", { reply: row.suggestedReply }, { issue }, true);
+        await db.adComment.update({ where: { id: row.id }, data: { answerable: false, classifiedReason: `${row.classifiedReason} [held: ${issue}]`.trim() } });
+        continue;
       }
       // Claim the row first, so an overlapping manual sync cannot post twice.
       const claim = await db.adComment.updateMany({ where: { id: row.id, status: "new" }, data: { status: "replying" } });
@@ -358,6 +435,14 @@ export async function syncAdComments(brand: StoreId): Promise<SyncResult> {
     }
   }
 
+  // Turn the team's latest replies into style rules for the next drafts.
+  let learnError: string | undefined;
+  try {
+    await learnFromSocialReplies(brand);
+  } catch (e) {
+    learnError = e instanceof Error ? e.message : "learning failed";
+  }
+
   const failed = (Object.values(platforms) as PlatformResult[]).filter((p) => !p.ok);
   const totals = {
     platforms,
@@ -367,7 +452,10 @@ export async function syncAdComments(brand: StoreId): Promise<SyncResult> {
     classified,
     autoReplied,
     autoHidden,
-    autoActed: autoReplied + autoHidden,
+    autoDeleted,
+    autoActed: autoReplied + autoHidden + autoDeleted,
+    catalogError,
+    learnError,
   };
   if (failed.length) {
     const first = failed.find((p) => p.reason !== "permission_pending") ?? failed[0];

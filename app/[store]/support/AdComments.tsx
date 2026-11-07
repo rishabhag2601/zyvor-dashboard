@@ -26,6 +26,7 @@ const INTENT_LABEL: Record<string, string> = {
   COMPLAINT: "Complaint",
   OTHER: "Other",
 };
+const ATTACK_LABEL: Record<string, string> = { ABUSE: "Abuse", BRAND_ATTACK: "Brand attack", PROMO_SPAM: "Promo spam" };
 
 interface AdComment {
   id: string;
@@ -55,6 +56,8 @@ interface AdComment {
   language: string;
   messageEn: string;
   suggestedReplyEn: string;
+  attackType: string;
+  productId: string;
   status: string;
 }
 interface AdRef { adId: string; adName: string; postId: string }
@@ -67,7 +70,15 @@ interface StatusResp {
   counts: { total: number; needsAction: number; spam: number; negative: number; hidden: number; autoReplied: number; facebook: number; instagram: number };
   lastSyncedAt: string | null;
 }
-interface SettingsResp { autoReplyGood: boolean; autoHideSpam: boolean }
+interface SettingsResp { autoHideSpam: boolean; autoDeleteAttacks: boolean }
+interface Readiness { intent: string; reviewed: number; unchanged: number; minor: number; major: number; rate: number; ready: boolean; auto: boolean }
+interface LearningResp {
+  readiness: Readiness[];
+  threshold: { samples: number; rate: number };
+  guide: { rules: { id: string; text: string; count: number; source: "learned" | "owner" }[] };
+  autoIntents: string[];
+  counts: Record<string, number>;
+}
 
 function timeAgo(iso: string): string {
   const ms = Date.now() - new Date(iso).getTime();
@@ -112,6 +123,17 @@ export default function AdComments() {
     const r = await fetch("/api/ad-comments/settings").then((res) => res.json());
     setSettings(r);
   }, []);
+  const [learning, setLearning] = useState<LearningResp | null>(null);
+  const [newRule, setNewRule] = useState("");
+  const loadLearning = useCallback(async () => {
+    const r = await fetch("/api/ad-comments/learning").then((res) => res.json());
+    if (r.readiness) setLearning(r);
+  }, []);
+  const patchLearning = useCallback(async (body: Record<string, unknown>) => {
+    const r = await fetch("/api/ad-comments/learning", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then((res) => res.json());
+    if (!r.ok) alert(r.error ?? "Could not save");
+    await loadLearning();
+  }, [loadLearning]);
 
   const loadComments = useCallback(async () => {
     const qs = new URLSearchParams();
@@ -128,7 +150,7 @@ export default function AdComments() {
 
   useEffect(() => {
     setLoading(true);
-    Promise.all([loadStatus(), loadSettings(), loadComments()]).finally(() => setLoading(false));
+    Promise.all([loadStatus(), loadSettings(), loadComments(), loadLearning()]).finally(() => setLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -141,26 +163,29 @@ export default function AdComments() {
     setSyncMsg(null);
     try {
       const r = await fetch("/api/ad-comments/sync", { method: "POST" }).then((res) => res.json());
-      const summary = `${r.postsSeen ?? 0} posts, ${r.commentsSeen ?? 0} comments, ${r.newComments ?? 0} new, ${r.classified ?? 0} classified, ${r.autoReplied ?? 0} auto-replied, ${r.autoHidden ?? 0} auto-hidden.`;
+      const summary = `${r.postsSeen ?? 0} posts, ${r.commentsSeen ?? 0} comments, ${r.newComments ?? 0} new, ${r.classified ?? 0} classified, ${r.autoReplied ?? 0} auto-replied, ${r.autoHidden ?? 0} auto-hidden, ${r.autoDeleted ?? 0} deleted.${r.catalogError ? ` Prices unavailable: ${r.catalogError}.` : ""}${r.learnError ? ` Learning failed: ${r.learnError}.` : ""}`;
       if (r.ok) setSyncMsg(`Synced: ${summary}`);
       else if (r.postsSeen) setSyncMsg(`Partly synced: ${summary} Problem: ${r.error ?? r.reason}`);
       else if (r.reason === "permission_pending") setSyncMsg(`No comments could be read: ${r.error ?? "Meta permissions missing"}.`);
       else setSyncMsg(`Sync failed: ${r.error ?? r.reason ?? "unknown error"}`);
-      await Promise.all([loadStatus(true), loadComments()]);
+      await Promise.all([loadStatus(true), loadComments(), loadLearning()]);
     } finally {
       setSyncing(false);
     }
-  }, [loadStatus, loadComments]);
+  }, [loadStatus, loadComments, loadLearning]);
 
-  const toggleSetting = useCallback(async (key: "autoReplyGood" | "autoHideSpam", value: boolean) => {
+  const toggleSetting = useCallback(async (key: "autoHideSpam" | "autoDeleteAttacks", value: boolean) => {
     setSettings((s) => (s ? { ...s, [key]: value } : s));
     const r = await fetch("/api/ad-comments/settings", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ [key]: value }),
     }).then((res) => res.json());
-    setSettings(r);
-  }, []);
+    if (r.error) {
+      alert(r.error);
+      await loadSettings();
+    } else setSettings(r);
+  }, [loadSettings]);
 
   async function act(id: string, path: string, body: Record<string, unknown> = {}): Promise<{ ok: boolean; reason?: string; error?: string }> {
     setBusyId(id);
@@ -218,8 +243,9 @@ export default function AdComments() {
   const doReply = async (c: AdComment) => {
     const message = (editingReply[c.id] ?? c.suggestedReply).trim();
     if (!message) return;
-    const r = await act(c.id, "reply", { message });
-    if (r.ok) await loadComments();
+    const r = await act(c.id, "reply", { message }) as { ok: boolean; reason?: string; error?: string; learnError?: string };
+    if (r.ok && r.learnError) alert(`Reply posted, but it could not be saved for the agent to learn from: ${r.learnError}`);
+    if (r.ok) await Promise.all([loadComments(), loadLearning()]);
     else alert(`Reply failed: ${r.error ?? r.reason ?? "unknown error"}`);
   };
   const doHide = async (c: AdComment, hidden: boolean) => {
@@ -309,22 +335,87 @@ export default function AdComments() {
       )}
 
       <div style={{ ...card, padding: "14px 16px", display: "flex", flexDirection: "column", gap: "10px" }}>
-        <div style={{ fontWeight: 700, fontSize: "13px", color: "#101a33" }}>Automation (off until switched on; everything else waits for Approve)</div>
+        <div style={{ fontWeight: 700, fontSize: "13px", color: "#101a33" }}>Moderation</div>
         <label style={{ display: "flex", alignItems: "flex-start", gap: "8px", fontSize: "12.5px", color: "#374151" }}>
-          <input type="checkbox" checked={!!settings?.autoReplyGood} onChange={(e) => toggleSetting("autoReplyGood", e.target.checked)} />
+          <input type="checkbox" checked={!!settings?.autoDeleteAttacks} onChange={(e) => toggleSetting("autoDeleteAttacks", e.target.checked)} />
           <span>
-            Auto-reply to compliments and simple product, size and how-to-buy questions
+            Auto-delete abuse, brand attacks and promo spam (permanent)
             <span style={{ display: "block", color: "#8a94aa", fontSize: "11.5px" }}>
-              Only top-level comments under 48h old, only replies built from the brand facts (no prices, numbers or links), at most 1 auto-reply per person per day, 15 per sync.
-              Order status, complaints and anything else wait for a person.
+              Bad words, insults, &quot;fake / scam / 20 rupees mein milta hai&quot; taunts, promotions and bots. A second AI check must agree before anything is deleted, and a
+              customer&apos;s own complaint (order not arrived, damaged, courier) is never deleted. The deleted text stays in the log. Admins only.
             </span>
           </span>
         </label>
         <label style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12.5px", color: "#374151" }}>
           <input type="checkbox" checked={!!settings?.autoHideSpam} onChange={(e) => toggleSetting("autoHideSpam", e.target.checked)} />
-          Auto-hide obvious SPAM: links, phone numbers, promo phrases (hide only, never delete; spam flagged only by AI waits for a person)
+          Auto-hide obvious SPAM: links, phone numbers, promo phrases (hide only; spam flagged only by AI waits for a person)
         </label>
       </div>
+
+      {learning && (
+        <div style={{ ...card, padding: "14px 16px", display: "flex", flexDirection: "column", gap: "10px" }}>
+          <div style={{ fontWeight: 700, fontSize: "13px", color: "#101a33" }}>Agent learning</div>
+          <div style={{ fontSize: "12px", color: "#4a5670" }}>
+            The agent learns from every reply you send (Approve &amp; Send, or typed on Instagram / Facebook). A reply type is ready when at least {learning.threshold.samples} of
+            your replies went out unchanged or with small edits {Math.round(learning.threshold.rate * 100)}% of the time. Switch auto-reply on per type when you are happy.
+            Every auto-reply also passes a fact check and the safety checks first (top-level comments under 48h, max 1 per person per day).
+          </div>
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "12.5px" }}>
+              <thead>
+                <tr style={{ color: "#8a94aa", textAlign: "left" }}>
+                  <th style={{ padding: "4px 8px" }}>Reply type</th>
+                  <th style={{ padding: "4px 8px" }}>Your replies</th>
+                  <th style={{ padding: "4px 8px" }}>Sent as drafted</th>
+                  <th style={{ padding: "4px 8px" }}>Status</th>
+                  <th style={{ padding: "4px 8px" }}>Auto-reply</th>
+                </tr>
+              </thead>
+              <tbody>
+                {learning.readiness.map((r) => (
+                  <tr key={r.intent} style={{ borderTop: "1px solid #e6e9f1" }}>
+                    <td style={{ padding: "6px 8px", fontWeight: 600, color: "#101a33" }}>{INTENT_LABEL[r.intent] ?? r.intent}</td>
+                    <td style={{ padding: "6px 8px" }}>{r.reviewed}</td>
+                    <td style={{ padding: "6px 8px" }}>{r.reviewed ? `${Math.round(r.rate * 100)}% (${r.unchanged} unchanged, ${r.minor} small edits)` : "—"}</td>
+                    <td style={{ padding: "6px 8px", color: r.ready ? "#0f9960" : "#8a94aa", fontWeight: 600 }}>
+                      {r.ready ? "Ready" : `Learning (${r.reviewed}/${learning.threshold.samples})`}
+                    </td>
+                    <td style={{ padding: "6px 8px" }}>
+                      <label style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                        <input
+                          type="checkbox"
+                          checked={r.auto}
+                          onChange={(e) => {
+                            if (e.target.checked && !r.ready && !confirm(`${INTENT_LABEL[r.intent] ?? r.intent} is still learning (${r.reviewed} replies so far). Switch auto-reply on anyway?`)) return;
+                            patchLearning({ autoIntents: e.target.checked ? [...learning.autoIntents, r.intent] : learning.autoIntents.filter((x) => x !== r.intent) });
+                          }}
+                        />
+                        {r.auto ? "On" : "Off"}
+                      </label>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div style={{ fontSize: "12px", fontWeight: 700, color: "#4a5670" }}>
+            What it learned from you ({learning.guide.rules.length} rules{learning.counts.pending ? `, ${learning.counts.pending} replies waiting to be learned` : ""})
+          </div>
+          {learning.guide.rules.length === 0 && <div style={{ fontSize: "12px", color: "#8a94aa" }}>Nothing yet. Edit and send a few drafts; rules appear after the next sync.</div>}
+          {learning.guide.rules.map((r) => (
+            <div key={r.id} style={{ display: "flex", justifyContent: "space-between", gap: "8px", fontSize: "12.5px", color: "#374151" }}>
+              <span>
+                {r.text} <span style={{ color: "#8a94aa", fontSize: "11px" }}>{r.source === "owner" ? "(your rule)" : `(from ${r.count} replies)`}</span>
+              </span>
+              <button style={{ ...btnGhost, padding: "2px 8px", fontSize: "11px" }} onClick={() => patchLearning({ removeRule: r.id })}>Remove</button>
+            </div>
+          ))}
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+            <input style={{ ...input, flex: "1 1 240px" }} placeholder="Add your own rule, e.g. Always reply to compliments with a heart emoji" value={newRule} onChange={(e) => setNewRule(e.target.value)} />
+            <button style={btnGhost} disabled={!newRule.trim()} onClick={async () => { await patchLearning({ addRule: newRule }); setNewRule(""); }}>Add rule</button>
+          </div>
+        </div>
+      )}
 
       <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
         <select style={input} value={filterClass} onChange={(e) => setFilterClass(e.target.value)}>
@@ -395,6 +486,7 @@ export default function AdComments() {
                     </span>
                     {c.isHidden && <span style={{ fontSize: "11px", color: "#b45309" }}>hidden</span>}
                     {c.intent && <span style={{ fontSize: "11px", color: "#4a5670" }}>{INTENT_LABEL[c.intent] ?? c.intent}</span>}
+                    {c.attackType && <span style={{ fontSize: "11px", color: "#dc2f4a", fontWeight: 700 }}>{ATTACK_LABEL[c.attackType] ?? c.attackType}</span>}
                     {c.language && c.language !== "English" && <span style={{ fontSize: "11px", color: "#8a94aa" }}>{c.language}</span>}
                     {c.status === "replied" && (
                       <span style={{ fontSize: "11px", color: "#0f9960" }}>
@@ -432,7 +524,7 @@ export default function AdComments() {
                 {c.replyText && c.status === "replied" && (
                   <div style={{ fontSize: "12.5px", color: "#4a5670", marginBottom: "8px", paddingLeft: "10px", borderLeft: "2px solid #e6e9f1", whiteSpace: "pre-wrap" }}>{c.replyText}</div>
                 )}
-                {settings?.autoReplyGood && c.autoBlocker && c.status === "new" && (
+                {c.autoBlocker && c.status === "new" && learning?.autoIntents.includes(c.intent) && (
                   <div style={{ fontSize: "11px", color: "#b45309", marginBottom: "6px" }}>Waiting for approval: {c.autoBlocker}</div>
                 )}
 

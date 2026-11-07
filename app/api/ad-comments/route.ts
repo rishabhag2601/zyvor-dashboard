@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { getActiveBrand } from "@/lib/activeStore";
 import { getDb } from "@/lib/db";
 import { autoReplyBlocker } from "@/lib/adComments/sync";
+import { getSocialAutoIntents } from "@/lib/adComments/learning";
+import { getCatalog } from "@/lib/adComments/products";
 
 // List AdComment rows for the current brand, filterable by classification /
 // ad / hidden / needs-action. Also returns the distinct ad directory so the
@@ -28,14 +30,16 @@ export async function GET(req: NextRequest) {
 
   const limit = Math.min(Number(sp.get("limit")) || 200, 500);
 
-  const [rows, adRows] = await Promise.all([
+  const [rows, adRows, autoIntents, prices] = await Promise.all([
     db.adComment.findMany({ where, orderBy: { createdTime: "desc" }, take: limit }),
     db.adComment.findMany({ where: { brand }, select: { adId: true, adName: true, postId: true }, distinct: ["adId"] }),
+    getSocialAutoIntents(brand),
+    getCatalog(brand).then((c) => c.map((p) => p.price), () => [] as number[]),
   ]);
 
   return NextResponse.json({
     // autoBlocker: why auto-reply left this comment for a person (null = eligible).
-    comments: rows.map((r) => ({ ...r, autoBlocker: r.classification === "GOOD" && r.status === "new" ? autoReplyBlocker(r) : null })),
+    comments: rows.map((r) => ({ ...r, autoBlocker: r.classification === "GOOD" && r.status === "new" ? autoReplyBlocker(r, { autoIntents, prices }) : null })),
     ads: adRows.filter((a) => a.adId),
   });
 }

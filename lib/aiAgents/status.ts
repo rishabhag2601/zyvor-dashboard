@@ -295,8 +295,8 @@ async function build(): Promise<AgentsSnapshot> {
     if (m.category === "SPAM") feed.push({ at: m.createdAt.toISOString(), agent: "support-inbox", kind: "neutral", text: "Filed a spam mail away" });
   }
   for (const l of commentLogs) {
-    const verb = l.action === "reply" ? "Replied to a comment" : l.action === "hide" ? "Hid a spam comment" : l.action === "classify" ? "Sorted a comment" : `${l.action} on a comment`;
-    feed.push({ at: l.createdAt.toISOString(), agent: "social-comments", kind: l.ok ? (l.action === "hide" ? "warn" : "good") : "bad", text: l.ok ? verb : `${verb} failed` });
+    const verb = l.action === "reply" ? "Replied to a comment" : l.action === "hide" ? "Hid a spam comment" : l.action === "classify" ? "Sorted a comment" : l.action === "delete" ? "Deleted an abusive / brand-attack comment" : l.action === "delete-skipped" ? "Kept a flagged comment for you (second check said no)" : l.action === "auto-reply-held" ? "Held a reply for you (fact check)" : `${l.action} on a comment`;
+    feed.push({ at: l.createdAt.toISOString(), agent: "social-comments", kind: l.ok ? (l.action === "hide" || l.action === "delete" || l.action === "auto-reply-held" ? "warn" : "good") : "bad", text: l.ok ? verb : `${verb} failed` });
   }
 
   // Support agents (lib/supportAgents/): one SupportCase per mail they handled.
@@ -374,7 +374,7 @@ async function build(): Promise<AgentsSnapshot> {
   inbox.needsYou = pendingDrafts > 0 ? { label: "drafts waiting for Approve & Send", count: pendingDrafts, href: "/support" } : null;
   inbox.role = "Fetches support mail, sorts out spam and hands customers to the agents";
 
-  const social = cronAgent("social-comments", { name: "Comments Agent", role: "Watches ad and post comments, replies and hides spam", schedule: "Every 10 min", next: nextCronRun(now, everyN(10, 7), 0), log: commentLog, logKeys: [["new", "new"], ["classified", "classified"], ["autoReplied", "auto-replied"], ["autoHidden", "hidden"]] });
+  const social = cronAgent("social-comments", { name: "Comments Agent", role: "Replies to comments in their own language (prices, order tracking), learns from your replies, deletes abuse and brand attacks", schedule: "Every 10 min", next: nextCronRun(now, everyN(10, 7), 0), log: commentLog, logKeys: [["new", "new"], ["classified", "classified"], ["autoReplied", "auto-replied"], ["autoHidden", "hidden"], ["autoDeleted", "deleted"]] });
   social.today = [{ label: "Auto actions", value: todayCount("social-comments") }];
   social.needsYou = newComments > 0 ? { label: "comments to review", count: newComments, href: "/support?tab=comments" } : null;
   if (social.lastRun?.summary === "Waiting for Meta permissions") {

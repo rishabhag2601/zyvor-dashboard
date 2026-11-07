@@ -4,6 +4,7 @@ import { getDb } from "@/lib/db";
 import { getZyvorSessionUser } from "@/lib/zyvorSession";
 import { getPageToken } from "@/lib/adComments/pageToken";
 import { replyToComment, type Platform } from "@/lib/adComments/graph";
+import { recordSocialReply } from "@/lib/adComments/learning";
 
 // Manual reply — the Approve/Edit/Send action for GOOD comments. Honest on
 // failure: a permission_pending/token_error result is returned as-is, never
@@ -54,5 +55,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
 
   await db.adComment.update({ where: { id }, data: { status: "replied", repliedBy: actor, replyText: message, moderatedAt: new Date() } });
+  // The agent learns from every reply a person sends (draft vs what went out).
+  // The reply is already posted, so a failure here is reported, not undone.
+  try {
+    await recordSocialReply(brand, { channel: "comment", refId: id, intent: comment.intent, language: comment.language, customerText: comment.message, aiDraft: comment.suggestedReply, finalReply: message, sentBy: actor });
+  } catch (e) {
+    return NextResponse.json({ ok: true, learnError: e instanceof Error ? e.message : "could not record the reply for learning" });
+  }
   return NextResponse.json({ ok: true });
 }

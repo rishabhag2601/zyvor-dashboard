@@ -34,7 +34,7 @@ try {
   const p = data.platforms ?? {};
   const plat = (k) => (p[k] ? `${k}=${p[k].ok ? "ok" : p[k].reason} posts=${p[k].postsSeen} comments=${p[k].commentsSeen}` : `${k}=-`);
   log(
-    `comments sync: ${data.ok ? "ok" : `${data.reason}`} ${plat("facebook")} ${plat("instagram")} new=${data.newComments ?? 0} classified=${data.classified ?? 0} autoReplied=${data.autoReplied ?? 0} autoHidden=${data.autoHidden ?? 0}`
+    `comments sync: ${data.ok ? "ok" : `${data.reason}`} ${plat("facebook")} ${plat("instagram")} new=${data.newComments ?? 0} classified=${data.classified ?? 0} autoReplied=${data.autoReplied ?? 0} autoHidden=${data.autoHidden ?? 0} autoDeleted=${data.autoDeleted ?? 0}${data.catalogError ? ` catalogError="${data.catalogError}"` : ""}${data.learnError ? ` learnError="${data.learnError}"` : ""}`
   );
   if (!data.ok && data.error) log("detail:", data.error);
 } catch (err) {
