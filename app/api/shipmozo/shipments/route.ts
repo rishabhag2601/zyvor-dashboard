@@ -158,6 +158,7 @@ export async function computeCustomerOrderCounts(brand: StoreId, db: any): Promi
 }
 
 const NONE_VALUE = "__NONE__"; // must match the sentinel in app/[store]/shipping/page.tsx
+const PARTIAL_PAID = "PARTIAL_PAID"; // Type filter value for COD + PPCOD tag, must match page.tsx
 
 function csvParam(v: string | null): string[] {
   if (!v) return [];
@@ -262,9 +263,13 @@ export async function GET(req: NextRequest) {
 
   if (status.length) conditions.push(Prisma.sql`s."status" IN (${Prisma.join(status)})`);
   if (paymentType.length) {
-    const real = paymentType.filter((v) => v !== NONE_VALUE);
+    // PARTIAL_PAID = COD with the Shopify tag PPCOD (shown as "Partial Paid"
+    // in the Type column), so plain COD leaves those orders out.
+    const real = paymentType.filter((v) => v !== NONE_VALUE && v !== PARTIAL_PAID && v !== "COD");
     const wantsNone = paymentType.includes(NONE_VALUE);
     const parts: Prisma.Sql[] = [];
+    if (paymentType.includes("COD")) parts.push(Prisma.sql`(s."paymentType" = 'COD' AND (s."orderTags" IS NULL OR s."orderTags" NOT LIKE '%"PPCOD"%'))`);
+    if (paymentType.includes(PARTIAL_PAID)) parts.push(Prisma.sql`(s."paymentType" = 'COD' AND s."orderTags" LIKE '%"PPCOD"%')`);
     if (real.length) parts.push(Prisma.sql`s."paymentType" IN (${Prisma.join(real)})`);
     if (wantsNone) parts.push(Prisma.sql`s."paymentType" IS NULL`);
     conditions.push(Prisma.sql`(${Prisma.join(parts, " OR ")})`);

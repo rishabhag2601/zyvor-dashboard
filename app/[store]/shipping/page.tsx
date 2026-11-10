@@ -539,7 +539,16 @@ function AiCallNoteModal({ orderId, callRef, onClose }: { orderId: string; callR
 const NONE_VALUE = "__NONE__"; // sentinel for "column is empty/null" as a selectable filter option
 
 function filterDisplayLabel(v: string): string {
-  return v === NONE_VALUE ? "Not set" : v;
+  return v === NONE_VALUE ? "Not set" : v === PARTIAL_PAID ? "Partial Paid" : v;
+}
+
+// Shopify tag PPCOD = partial-paid COD: Shipmozo still ships it as COD (the
+// courier collects the rest), but the Type column and filter show it as
+// "Partial Paid". Display only, paymentType in the DB stays COD.
+const PARTIAL_PAID = "PARTIAL_PAID"; // must match app/api/shipmozo/shipments/route.ts
+function paymentTypeLabel(paymentType: string | null, orderTags: string[] | null | undefined): string | null {
+  if (paymentType === "COD" && orderTags?.includes("PPCOD")) return "Partial Paid";
+  return paymentType;
 }
 
 // Auto-confirm triggers: PREPAID payment, the Shopify tag PPCOD
@@ -924,7 +933,7 @@ export default function ShippingPage() {
 // from loaded data, so they don't need a facets query. Only courier and
 // orderTags are genuinely data-driven (free text) — see the facets fetch
 // below.
-const PAYMENT_TYPE_OPTIONS = ["COD", "PREPAID", NONE_VALUE];
+const PAYMENT_TYPE_OPTIONS = ["COD", PARTIAL_PAID, "PREPAID", NONE_VALUE];
 const COD_STATUS_OPTIONS = ["confirmed", "cancelled", NONE_VALUE];
 const CALL_OPTIONS = [...CALL_OUTCOMES.map((o) => o.value), NONE_VALUE];
 const STATUS_OPTIONS = Object.keys(STATUS_MAP);
@@ -1490,7 +1499,7 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
                         <span style={{ fontSize: "10px", fontWeight: 600, padding: "2px 7px", borderRadius: "10px",
                           background: s.paymentType === "COD" ? "rgba(245,158,11,0.15)" : "rgba(74, 84, 225,0.15)",
                           color: s.paymentType === "COD" ? "#b45309" : "#6366f1" }}>
-                          {s.paymentType}{s.paymentType === "COD" && s.codAmount ? ` ₹${s.codAmount}` : ""}
+                          {paymentTypeLabel(s.paymentType, s.orderTags)}{s.paymentType === "COD" && s.codAmount ? ` ₹${s.codAmount}` : ""}
                         </span>
                       )}
                     </td>
@@ -5437,7 +5446,7 @@ function OrderManagementSection({
                       <td style={{ padding: "8px 12px", fontSize: "12px", color: C.dim, borderBottom: `1px solid ${C.border}`, maxWidth: "220px" }}>{itemsLabel(row.lineItems)}</td>
                       <td style={{ padding: "8px 12px", fontSize: "12px", color: C.dim, borderBottom: `1px solid ${C.border}`, whiteSpace: "nowrap" }}>{row.awbNumber ?? "pending"}</td>
                       <td style={{ padding: "8px 12px", fontSize: "12px", color: C.dim, borderBottom: `1px solid ${C.border}`, whiteSpace: "nowrap" }}>{row.courier ?? "—"}</td>
-                      <td style={{ padding: "8px 12px", fontSize: "12px", color: C.dim, borderBottom: `1px solid ${C.border}` }}>{row.paymentType ?? "—"}</td>
+                      <td style={{ padding: "8px 12px", fontSize: "12px", color: C.dim, borderBottom: `1px solid ${C.border}` }}>{paymentTypeLabel(row.paymentType, row.orderTags) ?? "—"}</td>
                       <td style={{ padding: "8px 12px", fontSize: "12px", color: C.dim, borderBottom: `1px solid ${C.border}` }}>{row.shippingCost != null ? inr(row.shippingCost) : "—"}</td>
                       <td style={{ padding: "8px 12px", fontSize: "12px", color: C.dim, borderBottom: `1px solid ${C.border}`, whiteSpace: "nowrap" }}>{MANAGED_STATUS_LABELS[row.status] ?? row.status}</td>
                       <td style={{ padding: "8px 12px", fontSize: "11px", borderBottom: `1px solid ${C.border}`, whiteSpace: "nowrap" }}>
