@@ -2096,8 +2096,14 @@ function BulkAssignCourierModal({ shipmentIds, ordersById, onClose, onDone }: {
       });
       const d = await r.json();
       const unresolved: BulkAssignFailure[] = (d.unresolved ?? []).map((u: { shipmentId: number; order: string | null; reason: string }) => ({ shipmentId: u.shipmentId, order: u.order, reason: u.reason }));
-      if (!r.ok || d.error) {
-        setResult({ ok: false, message: d.error ?? "Bulk assign failed", failed: unresolved, totalRecord: 0, validRecord: 0, invalidRecord: 0 });
+      // d.ok === false with no error = Shimozo refused the whole batch (e.g.
+      // "Orders are already assigned. Please refresh the page." when even one
+      // selected order was already assigned or cancelled in the panel).
+      // Nothing was booked, so show that message now instead of polling ~90s
+      // for a result that never comes.
+      if (!r.ok || d.error || d.ok === false) {
+        const refused = !d.error && d.ok === false;
+        setResult({ ok: false, message: refused ? `Shimozo refused the whole batch, nothing was booked: ${d.message ?? "no reason given"}${/already assigned/i.test(d.message ?? "") ? " One or more selected orders are already assigned or cancelled in Shimozo. Close this, run Sync Shimozo, then select again." : ""}` : (d.error ?? "Bulk assign failed"), failed: unresolved, totalRecord: 0, validRecord: 0, invalidRecord: 0 });
         setPhase("done");
         return;
       }
@@ -2325,7 +2331,13 @@ function ConfirmedShipmentTab() {
     if (next.has(id)) next.delete(id); else next.add(id);
     return next;
   });
-  const toggleSelectAll = () => setSelected((prev) => (prev.size === filtered.length ? new Set() : new Set(filtered.map((o) => o.id))));
+  // Only ticked rows that are still on screen count. A row ticked earlier and
+  // then hidden by a filter (or gone after a refresh) used to stay in
+  // `selected`, so the Assign buttons showed a bigger number than the ticks
+  // you could see, and those hidden orders were sent to Shimozo too.
+  const selectedIds = useMemo(() => filtered.filter((o) => selected.has(o.id)).map((o) => o.id), [filtered, selected]);
+  const allShownSelected = filtered.length > 0 && selectedIds.length === filtered.length;
+  const toggleSelectAll = () => setSelected(allShownSelected ? new Set() : new Set(filtered.map((o) => o.id)));
 
   // Called by AssignCourierModal right after a booking succeeds. Wrapped in
   // try/catch so any bug here surfaces as a toast instead of crashing the
@@ -2385,10 +2397,10 @@ function ConfirmedShipmentTab() {
       <div className="grid-stack-mobile" style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: "10px", marginBottom: "14px", alignItems: "center" }}>
         <StatCard label="Shimozo Wallet Balance" value={wallet ? inr(wallet.balance) : "—"} color={wallet && wallet.balance < 500 ? "#dc2f4a" : "#0f9960"} />
         <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-          {selected.size > 0 && (
+          {selectedIds.length > 0 && (
             <>
-              <button onClick={() => setAssignIds([...selected])} style={btn(true)}>Assign Courier ({selected.size} selected)</button>
-              <button onClick={() => setBulkAssignIds([...selected])} style={btn(true)}>Bulk Assign Courier ({selected.size} selected)</button>
+              <button onClick={() => setAssignIds(selectedIds)} style={btn(true)}>Assign Courier ({selectedIds.length} selected)</button>
+              <button onClick={() => setBulkAssignIds(selectedIds)} style={btn(true)}>Bulk Assign Courier ({selectedIds.length} selected)</button>
             </>
           )}
           <button onClick={syncShimozo} disabled={syncingShimozo} style={btn(!syncingShimozo)}>{syncingShimozo ? "Syncing…" : "Sync Shimozo"}</button>
@@ -2415,7 +2427,7 @@ function ConfirmedShipmentTab() {
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px" }}>
               <thead>
                 <tr style={{ borderBottom: `1px solid ${C.border}` }}>
-                  <th style={{ padding: "10px 12px" }}><input type="checkbox" checked={selected.size > 0 && selected.size === filtered.length} onChange={toggleSelectAll} /></th>
+                  <th style={{ padding: "10px 12px" }}><input type="checkbox" checked={allShownSelected} onChange={toggleSelectAll} /></th>
                   {["Order", "Customer", "Mobile", "Items", "Type", "Order Value", "Pincode", "Action"].map((h) => (
                     <th key={h} style={{ padding: "10px 12px", textAlign: "left", color: C.faint, fontWeight: 600, whiteSpace: "nowrap" }}>{h}</th>
                   ))}
