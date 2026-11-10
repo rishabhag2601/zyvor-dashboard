@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ComposedChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend, ReferenceLine } from "recharts";
 import DateRangePicker from "@/app/components/DateRangePicker";
 import StatTile from "@/app/components/StatTile";
-import type { Diagnosis, DiagnosisDay, DiagnosisProduct, DiagnosisOrder } from "@/lib/diagnosis";
+import type { Diagnosis, DiagnosisDay, DiagnosisProduct, DiagnosisOrder, PaymentKind } from "@/lib/diagnosis";
 
 // Diagnosis (2026-10-22): everything about one product, to decide whether to
 // keep pushing it. Data: /api/diagnosis (lib/diagnosis.ts has the rules).
@@ -55,11 +55,11 @@ function groupDays(days: DiagnosisDay[], grain: Grain): Period[] {
     const k = bucketOf(d.date, grain);
     let p = m.get(k);
     if (!p) {
-      p = { key: k, label: bucketLabel(k, grain), orders: 0, units: 0, delivered: 0, rto: 0, cancelled: 0, open: 0, cod: 0, prepaid: 0,
+      p = { key: k, label: bucketLabel(k, grain), orders: 0, units: 0, delivered: 0, rto: 0, cancelled: 0, open: 0, cod: 0, partial: 0, prepaid: 0,
         revenue: 0, productCost: 0, shipping: 0, gst: 0, txnFee: 0, rtoPackaging: 0, aiCalls: 0, aiCost: 0, adSpend: 0, profit: 0 };
       m.set(k, p);
     }
-    for (const f of ["orders", "units", "delivered", "rto", "cancelled", "open", "cod", "prepaid", "revenue", "productCost", "shipping", "gst", "txnFee", "rtoPackaging", "aiCalls", "aiCost", "adSpend", "profit"] as const) p[f] += d[f];
+    for (const f of ["orders", "units", "delivered", "rto", "cancelled", "open", "cod", "partial", "prepaid", "revenue", "productCost", "shipping", "gst", "txnFee", "rtoPackaging", "aiCalls", "aiCost", "adSpend", "profit"] as const) p[f] += d[f];
   }
   return [...m.values()].sort((a, b) => a.key.localeCompare(b.key));
 }
@@ -344,8 +344,10 @@ function Trend({ d, grain, setGrain }: { d: Diagnosis; grain: Grain; setGrain: (
 
 // ── COD vs prepaid ──────────────────────────────────────────────────────────
 
+const PAYMENT_LABEL: Record<PaymentKind, string> = { COD: "COD", PARTIAL: "Partial Paid", PREPAID: "Prepaid" };
+
 function PaymentSplit({ d }: { d: Diagnosis }) {
-  const rows = (["COD", "PREPAID"] as const).map((k) => ({ k, s: d.byPayment[k] }));
+  const rows = (["COD", "PARTIAL", "PREPAID"] as const).map((k) => ({ k, s: d.byPayment[k] }));
   return (
     <div style={{ ...card, padding: "16px 20px" }}>
       <SectionTitle title="COD vs prepaid" sub="Profit before ads (ads are not split by payment type)" />
@@ -357,7 +359,7 @@ function PaymentSplit({ d }: { d: Diagnosis }) {
           <tbody>
             {rows.map(({ k, s }) => (
               <tr key={k}>
-                <td style={{ ...td, textAlign: "left", fontWeight: 700 }}>{k === "COD" ? "COD" : "Prepaid"}</td>
+                <td style={{ ...td, textAlign: "left", fontWeight: 700 }}>{PAYMENT_LABEL[k]}</td>
                 <td style={td}>{s.orders}</td>
                 <td style={td}>{d.totals.orders ? `${Math.round((s.orders / d.totals.orders) * 100)}%` : "—"}</td>
                 <td style={td}>{s.delivered}</td>
@@ -511,7 +513,7 @@ function Orders({ orders }: { orders: DiagnosisOrder[] }) {
                 <tr key={o.name}>
                   <td style={{ ...td, textAlign: "left", fontWeight: 600 }}>{o.name}</td>
                   <td style={{ ...td, textAlign: "left", color: C.dim }}>{fmtDay(o.date)}</td>
-                  <td style={{ ...td, textAlign: "left" }}>{o.paymentType === "COD" ? "COD" : "Prepaid"}</td>
+                  <td style={{ ...td, textAlign: "left" }}>{PAYMENT_LABEL[o.paymentType]}</td>
                   <td style={{ ...td, textAlign: "left", color: l.color, fontWeight: 600 }}>{l.text}</td>
                   <td style={td}>{o.units}</td>
                   <td style={td}>{full(o.value)}</td>
@@ -620,7 +622,7 @@ export default function DiagnosisPage() {
             <StatTile label="RTO" value={t.rto} sub={`${pctText(t.rtoRate)} of finished`} accent={C.bad} />
             <StatTile label="Cancelled" value={t.cancelled} sub={`${pctText(t.cancelRate)} of orders`} accent={C.warn} />
             <StatTile label="Open" value={t.open} sub={`${t.openNotShipped} not shipped · ${t.openInTransit} in transit · ${t.openNdr} NDR`} accent={C.open} />
-            <StatTile label="COD / Prepaid" value={`${data.byPayment.COD.orders} / ${data.byPayment.PREPAID.orders}`} sub={`${t.orders ? Math.round((data.byPayment.COD.orders / t.orders) * 100) : 0}% COD · ${t.aiCalls} AI calls`} accent={C.gold} />
+            <StatTile label="COD / Partial Paid / Prepaid" value={`${data.byPayment.COD.orders} / ${data.byPayment.PARTIAL.orders} / ${data.byPayment.PREPAID.orders}`} sub={`${t.orders ? Math.round((data.byPayment.COD.orders / t.orders) * 100) : 0}% COD · ${t.aiCalls} AI calls`} accent={C.gold} />
           </div>
 
           <Verdict d={data} />

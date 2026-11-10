@@ -9,6 +9,7 @@ import AttemptsFilter, { matchesAttempts, type AttemptsChoice } from "@/app/comp
 import CountedMultiSelect from "@/app/components/MultiSelectFilter";
 import { PieChart, Pie, Cell, Tooltip as RTooltip, Legend, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, ComposedChart, Line } from "recharts";
 import { isAiConfirmed, isAiCancelled, isAiPendingReview, formatAiCallLabel, AI_CONFIRMED_PARTIAL } from "@/lib/voiceAgent/aiCallingShared";
+import { paymentTypeLabel } from "@/lib/paymentType";
 
 /* ─────────────────────────── shared bits ─────────────────────────── */
 
@@ -542,14 +543,9 @@ function filterDisplayLabel(v: string): string {
   return v === NONE_VALUE ? "Not set" : v === PARTIAL_PAID ? "Partial Paid" : v;
 }
 
-// Shopify tag PPCOD = partial-paid COD: Shipmozo still ships it as COD (the
-// courier collects the rest), but the Type column and filter show it as
-// "Partial Paid". Display only, paymentType in the DB stays COD.
-const PARTIAL_PAID = "PARTIAL_PAID"; // must match app/api/shipmozo/shipments/route.ts
-function paymentTypeLabel(paymentType: string | null, orderTags: string[] | null | undefined): string | null {
-  if (paymentType === "COD" && orderTags?.includes("PPCOD")) return "Partial Paid";
-  return paymentType;
-}
+// Type filter value for COD + PPCOD tag (shown as "Partial Paid", see
+// lib/paymentType.ts). Must match app/api/shipmozo/shipments/route.ts.
+const PARTIAL_PAID = "PARTIAL_PAID";
 
 // Auto-confirm triggers: PREPAID payment, the Shopify tag PPCOD
 // (partial-payment COD — customer already part-paid, no confirmation call
@@ -1605,6 +1601,7 @@ interface ConfirmedOrder {
   orderCreatedAt: string | null;
   lineItems: { title: string; quantity: number }[];
   paymentType: string | null;
+  orderTags: string[];
   codAmount: number | null;
   orderValue: number;
   consigneePinCode: string | null;
@@ -2306,7 +2303,7 @@ function ConfirmedShipmentTab() {
   }, [shipMsg]);
 
   const ordersById = useMemo(() => Object.fromEntries(orders.map((o) => [o.id, o])), [orders]);
-  const distinctPaymentType = useMemo(() => [...new Set(orders.map((o) => o.paymentType || NONE_VALUE))].sort(), [orders]);
+  const distinctPaymentType = useMemo(() => [...new Set(orders.map((o) => paymentTypeLabel(o.paymentType, o.orderTags) || NONE_VALUE))].sort(), [orders]);
   const distinctItems = useMemo(() => [...new Set(orders.flatMap((o) => o.lineItems.map((li) => li.title)))].sort(), [orders]);
 
   const globalSearchLower = globalSearch.trim().toLowerCase();
@@ -2318,7 +2315,7 @@ function ConfirmedShipmentTab() {
     if (fOrderText && !(o.order ?? "").toLowerCase().includes(fOrderText.toLowerCase())) return false;
     if (fCustomerText && !(o.customerName ?? "").toLowerCase().includes(fCustomerText.toLowerCase())) return false;
     if (fMobileText && !(o.customerPhone ?? "").toLowerCase().includes(fMobileText.toLowerCase())) return false;
-    if (fPaymentType.size && !fPaymentType.has(o.paymentType || NONE_VALUE)) return false;
+    if (fPaymentType.size && !fPaymentType.has(paymentTypeLabel(o.paymentType, o.orderTags) || NONE_VALUE)) return false;
     if (fItems.size && !o.lineItems.some((li) => fItems.has(li.title))) return false;
     return true;
   }), [orders, globalSearchLower, fOrderText, fCustomerText, fMobileText, fPaymentType, fItems]);
@@ -2455,7 +2452,7 @@ function ConfirmedShipmentTab() {
                         <span style={{ fontSize: "10px", fontWeight: 600, padding: "2px 7px", borderRadius: "10px",
                           background: o.paymentType === "COD" ? "rgba(245,158,11,0.15)" : "rgba(74, 84, 225,0.15)",
                           color: o.paymentType === "COD" ? "#b45309" : "#6366f1" }}>
-                          {o.paymentType}
+                          {paymentTypeLabel(o.paymentType, o.orderTags)}
                         </span>
                       )}
                     </td>
@@ -4530,7 +4527,7 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
                           </div>
                         )}
                       </td>
-                      <td style={{ padding: "11px 12px", color: C.dim }}>{o.type ?? "—"}</td>
+                      <td style={{ padding: "11px 12px", color: C.dim }}>{paymentTypeLabel(o.type, o.tags) ?? "—"}</td>
                       <td style={{ padding: "11px 12px", color: o.cost ? C.ink : C.faint }}>{o.cost ? inr(o.cost) : "—"}</td>
                       <td style={{ padding: "11px 12px" }}>
                         <NdrCommentsCell tracking={o.awb ? tracking[o.awb] : undefined} loading={trackingLoading} orderName={o.order} ndrCallOutcome={o.ndrCallOutcome} />
@@ -4608,6 +4605,7 @@ interface OfdOrder {
   customerPhone: string | null;
   orderCreatedAt: string | null;
   lineItems: { title: string; quantity: number }[] | null;
+  tags: string[];
 }
 
 function OutForDeliveryTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
@@ -4653,7 +4651,7 @@ function OutForDeliveryTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: str
     const courier = new Set<string>(), type = new Set<string>(), status = new Set<string>();
     for (const o of orders) {
       courier.add(o.courier || NONE_VALUE);
-      type.add(o.type || NONE_VALUE);
+      type.add(paymentTypeLabel(o.type, o.tags) || NONE_VALUE);
       status.add(o.status || NONE_VALUE);
     }
     const sortNoneLast = (a: string, b: string) => (a === NONE_VALUE ? 1 : b === NONE_VALUE ? -1 : a.localeCompare(b));
@@ -4671,7 +4669,7 @@ function OutForDeliveryTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: str
     if (fMobileText && !(o.customerPhone ?? "").toLowerCase().includes(fMobileText.toLowerCase())) return false;
     if (fAwbText && !(o.awb ?? "").toLowerCase().includes(fAwbText.toLowerCase())) return false;
     if (fCourier.size && !fCourier.has(o.courier || NONE_VALUE)) return false;
-    if (fType.size && !fType.has(o.type || NONE_VALUE)) return false;
+    if (fType.size && !fType.has(paymentTypeLabel(o.type, o.tags) || NONE_VALUE)) return false;
     if (fStatus.size && !fStatus.has(o.status || NONE_VALUE)) return false;
     return true;
   }), [orders, globalSearchLower, fOrderText, fCustomerText, fMobileText, fAwbText, fCourier, fType, fStatus]);
@@ -4739,7 +4737,7 @@ function OutForDeliveryTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: str
                     <td style={{ padding: "11px 12px", color: C.dim, fontFamily: "monospace", fontSize: "11px" }}>{o.awb ?? "—"}</td>
                     <td style={{ padding: "11px 12px", color: C.dim }}>{o.courier ?? "—"}</td>
                     <td style={{ padding: "11px 12px" }}><StatusBadge status={o.status ?? "pending"} /></td>
-                    <td style={{ padding: "11px 12px", color: C.dim }}>{o.type ?? "—"}</td>
+                    <td style={{ padding: "11px 12px", color: C.dim }}>{paymentTypeLabel(o.type, o.tags) ?? "—"}</td>
                     <td style={{ padding: "11px 12px", color: o.cost ? C.ink : C.faint }}>{o.cost ? inr(o.cost) : "—"}</td>
                     <td style={{ padding: "11px 12px", color: C.dim, fontSize: "11px" }}>{o.estDelivery ? toISTDate(o.estDelivery) : "—"}</td>
                     <td style={{ padding: "11px 12px", color: C.faint, fontSize: "11px" }}>{o.synced ? toISTDate(o.synced) : "—"}</td>

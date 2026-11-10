@@ -167,7 +167,7 @@ export function GrainPicker({ value, onChange, autoGrainNow }: { value: Grain | 
 
 // ── Per-order payment type and delivery outcome ────────────────────────────
 
-export type Payment = "prepaid" | "cod";
+export type Payment = "prepaid" | "partial" | "cod";
 export type Outcome = "delivered" | "rto" | "cancelled" | "in_progress";
 
 export interface OrderFacts {
@@ -185,9 +185,10 @@ export interface OrderFacts {
 // courier; 6 such orders on 2026-10-01), so RTO totals match the passbook.
 // VOIDED orders that never shipped are left out; cancelledBeforeShipping()
 // returns their dates so the cards can show them.
-// Payment: the shipment's Shipmozo payment type (PPCOD, part-paid COD, ships
-// as COD). An order with no shipment yet: Shopify PAID/REFUNDED = prepaid,
-// anything else = COD (a COD order can't be paid before it ships).
+// Payment: the shipment's Shipmozo payment type; a COD shipment with the
+// PPCOD tag (part-paid COD, ships as COD) is "partial" (Partial Paid). An
+// order with no shipment yet: Shopify PAID/REFUNDED = prepaid, anything else
+// = COD (a COD order can't be paid before it ships).
 // Outcome: RTO when the passbook charged an RTO for its shipment (the single
 // source of truth for RTO), else delivered / cancelled from shipment status,
 // else still in progress.
@@ -217,7 +218,7 @@ export function orderFacts(src: Source): OrderFacts[] {
     const voided = o.financialStatus === "VOIDED";
     if (voided && !shippedAnyway(s, rtoIds)) continue;
     const pt = s?.paymentType?.toUpperCase();
-    const payment: Payment = pt === "PREPAID" ? "prepaid" : pt === "COD" ? "cod" : (o.financialStatus === "PAID" || o.financialStatus === "REFUNDED") ? "prepaid" : "cod";
+    const payment: Payment = pt === "PREPAID" ? "prepaid" : pt === "COD" ? (s?.partialPaid ? "partial" : "cod") : (o.financialStatus === "PAID" || o.financialStatus === "REFUNDED") ? "prepaid" : "cod";
     const outcome: Outcome = s?.trackingId && rtoIds.has(s.trackingId) ? "rto" : s?.status === "delivered" ? "delivered" : s?.status === "cancelled" ? "cancelled" : "in_progress";
     out.push({ name: o.name, date: toISTDate(o.createdAt), value: o.totalPrice, payment, outcome, voided, lineItems: o.lineItems ?? [] });
   }

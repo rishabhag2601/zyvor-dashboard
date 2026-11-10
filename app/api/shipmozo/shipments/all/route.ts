@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getActiveBrand } from "@/lib/activeStore";
+import { isPartialPaid } from "@/lib/paymentType";
 
 // Unpaginated shipment fetch for P&L (app/[store]/pnl/page.tsx) — deliberately
 // separate from /api/shipmozo/shipments, which defaults to page=1/limit=50
@@ -35,6 +36,7 @@ export async function GET() {
       statusUpdatedAt: true,
       lastSynced: true,
       paymentType: true,
+      orderTags: true,
     },
   });
 
@@ -52,6 +54,7 @@ export async function GET() {
     statusUpdatedAt: s.statusUpdatedAt,
     lastSynced: s.lastSynced,
     paymentType: s.paymentType, // PREPAID | COD, for Analytics' Prepaid vs COD card
+    partialPaid: isPartialPaid(s.paymentType, s.orderTags), // COD + PPCOD tag, shown as Partial Paid
   }));
 
   return NextResponse.json({ shipments: result, total: result.length });

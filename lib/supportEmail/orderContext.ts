@@ -9,6 +9,7 @@
 import { ORDER_REF_RE, orderNameCandidates } from "../orderName";
 import { getDb } from "../db";
 import type { StoreId } from "../stores";
+import { paymentTypeLabel } from "../paymentType";
 
 export interface OrderFact {
   orderName: string;
@@ -18,7 +19,7 @@ export interface OrderFact {
   customerName: string;
   items: string[];
   totalPrice: number;
-  payment: string; // "COD" | "PREPAID" | Shopify financial status
+  payment: string; // "COD" | "Partial Paid" | "PREPAID" | Shopify financial status
   cancelledInShopify: boolean;
   shipment: null | {
     status: string;
@@ -105,7 +106,7 @@ export async function findOrdersForEmail(
       customerName: o.customerName,
       items: itemTitles(o.lineItems),
       totalPrice: o.totalPrice,
-      payment: s?.paymentType ?? o.financialStatus,
+      payment: (s && paymentTypeLabel(s.paymentType, s.orderTags)) ?? o.financialStatus,
       cancelledInShopify: !!o.cancelledAt || o.financialStatus === "VOIDED",
       shipment: s
         ? {

@@ -77,6 +77,7 @@ export async function GET() {
         orderCreatedAt: o.createdAt.toISOString(),
         lineItems: parseLineItems(o.lineItems),
         paymentType: s.paymentType,
+        orderTags: tags, // Shopify tags; PPCOD shows as "Partial Paid"
         codAmount: s.codAmount,
         orderValue: o.totalPrice,
         consigneePinCode: s.consigneePinCode,

@@ -54,7 +54,7 @@ function Section({ title, sub, children }: { title: string; sub?: string; childr
 function PayBadge({ status }: { status: string }) {
   const m: Record<string, [string, string]> = {
     PAID: ["#0f9960", "Prepaid"],
-    PARTIALLY_PAID: ["#b45309", "COD"],
+    PARTIALLY_PAID: ["#b45309", "Partial Paid"],
     PENDING: ["#b45309", "COD"],
     VOIDED: ["#dc2f4a", "Cancelled"],
     REFUNDED: ["#dc2f4a", "Refunded"],

@@ -21,6 +21,7 @@ export interface PnlShipment {
   shopifyOrderName: string | null;
   status: string;
   paymentType?: string | null; // PREPAID | COD
+  partialPaid?: boolean; // COD with the PPCOD tag (lib/paymentType.ts)
 }
 
 const RTO_DEDUCTED_NARRATION = "order rto amount deducted";

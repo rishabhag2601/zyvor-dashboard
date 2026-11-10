@@ -12,22 +12,25 @@ import {
 // page's range, cancelled-before-shipping excluded; payment type and RTO
 // rules are in ./shared's orderFacts().
 
-// Dataviz categorical slots 1-2, fixed per payment type.
+// Dataviz categorical slots 1-3, fixed per payment type. Partial Paid =
+// COD with the PPCOD tag (lib/paymentType.ts).
 const TYPES: { key: Payment; label: string; color: string }[] = [
   { key: "prepaid", label: "Prepaid", color: "#2a78d6" },
+  { key: "partial", label: "Partial Paid", color: "#1baf7a" },
   { key: "cod", label: "COD", color: "#eb6834" },
 ];
 
 type Measure = "orders" | "value";
-interface Point { key: string; label: string; from: string; to: string; days: number; fullDays: number; prepaid: number; cod: number; prepaidValue: number; codValue: number }
+interface Point { key: string; label: string; from: string; to: string; days: number; fullDays: number; prepaid: number; partial: number; cod: number; prepaidValue: number; partialValue: number; codValue: number }
 interface Stat { orders: number; value: number; delivered: number; rto: number }
-interface ProductRow extends ProductInfo { orders: number; prepaid: number; cod: number }
-type SortKey = "orders" | "prepaid" | "cod" | "share";
+interface ProductRow extends ProductInfo { orders: number; prepaid: number; partial: number; cod: number }
+type SortKey = "orders" | "prepaid" | "partial" | "cod" | "share";
+const emptyStat = (): Stat => ({ orders: 0, value: 0, delivered: 0, rto: 0 });
 
 function MixTooltip({ active, payload, measure }: { active?: boolean; payload?: { payload: Point }[]; measure: Measure }) {
   if (!active || !payload?.length) return null;
   const p = payload[0].payload;
-  const total = p.prepaid + p.cod;
+  const total = p.prepaid + p.partial + p.cod;
   return (
     <div style={{ background: "#ffffff", border: `1px solid ${C.border}`, borderRadius: "10px", padding: "10px 12px", boxShadow: "0 4px 14px rgba(16,26,51,0.12)", fontSize: "12px", minWidth: "180px" }}>
       <div style={{ fontWeight: 700, color: C.ink, marginBottom: "6px" }}>
@@ -35,8 +38,8 @@ function MixTooltip({ active, payload, measure }: { active?: boolean; payload?: 
         {p.days < p.fullDays && <span style={{ fontWeight: 500, color: C.faint, fontSize: "11px" }}> · {p.days} of {p.fullDays} days</span>}
       </div>
       {TYPES.map((t) => {
-        const n = t.key === "prepaid" ? p.prepaid : p.cod;
-        const v = t.key === "prepaid" ? p.prepaidValue : p.codValue;
+        const n = p[t.key];
+        const v = p[`${t.key}Value`];
         return (
           <div key={t.key} style={{ display: "flex", alignItems: "center", gap: "8px", padding: "2px 0" }}>
             <span style={{ width: "10px", height: "10px", borderRadius: "3px", background: t.color, flexShrink: 0 }} />
@@ -67,15 +70,15 @@ export default function PaymentMix({ store, range, src, products }: { store: str
     for (const d of dates) {
       const key = bucketKey(d, grain);
       let p = byKey.get(key);
-      if (!p) { p = { key, label: bucketLabel(key, grain), from: d, to: d, days: 0, fullDays: fullDays(key, grain), prepaid: 0, cod: 0, prepaidValue: 0, codValue: 0 }; byKey.set(key, p); }
+      if (!p) { p = { key, label: bucketLabel(key, grain), from: d, to: d, days: 0, fullDays: fullDays(key, grain), prepaid: 0, partial: 0, cod: 0, prepaidValue: 0, partialValue: 0, codValue: 0 }; byKey.set(key, p); }
       p.to = d; p.days++;
     }
-    const stats: Record<Payment, Stat> = { prepaid: { orders: 0, value: 0, delivered: 0, rto: 0 }, cod: { orders: 0, value: 0, delivered: 0, rto: 0 } };
+    const stats: Record<Payment, Stat> = { prepaid: emptyStat(), partial: emptyStat(), cod: emptyStat() };
     const lookup = makeProductLookup(products);
     const byProduct = new Map<string, ProductRow>();
     for (const f of facts) {
       const p = byKey.get(bucketKey(f.date, grain))!;
-      if (f.payment === "prepaid") { p.prepaid++; p.prepaidValue += f.value; } else { p.cod++; p.codValue += f.value; }
+      p[f.payment]++; p[`${f.payment}Value`] += f.value;
       const st = stats[f.payment];
       st.orders++; st.value += f.value;
       if (f.outcome === "delivered") st.delivered++;
@@ -87,9 +90,9 @@ export default function PaymentMix({ store, range, src, products }: { store: str
         if (seen.has(info.key)) continue;
         seen.add(info.key);
         let r = byProduct.get(info.key);
-        if (!r) { r = { ...info, orders: 0, prepaid: 0, cod: 0 }; byProduct.set(info.key, r); }
+        if (!r) { r = { ...info, orders: 0, prepaid: 0, partial: 0, cod: 0 }; byProduct.set(info.key, r); }
         r.orders++;
-        if (f.payment === "prepaid") r.prepaid++; else r.cod++;
+        r[f.payment]++;
       }
     }
     return { points: [...byKey.values()], stats, productRows: [...byProduct.values()], grain, total: facts.length };
@@ -115,7 +118,7 @@ export default function PaymentMix({ store, range, src, products }: { store: str
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "12px", flexWrap: "wrap", marginBottom: "14px" }}>
         <div>
           <div style={{ fontSize: "15px", fontWeight: 700, color: C.ink }}>Prepaid vs COD</div>
-          <div style={{ fontSize: "12px", color: C.faint, marginTop: "3px" }}>Orders placed in the period; orders cancelled before shipping are excluded. Part-paid COD (PPCOD) counts as COD.</div>
+          <div style={{ fontSize: "12px", color: C.faint, marginTop: "3px" }}>Orders placed in the period; orders cancelled before shipping are excluded. Part-paid COD (PPCOD) shows as Partial Paid.</div>
         </div>
         <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
           <div role="group" aria-label="Measure" style={{ display: "inline-flex", gap: "2px", padding: "3px", background: C.soft, border: `1px solid ${C.border}`, borderRadius: "10px" }}>
@@ -134,7 +137,7 @@ export default function PaymentMix({ store, range, src, products }: { store: str
         <div style={{ padding: "40px", textAlign: "center", color: C.faint, fontSize: "13px" }}>Loading…</div>
       ) : (
         <>
-          <div className="grid-stack-mobile" style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: "10px", marginBottom: "16px" }}>
+          <div className="grid-stack-mobile" style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "10px", marginBottom: "16px" }}>
             {TYPES.map((t) => {
               const s = view.stats[t.key];
               return (
@@ -173,7 +176,7 @@ export default function PaymentMix({ store, range, src, products }: { store: str
           <div style={{ overflowX: "auto" }}>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "13px" }}>
               <thead>
-                <tr>{th("Product")}{th("Orders", "orders")}{th("Prepaid", "prepaid")}{th("COD", "cod")}{th("Prepaid share", "share")}</tr>
+                <tr>{th("Product")}{th("Orders", "orders")}{th("Prepaid", "prepaid")}{th("Partial Paid", "partial")}{th("COD", "cod")}{th("Prepaid share", "share")}</tr>
               </thead>
               <tbody>
                 {visible.map((r) => (
@@ -186,12 +189,12 @@ export default function PaymentMix({ store, range, src, products }: { store: str
                     </td>
                     <td style={{ padding: "8px 12px", textAlign: "right", color: C.ink, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{r.orders}</td>
                     <td style={{ padding: "8px 12px", textAlign: "right", color: C.dim, fontVariantNumeric: "tabular-nums" }}>{r.prepaid}</td>
+                    <td style={{ padding: "8px 12px", textAlign: "right", color: C.dim, fontVariantNumeric: "tabular-nums" }}>{r.partial}</td>
                     <td style={{ padding: "8px 12px", textAlign: "right", color: C.dim, fontVariantNumeric: "tabular-nums" }}>{r.cod}</td>
                     <td style={{ padding: "8px 12px" }}>
                       <div style={{ display: "flex", alignItems: "center", gap: "8px", justifyContent: "flex-end" }}>
                         <div aria-hidden style={{ display: "flex", width: "90px", height: "8px", borderRadius: "4px", overflow: "hidden", background: C.soft, gap: "2px" }}>
-                          {r.prepaid > 0 && <div style={{ width: `${(r.prepaid / r.orders) * 100}%`, background: TYPES[0].color }} />}
-                          {r.cod > 0 && <div style={{ flex: 1, background: TYPES[1].color }} />}
+                          {TYPES.map((t) => r[t.key] > 0 && <div key={t.key} style={{ flex: r[t.key], background: t.color }} />)}
                         </div>
                         <span style={{ color: C.dim, minWidth: "34px", textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{pct(r.prepaid, r.orders)}</span>
                       </div>

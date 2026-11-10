@@ -50,6 +50,9 @@ export interface OfdOrder {
   // hover tooltip's product/date detail — same pattern as ndr.ts.
   orderCreatedAt: string | null;
   lineItems: { title: string; quantity: number }[] | null;
+  // webparex order_tags plus the local Shopify order's tags, so a PPCOD
+  // order shows as "Partial Paid" (lib/paymentType.ts).
+  tags: string[];
 }
 
 interface WebparexBuyerDetail {
@@ -68,6 +71,7 @@ interface WebparexOrderRow {
   cod_amount?: string | number;
   buyer_detail?: WebparexBuyerDetail;
   user_ticket_id?: string;
+  order_tags?: string[];
 }
 
 interface WebparexOrdersResponse {
@@ -115,6 +119,7 @@ function normalizeRow(row: WebparexOrderRow): OfdOrder {
     customerPhone: row.buyer_detail?.phone || null,
     orderCreatedAt: null,
     lineItems: null,
+    tags: Array.isArray(row.order_tags) ? row.order_tags : [],
   };
 }
 
@@ -134,13 +139,17 @@ async function joinLocalOrderData(store: StoreId, orders: OfdOrder[]): Promise<v
   const names = [...new Set(orders.map((o) => o.order).filter((n): n is string => Boolean(n)))];
   if (names.length === 0) return;
   const db = getDb(store);
-  const rows = await db.order.findMany({ where: { name: { in: names } }, select: { name: true, createdAt: true, lineItems: true } });
+  const rows = await db.order.findMany({ where: { name: { in: names } }, select: { name: true, createdAt: true, lineItems: true, tags: true } });
   const byName = new Map(rows.map((r) => [r.name, r]));
   for (const o of orders) {
     const match = o.order ? byName.get(o.order) : undefined;
     if (!match) continue;
     o.orderCreatedAt = match.createdAt ? match.createdAt.toISOString() : null;
     o.lineItems = parseLineItems(match.lineItems);
+    try {
+      const shopifyTags = JSON.parse(match.tags);
+      if (Array.isArray(shopifyTags)) o.tags = [...new Set([...o.tags, ...shopifyTags.map(String)])];
+    } catch { /* malformed tags JSON: keep the webparex tags only */ }
   }
 }
 

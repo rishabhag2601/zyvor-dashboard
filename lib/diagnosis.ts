@@ -6,6 +6,7 @@ import { TXN_FEE_RATE } from "@/lib/pnlDaily";
 import { GST_RATE, PNL_GST_RATE_BY_BRAND, RTO_PACKAGING_COST } from "@/lib/constants";
 import { toISTDate } from "@/lib/format";
 import type { StoreId } from "@/lib/stores";
+import { isPartialPaid } from "./paymentType";
 
 // Diagnosis module (2026-10-22, owner request): everything about one product
 // on one page, to decide whether to keep pushing it. Per order of the product:
@@ -183,10 +184,13 @@ function looseMatches(adSetName: string, title: string): boolean {
 export interface DiagnosisDay {
   date: string;
   orders: number; units: number; delivered: number; rto: number; cancelled: number; open: number;
-  cod: number; prepaid: number;
+  cod: number; partial: number; prepaid: number; // partial = Partial Paid (COD + PPCOD tag)
   revenue: number; productCost: number; shipping: number; gst: number; txnFee: number; rtoPackaging: number;
   aiCalls: number; aiCost: number; adSpend: number; profit: number;
 }
+
+// PARTIAL = Partial Paid: a COD shipment with the PPCOD tag (lib/paymentType.ts).
+export type PaymentKind = "COD" | "PARTIAL" | "PREPAID";
 
 export interface Split {
   orders: number; delivered: number; rto: number; cancelled: number; open: number;
@@ -194,7 +198,7 @@ export interface Split {
 }
 
 export interface DiagnosisOrder {
-  name: string; date: string; paymentType: "COD" | "PREPAID"; outcome: Outcome; stage: OpenStage | null;
+  name: string; date: string; paymentType: PaymentKind; outcome: Outcome; stage: OpenStage | null;
   status: string | null; units: number; value: number; shipping: number; aiCalls: number; profitBeforeAds: number;
   state: string | null; courier: string | null;
 }
@@ -214,7 +218,7 @@ export interface Diagnosis {
     avgOrderValue: number | null; avgShippingPerShipped: number | null;
     openValue: number; expectedOpenProfit: number; expectedProfit: number;
   };
-  byPayment: { COD: Split; PREPAID: Split };
+  byPayment: Record<PaymentKind, Split>;
   daily: DiagnosisDay[];
   adSets: { name: string; spend: number; firstDate: string; lastDate: string; selected: boolean; auto: boolean }[];
   adSetsSaved: boolean;
@@ -229,7 +233,7 @@ const pct = (n: number, d: number) => (d > 0 ? Math.round((n / d) * 1000) / 10 :
 const r0 = (n: number) => Math.round(n);
 
 function emptyDay(date: string): DiagnosisDay {
-  return { date, orders: 0, units: 0, delivered: 0, rto: 0, cancelled: 0, open: 0, cod: 0, prepaid: 0,
+  return { date, orders: 0, units: 0, delivered: 0, rto: 0, cancelled: 0, open: 0, cod: 0, partial: 0, prepaid: 0,
     revenue: 0, productCost: 0, shipping: 0, gst: 0, txnFee: 0, rtoPackaging: 0, aiCalls: 0, aiCost: 0, adSpend: 0, profit: 0 };
 }
 
@@ -282,7 +286,7 @@ export async function diagnoseProduct(brand: StoreId, productKey: string, since:
 
   const names = hits.map((h) => h.o.name);
   const shipments = names.length
-    ? await db.shipment.findMany({ where: { brand, provider: "shipmozo", shopifyOrderName: { in: names } }, select: { shopifyOrderName: true, orderId: true, status: true, paymentType: true, courier: true, consigneeState: true } })
+    ? await db.shipment.findMany({ where: { brand, provider: "shipmozo", shopifyOrderName: { in: names } }, select: { shopifyOrderName: true, orderId: true, status: true, paymentType: true, orderTags: true, courier: true, consigneeState: true } })
     : [];
   const shipByName = new Map(shipments.map((s) => [s.shopifyOrderName, s]));
   const prefix = prefixRow?.value?.trim() ?? "";
@@ -363,7 +367,7 @@ export async function diagnoseProduct(brand: StoreId, productKey: string, since:
     revenue: 0, productCost: 0, shipping: 0, gst: 0, txnFee: 0, rtoPackaging: 0, aiCallsCod: 0, aiCallsNdr: 0, aiCost: 0, adSpend: 0,
     openValue: 0, settledShipping: 0, settledCount: 0,
   };
-  const byPayment = { COD: emptySplit(), PREPAID: emptySplit() };
+  const byPayment: Record<PaymentKind, Split> = { COD: emptySplit(), PARTIAL: emptySplit(), PREPAID: emptySplit() };
   const stateAgg = new Map<string, { orders: number; delivered: number; rto: number }>();
   const courierAgg = new Map<string, { shipped: number; delivered: number; rto: number }>();
   const orderRows: DiagnosisOrder[] = [];
@@ -382,7 +386,7 @@ export async function diagnoseProduct(brand: StoreId, productKey: string, since:
     else if (o.financialStatus === "VOIDED" || o.cancelledAt || s?.status === "cancelled") outcome = "cancelled";
     else outcome = "open";
     const stage: OpenStage | null = outcome !== "open" ? null : !s || NOT_SHIPPED.has(s.status) ? "not_shipped" : s.status === "undelivered" ? "ndr" : "in_transit";
-    const paymentType: "COD" | "PREPAID" = s?.paymentType ? (s.paymentType.toUpperCase() === "PREPAID" ? "PREPAID" : "COD") : o.financialStatus === "PAID" ? "PREPAID" : "COD";
+    const paymentType: PaymentKind = s?.paymentType ? (s.paymentType.toUpperCase() === "PREPAID" ? "PREPAID" : isPartialPaid(s.paymentType, s.orderTags) ? "PARTIAL" : "COD") : o.financialStatus === "PAID" ? "PREPAID" : "COD";
     const c = callsByOrder.get(o.name) ?? { cod: 0, ndr: 0 };
     const aiCalls = (c.cod + c.ndr) * h.share;
     const aiCost = aiCalls * aiCallCost;
@@ -400,7 +404,7 @@ export async function diagnoseProduct(brand: StoreId, productKey: string, since:
 
     const day = dayOf(toISTDate(o.createdAt.toISOString()));
     day.orders++; day.units += h.units; day[outcome]++;
-    if (paymentType === "COD") day.cod++; else day.prepaid++;
+    if (paymentType === "COD") day.cod++; else if (paymentType === "PARTIAL") day.partial++; else day.prepaid++;
     day.revenue += revenue; day.productCost += productCost; day.shipping += shipping; day.gst += gst; day.txnFee += txnFee;
     day.rtoPackaging += rtoPackaging; day.aiCalls += aiCalls; day.aiCost += aiCost;
 
@@ -503,7 +507,7 @@ export async function diagnoseProduct(brand: StoreId, productKey: string, since:
       avgShippingPerShipped: T.settledCount ? r0(avgShip) : null,
       openValue: r0(T.openValue), expectedOpenProfit: r0(expectedOpenProfit), expectedProfit: r0(profit + expectedOpenProfit),
     },
-    byPayment: { COD: round(byPayment.COD), PREPAID: round(byPayment.PREPAID) },
+    byPayment: { COD: round(byPayment.COD), PARTIAL: round(byPayment.PARTIAL), PREPAID: round(byPayment.PREPAID) },
     daily,
     adSets: adSetsList,
     adSetsSaved: !!saved,

@@ -2,6 +2,7 @@ import { ORDER_REF_RE, orderNameCandidates } from "../orderName";
 import { callOpenAIJson } from "../aiClient";
 import { getDb } from "../db";
 import type { StoreId } from "../stores";
+import { paymentTypeLabel } from "../paymentType";
 
 // Order Desk agent: finds the order(s) a support mail is about, straight from
 // the brand DB, and says how sure that match is. An AI pass reads the mail
@@ -227,7 +228,7 @@ export async function lookupOrders(brand: StoreId, mail: { fromAddress: string; 
       customerName: o.customerName,
       items: parseItems(o.lineItems),
       totalPrice: o.totalPrice,
-      payment: s?.paymentType ?? o.financialStatus,
+      payment: (s && paymentTypeLabel(s.paymentType, s.orderTags)) ?? o.financialStatus,
       cancelledInShopify: !!o.cancelledAt || o.financialStatus === "VOIDED",
       shipment,
     });
