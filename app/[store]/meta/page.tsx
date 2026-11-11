@@ -11,6 +11,8 @@ import type { MetaDailyInsight } from "@/lib/meta";
 import type { DailyRow } from "@/lib/data";
 import type { AdvisorAnalysis, AdHealthEntry } from "@/lib/metaAdvisor";
 import StatTile from "@/app/components/StatTile";
+import XConversionsPanel from "@/app/components/XConversionsPanel";
+import { useParams } from "next/navigation";
 
 function cppColor(cpp: number): string {
   if (cpp <= 0) return "#8a94aa";
@@ -552,6 +554,7 @@ function CreativePerformanceSection({ startDate, endDate }: { startDate: string;
 }
 
 export default function MetaPage() {
+  const params = useParams<{ store: string }>();
   const [insights, setInsights] = useState<MetaDailyInsight[]>([]);
   const [daily, setDaily] = useState<DailyRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -855,6 +858,9 @@ export default function MetaPage() {
 
         {/* Creative performance — video vs image */}
         <CreativePerformanceSection startDate={startDate} endDate={endDate} />
+
+        {/* X (Twitter) Conversions API log, Zyvor only */}
+        {params?.store === "zyvor" && <XConversionsPanel />}
       </div>
     </div>
   );

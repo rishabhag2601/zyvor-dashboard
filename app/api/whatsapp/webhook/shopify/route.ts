@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import crypto from "node:crypto";
 import { STORES, type StoreId } from "@/lib/stores";
 import {
@@ -15,6 +15,7 @@ import {
 import { cancelCartRecoveryForPhone, cancelEventsByPrefix, enqueueCartRecovery, enqueueEvent, type EventData } from "@/lib/whatsapp/process";
 import { getDb } from "@/lib/db";
 import type { Trigger } from "@/lib/whatsapp/types";
+import { handleOrderCancelled, handleOrderCreated, handleOrderPaid, type XOrderPayload } from "@/lib/xAds/capi";
 
 export const runtime = "nodejs";
 
@@ -67,6 +68,12 @@ export async function POST(req: NextRequest) {
   } catch (e) {
     console.error("[wa webhook]", topic, e);
   }
+  // X Conversions API runs after the response, so a slow or failing X never
+  // delays or fails Shopify's delivery. Each handler catches its own errors.
+  const xOrder = payload as XOrderPayload;
+  if (topic === "orders/create") after(() => handleOrderCreated(brand, xOrder));
+  else if (topic === "orders/paid") after(() => handleOrderPaid(brand, xOrder));
+  else if (topic === "orders/cancelled") after(() => handleOrderCancelled(brand, xOrder));
   return NextResponse.json({ ok: true });
 }
 

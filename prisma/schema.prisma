@@ -914,6 +914,33 @@ model WaWebhookLog {
   @@index([brand, source, createdAt])
 }
 
+// One row per Shopify order sent (or to be sent) to the X (Twitter)
+// Conversions API as a Purchase (lib/xAds/capi.ts). The unique key is the
+// "never send an order twice" guard: Shopify can deliver orders/create more
+// than once. `payload` holds only hashed identifiers, never raw phone/email.
+model XConversion {
+  id          Int       @id @default(autoincrement())
+  brand       String
+  orderId     String // Shopify order id = X conversion_id
+  orderName   String
+  value       Float
+  numberItems Int
+  identifiers String    @default("") // comma list of identifier types present
+  status      String // waiting | sending | sent | dry_run | auth_pending | failed | skipped
+  isCod       Boolean   @default(false)
+  payload     String    @default("{}")
+  attempts    Int       @default(0)
+  httpStatus  Int?
+  response    String    @default("")
+  sentAt      DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @default(now()) @updatedAt
+
+  @@unique([brand, orderId])
+  @@index([brand, status])
+  @@index([brand, createdAt])
+}
+
 // India Post pincode -> district/state reference data, for the Shipments tab
 // name-hover "delivery place" line (Zyvor). Not brand-scoped — universal
 // geography reference, same pattern as Setting's global keys. Sourced from a
