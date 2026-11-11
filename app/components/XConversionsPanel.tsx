@@ -16,8 +16,17 @@ interface XData {
 
 const STATUS_COLOR: Record<string, string> = {
   sent: "#0f9960", dry_run: "#4a54e1", waiting: "#b45309", sending: "#b45309",
-  auth_pending: "#dc2f4a", failed: "#dc2f4a", skipped: "#8a94aa",
+  auth_pending: "#b45309", expired: "#8a94aa", failed: "#dc2f4a", skipped: "#8a94aa",
 };
+
+// Watched at a glance: once X approves Ads API access, auth_pending drops and
+// sent goes up.
+const HEADLINE = [
+  { key: "auth_pending", label: "Auth pending" },
+  { key: "sent", label: "Sent" },
+  { key: "expired", label: "Expired" },
+  { key: "failed", label: "Failed" },
+];
 
 export default function XConversionsPanel() {
   const [data, setData] = useState<XData | null>(null);
@@ -50,8 +59,18 @@ export default function XConversionsPanel() {
       {error && <div style={{ padding: "12px 18px", color: "#dc2f4a", fontSize: "12px" }}>Could not load: {error}</div>}
       {data && (
         <>
-          <div style={{ padding: "10px 18px", display: "flex", gap: "14px", flexWrap: "wrap", fontSize: "12px", color: "#4a5670" }}>
-            {Object.entries(data.counts).map(([s, n]) => (
+          <div style={{ padding: "14px 18px 4px", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))", gap: "10px" }}>
+            {HEADLINE.map(({ key, label }) => (
+              <div key={key} style={{ border: "1px solid #e6e9f1", borderRadius: "10px", padding: "10px 12px" }}>
+                <div style={{ fontSize: "11px", color: "#8a94aa" }}>{label}</div>
+                <div style={{ fontSize: "22px", fontWeight: 700, fontFamily: "var(--font-display)", color: (data.counts[key] ?? 0) > 0 ? STATUS_COLOR[key] : "#101a33" }}>
+                  {data.counts[key] ?? 0}
+                </div>
+              </div>
+            ))}
+          </div>
+          <div style={{ padding: "8px 18px 10px", display: "flex", gap: "14px", flexWrap: "wrap", fontSize: "12px", color: "#4a5670" }}>
+            {Object.entries(data.counts).filter(([s]) => !HEADLINE.some((h) => h.key === s)).map(([s, n]) => (
               <span key={s}><span style={{ color: STATUS_COLOR[s] ?? "#4a5670", fontWeight: 600 }}>{s}</span> {n}</span>
             ))}
             {!Object.keys(data.counts).length && <span>No orders yet.</span>}

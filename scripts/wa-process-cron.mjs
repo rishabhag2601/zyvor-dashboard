@@ -31,6 +31,7 @@ try {
   if (!res.ok || !data.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
   // Quiet when idle: log only ticks that sent something.
   if (data.processed) log(`processed=${data.processed}`);
+  if (data.xAuthRetry?.ran) log(`x auth_pending retry: ${JSON.stringify(data.xAuthRetry)}`);
 } catch (err) {
   log("FATAL:", err instanceof Error ? err.message : String(err));
   process.exit(1);

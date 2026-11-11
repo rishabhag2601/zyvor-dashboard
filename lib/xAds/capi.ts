@@ -14,10 +14,15 @@
 //                             confirm, or the COD_CONFIRMED tag). Swept by
 //                             sweepXConversions() on every wa-process cron tick.
 //
+// Until X approves Ads API access every send gets 401/403 and is stored as
+// auth_pending. retryAuthPending() (same cron tick, at most every 3 hours)
+// re-sends them oldest first; a conversion older than X_MAX_AGE_DAYS, or one
+// X calls too old, becomes "expired". dry_run rows are never re-sent.
+//
 // Every order gets one XConversion row (zyvor.db); its unique (brand, orderId)
 // key is the "never send twice" guard. Rows hold hashed identifiers only.
 import crypto from "node:crypto";
-import { getDb } from "../db";
+import { getDb, mainDb } from "../db";
 import type { StoreId } from "../stores";
 import { isAiConfirmed } from "../voiceAgent/aiCalling";
 import { orderNameCandidates } from "../orderName";
@@ -25,6 +30,10 @@ import { orderNameCandidates } from "../orderName";
 export const X_CAPI_BRAND: StoreId = "zyvor";
 const API_BASE = "https://ads-api.x.com/12/measurement/conversions";
 const RETRY_DELAYS_MS = [2_000, 8_000, 30_000]; // up to 3 retries, 5xx / 429 only
+const X_MAX_AGE_DAYS = 7;
+const AUTH_RETRY_EVERY_MS = 3 * 60 * 60_000;
+const AUTH_RETRY_BATCH = 50;
+const AUTH_RETRY_SETTING = "zyvor:x_capi_auth_retry_at"; // mainDb, last run start (ISO)
 
 export type XSendOn = "created" | "confirmed";
 
@@ -196,6 +205,11 @@ async function sendRow(brand: StoreId, rowId: number): Promise<void> {
     return;
   }
 
+  if (tooOld(row.payload)) {
+    await db.xConversion.update({ where: { id: rowId }, data: { status: "expired", response: `conversion_time older than ${X_MAX_AGE_DAYS} days, not sent` } });
+    return;
+  }
+
   const url = `${API_BASE}/${c.pixelId}`;
   let attempts = row.attempts;
   for (let i = 0; ; i++) {
@@ -228,10 +242,25 @@ async function sendRow(brand: StoreId, rowId: number): Promise<void> {
       continue;
     }
     const authPending = status === 401 || status === 403;
+    const expired = !authPending && status >= 400 && TOO_OLD_ERROR.test(text);
     const note = authPending ? `X refused auth (${status}): Ads API access probably not approved yet. ${text}` : text;
-    await db.xConversion.update({ where: { id: rowId }, data: { status: authPending ? "auth_pending" : "failed", attempts, httpStatus: status || null, response: note } });
-    console.error(`[x-capi] ${row.orderName} ${authPending ? "AUTH PENDING" : "FAILED"} (${status}): ${text}`);
+    const final = authPending ? "auth_pending" : expired ? "expired" : "failed";
+    await db.xConversion.update({ where: { id: rowId }, data: { status: final, attempts, httpStatus: status || null, response: note } });
+    console.error(`[x-capi] ${row.orderName} ${final.toUpperCase()} (${status}): ${text}`);
     return;
+  }
+}
+
+// X's wording for a conversion outside its window is not documented; match
+// the likely phrasings on the error text.
+const TOO_OLD_ERROR = /too old|older than|outside (of )?(the )?(attribution |conversion )?window|conversion_time[^"]{0,80}(past|old|range|window)/i;
+
+function tooOld(payload: string): boolean {
+  try {
+    const t = JSON.parse(payload)?.conversions?.[0]?.conversion_time;
+    return Boolean(t) && Date.now() - new Date(t).getTime() > X_MAX_AGE_DAYS * 86_400_000;
+  } catch {
+    return false;
   }
 }
 
@@ -332,4 +361,36 @@ export async function sweepXConversions(brand: StoreId = X_CAPI_BRAND): Promise<
     confirmed++;
   }
   return { confirmed, resumed };
+}
+
+// auth_pending re-send, at most every 3 hours, oldest first, 50 per run.
+// Claims each row (auth_pending → sending) so two ticks never send one order
+// twice; the (brand, orderId) unique key still holds one row per order.
+export async function retryAuthPending(brand: StoreId = X_CAPI_BRAND): Promise<{ ran: boolean; retried: number; sent: number; expired: number; stillPending: number }> {
+  const none = { ran: false, retried: 0, sent: 0, expired: 0, stillPending: 0 };
+  if (xConfig().dryRun) return none;
+  const last = await mainDb.setting.findUnique({ where: { key: AUTH_RETRY_SETTING } });
+  if (last && Date.now() - new Date(last.value).getTime() < AUTH_RETRY_EVERY_MS) return none;
+  await mainDb.setting.upsert({ where: { key: AUTH_RETRY_SETTING }, update: { value: new Date().toISOString() }, create: { key: AUTH_RETRY_SETTING, value: new Date().toISOString() } });
+
+  const db = getDb(brand);
+  const rows = await db.xConversion.findMany({ where: { brand, status: "auth_pending" }, orderBy: { createdAt: "asc" }, take: AUTH_RETRY_BATCH });
+  const out = { ...none, ran: true };
+  for (const r of rows) {
+    if (tooOld(r.payload)) {
+      await db.xConversion.updateMany({ where: { id: r.id, status: "auth_pending" }, data: { status: "expired", response: `conversion_time older than ${X_MAX_AGE_DAYS} days, not retried. Last X reply: ${r.response}`.slice(0, 4000) } });
+      out.expired++;
+      continue;
+    }
+    const claimed = await db.xConversion.updateMany({ where: { id: r.id, status: "auth_pending" }, data: { status: "sending" } });
+    if (!claimed.count) continue;
+    await sendRow(brand, r.id);
+    out.retried++;
+    const after = await db.xConversion.findUnique({ where: { id: r.id }, select: { status: true } });
+    if (after?.status === "sent") out.sent++;
+    else if (after?.status === "expired") out.expired++;
+    else if (after?.status === "auth_pending") out.stillPending++;
+  }
+  if (out.retried || out.expired) console.log(`[x-capi] auth_pending retry: ${JSON.stringify(out)}`);
+  return out;
 }
