@@ -5,6 +5,7 @@ import { STORE_IDS, type StoreId } from "@/lib/stores";
 import { getBrandSettings } from "@/lib/settingsServer";
 import { getWaConfig } from "@/lib/whatsapp/config";
 import { normalizePhone } from "@/lib/whatsapp/phone";
+import { applyCodReply, codReplyIntent } from "@/lib/whatsapp/codReply";
 
 export const runtime = "nodejs";
 
@@ -37,9 +38,10 @@ async function brandFromPhoneId(phoneId: string): Promise<StoreId | null> {
   return null;
 }
 
+// Fails closed: without the app secret nothing proves a POST came from Meta,
+// and an unsigned one could fake opt-outs or COD confirmations.
 function verifySignature(raw: string, header: string | null, appSecret: string): boolean {
-  if (!appSecret) return true; // mock / not-yet-configured: don't block
-  if (!header) return false;
+  if (!appSecret || !header) return false;
   const expected = "sha256=" + crypto.createHmac("sha256", appSecret).update(raw, "utf8").digest("hex");
   try {
     return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(header));
@@ -69,6 +71,7 @@ export async function POST(req: NextRequest) {
 
   const cfg = await getWaConfig(brand);
   if (!verifySignature(raw, req.headers.get("x-hub-signature-256"), cfg.appSecret)) {
+    console.error(`[wa meta webhook] ${brand}: rejected, ${cfg.appSecret ? "bad signature" : "app secret not set ({BRAND}_WA_APP_SECRET or WhatsApp → Settings)"}`);
     return NextResponse.json({ error: "invalid signature" }, { status: 401 });
   }
 
@@ -108,13 +111,30 @@ async function handleInbound(brand: StoreId, messages: WaMessage[]): Promise<voi
 
     // Link the reply back to the message it answered (for COD → order context).
     let orderName = "";
+    let answeredTemplate = "";
     if (m.context?.id) {
       const orig = await db.waMessage.findFirst({ where: { waMessageId: m.context.id } });
       orderName = orig?.orderName ?? "";
+      answeredTemplate = orig?.templateKey ?? "";
+    }
+
+    // A quick-reply tap on the COD confirmation message (see codReply.ts).
+    let codResult = "";
+    const intent = m.type === "button" && answeredTemplate === "cod_confirmation" ? codReplyIntent(m.button?.payload || text) : null;
+    if (intent && orderName) {
+      try {
+        codResult = await applyCodReply(brand, orderName, phone, intent);
+      } catch (e) {
+        codResult = `cod reply failed: ${e instanceof Error ? e.message : String(e)}`;
+        console.error("[wa meta webhook] cod reply", orderName, e);
+      }
     }
 
     await db.waMessage.create({
-      data: { brand, contactPhone: phone, direction: "in", body: text, orderName, status: "delivered", trigger: "inbound" },
+      data: {
+        brand, contactPhone: phone, direction: "in", body: codResult ? `${text} → ${codResult}` : text, orderName, status: "delivered",
+        trigger: intent ? `cod_${intent}` : "inbound", error: codResult.startsWith("cod reply failed") ? codResult : "",
+      },
     });
 
     if (/^(stop|unsubscribe|opt ?out)\b/.test(lower)) {
@@ -130,8 +150,6 @@ async function handleInbound(brand: StoreId, messages: WaMessage[]): Promise<voi
         create: { brand, phone, optedIn: true },
       });
     }
-    // COD confirm/cancel button replies are captured above (body + orderName);
-    // pushing the decision back to Shopify is a future enhancement.
   }
 }
 
@@ -142,7 +160,7 @@ interface WaMessage {
   from: string;
   type?: string;
   text?: { body?: string };
-  button?: { text?: string };
+  button?: { text?: string; payload?: string };
   interactive?: { button_reply?: { title?: string } };
   context?: { id?: string };
 }

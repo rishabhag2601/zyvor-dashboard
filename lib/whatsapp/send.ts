@@ -1,10 +1,9 @@
 import { getDb } from "../db";
 import type { StoreId } from "../stores";
-import { STORES } from "../stores";
 import { getWaConfig } from "./config";
 import { getSender } from "./sender";
 import { normalizePhone } from "./phone";
-import { isMarketing, TEMPLATE_BY_KEY } from "./templates";
+import { isMarketing, resolveBrandTokens, TEMPLATE_BY_KEY } from "./templates";
 import type { SendResult, TemplateComponents, Trigger } from "./types";
 
 export interface SendTemplateArgs {
@@ -23,23 +22,16 @@ export interface SendTemplateArgs {
 
 // Render {{n}} tokens + {{brand}}/{{domain}} for a human-readable log/preview
 // body. Live sends use the approved template server-side; this is our record.
-// Falls back to the DB's own bodyText for templates outside the static
-// DEFAULT_TEMPLATES set (custom templates created via the Templates tab,
-// including the Inventory alert templates) — TEMPLATE_BY_KEY only covers the
-// order-lifecycle triggers seeded by lib/whatsapp/seed.ts.
+// Reads the store's WaTemplate row (what was submitted to Meta), falling back
+// to the static default for a trigger that has no row yet.
 export async function renderPreview(brand: StoreId, templateKey: string, bodyVars: string[]): Promise<string> {
-  const def = TEMPLATE_BY_KEY[templateKey as Trigger];
-  const store = STORES[brand];
-  let text = def?.bodyText;
-  if (text === undefined) {
-    const db = getDb(brand);
-    const row = await db.waTemplate.findUnique({ where: { brand_key: { brand, key: templateKey } } });
-    text = row?.bodyText ?? "";
-  }
+  // The store's own row first (it may have been edited in the Templates tab).
+  const row = await getDb(brand).waTemplate.findUnique({ where: { brand_key: { brand, key: templateKey } } });
+  let text = row?.bodyText ?? TEMPLATE_BY_KEY[templateKey as Trigger]?.bodyText ?? "";
   bodyVars.forEach((val, i) => {
-    text = (text as string).replaceAll(`{{${i + 1}}}`, val);
+    text = text.replaceAll(`{{${i + 1}}}`, val);
   });
-  return (text as string).replaceAll("{{brand}}", store.name).replaceAll("{{domain}}", store.domain);
+  return resolveBrandTokens(text, brand);
 }
 
 // Core send: resolves creds/sender, enforces opt-out for marketing, sends, and

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "node:crypto";
-import type { StoreId } from "@/lib/stores";
+import { STORES, type StoreId } from "@/lib/stores";
 import {
   brandFromShopDomain,
   buildCartVars,
@@ -12,7 +12,8 @@ import {
   type ShopCheckoutPayload,
   type ShopOrderPayload,
 } from "@/lib/whatsapp/shopify";
-import { cancelEventsByPrefix, enqueueCartRecovery, enqueueEvent, type EventData } from "@/lib/whatsapp/process";
+import { cancelCartRecoveryForPhone, cancelEventsByPrefix, enqueueCartRecovery, enqueueEvent, type EventData } from "@/lib/whatsapp/process";
+import { getDb } from "@/lib/db";
 import type { Trigger } from "@/lib/whatsapp/types";
 
 export const runtime = "nodejs";
@@ -105,10 +106,16 @@ async function handle(brand: StoreId, topic: string, payload: unknown): Promise<
       if (data) await enqueueEvent(brand, trigger, `confirm:${p.id}`, data);
       // Order placed → cancel the whole abandoned-cart recovery sequence.
       if (p.checkout_token) await cancelEventsByPrefix(brand, `cart:${p.checkout_token}`);
+      await cancelCartRecoveryForPhone(brand, pickPhone(p));
       break;
     }
     case "orders/paid": {
       const p = payload as ShopOrderPayload;
+      // A prepaid order is paid at checkout: orders/create and orders/paid
+      // arrive together (in either order) and its "order confirmed" message
+      // already covers the payment. Only a later payment (COD collected)
+      // gets "payment received".
+      if (p.created_at && Date.now() - new Date(p.created_at).getTime() < 30 * 60_000) break;
       const data = orderData(p, "order_paid");
       if (data) await enqueueEvent(brand, "order_paid", `paid:${p.id}`, data);
       break;
@@ -147,9 +154,10 @@ async function handle(brand: StoreId, topic: string, payload: unknown): Promise<
       const p = payload as ShopCheckoutPayload;
       const phone = pickPhone(p);
       if (!phone || !p.token) break;
-      const auto = await import("@/lib/db").then((m) => m.getDb(brand).waAutomation.findUnique({ where: { brand_trigger: { brand, trigger: "abandoned_cart" } } }));
-      const code = auto ? (JSON.parse(auto.config || "{}").discountCode ?? "COMEBACK10") : "COMEBACK10";
-      const { bodyVars, buttonUrl } = buildCartVars(p, code);
+      const auto = await getDb(brand).waAutomation.findUnique({ where: { brand_trigger: { brand, trigger: "abandoned_cart" } } });
+      const cfg = JSON.parse(auto?.config || "{}");
+      const code: string = cfg.steps?.[0]?.discountCode ?? cfg.discountCode ?? "";
+      const { bodyVars, buttonUrl } = buildCartVars(p, code, STORES[brand].domain);
       await enqueueCartRecovery(brand, p.token, {
         phone, name: customerName(p.customer), email: p.email ?? undefined, bodyVars, buttonUrl,
       });

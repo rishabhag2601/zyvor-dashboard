@@ -900,6 +900,20 @@ model WaEvent {
   @@unique([brand, dedupeKey])
 }
 
+// Raw inbound webhook bodies the WhatsApp engine receives from outside
+// checkouts (Fastrr abandoned carts), kept so a payload we could not parse
+// can be read back and the parser fixed. `result` says what we did with it.
+model WaWebhookLog {
+  id        Int      @id @default(autoincrement())
+  brand     String
+  source    String   // "fastrr"
+  payload   String
+  result    String   @default("")
+  createdAt DateTime @default(now())
+
+  @@index([brand, source, createdAt])
+}
+
 // India Post pincode -> district/state reference data, for the Shipments tab
 // name-hover "delivery place" line (Zyvor). Not brand-scoped — universal
 // geography reference, same pattern as Setting's global keys. Sourced from a

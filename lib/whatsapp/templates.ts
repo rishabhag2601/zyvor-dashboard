@@ -1,3 +1,4 @@
+import { STORES, type StoreId } from "../stores";
 import type { Trigger, WaButton, WaVar } from "./types";
 
 // Default template definitions per trigger. These seed the per-store WaTemplate
@@ -6,6 +7,13 @@ import type { Trigger, WaButton, WaVar } from "./types";
 // aligned with `variables[n-1]`.
 //
 // The `sample` values also drive the mock/preview rendering.
+//
+// {{brand}}, {{domain}} and {{track_url}} are OUR placeholders, not Meta
+// variables: resolveBrandTokens() swaps them for the store's real values
+// before a template is submitted to Meta (Meta rejects variables in footers
+// and anything that is not a real URL in a button) and when a preview is
+// rendered. URL buttons are static except abandoned_cart's, whose {{1}} is
+// the checkout path (see buildCartVars in shopify.ts).
 export interface TemplateDef {
   key: Trigger;
   title: string;
@@ -38,8 +46,8 @@ export const DEFAULT_TEMPLATES: TemplateDef[] = [
     footerText: "Reply to confirm your order",
     variables: [v(1, "customer_name", "Priya"), v(2, "order_name", "#1024"), v(3, "order_total", "₹1,299")],
     buttons: [
-      { type: "QUICK_REPLY", text: "✅ Confirm order" },
-      { type: "QUICK_REPLY", text: "❌ Cancel order" },
+      { type: "QUICK_REPLY", text: "Confirm order" },
+      { type: "QUICK_REPLY", text: "Cancel order" },
     ],
   },
   {
@@ -75,7 +83,7 @@ export const DEFAULT_TEMPLATES: TemplateDef[] = [
       v(3, "carrier", "Delhivery"),
       v(4, "tracking_number", "AWB123456789"),
     ],
-    buttons: [{ type: "URL", text: "Track shipment", url: "{{tracking_url}}" }],
+    buttons: [{ type: "URL", text: "Track order", url: "{{track_url}}" }],
   },
   {
     key: "out_for_delivery",
@@ -85,7 +93,7 @@ export const DEFAULT_TEMPLATES: TemplateDef[] = [
       "Hi {{1}}, your order {{2}} is out for delivery today! 🚚\n\nPlease keep your phone reachable so the delivery partner can contact you.",
     footerText: "{{brand}}",
     variables: [v(1, "customer_name", "Priya"), v(2, "order_name", "#1024")],
-    buttons: [{ type: "URL", text: "Track shipment", url: "{{tracking_url}}" }],
+    buttons: [{ type: "URL", text: "Track order", url: "{{track_url}}" }],
   },
   {
     key: "order_delivered",
@@ -99,10 +107,10 @@ export const DEFAULT_TEMPLATES: TemplateDef[] = [
   },
   {
     key: "order_rto",
-    title: "Delivery failed / returning",
+    title: "Delivery attempt failed",
     category: "UTILITY",
     bodyText:
-      "Hi {{1}}, we couldn't deliver your order {{2}} and it's on its way back to us.\n\nWould you like us to re-attempt delivery? Reply *YES* and we'll arrange it.",
+      "Hi {{1}}, the courier could not deliver your order {{2}} today.\n\nPlease keep your phone reachable so the delivery partner can reach you on the next attempt. Reply here if you need help.",
     footerText: "{{brand}}",
     variables: [v(1, "customer_name", "Priya"), v(2, "order_name", "#1024")],
     buttons: [],
@@ -119,7 +127,7 @@ export const DEFAULT_TEMPLATES: TemplateDef[] = [
       v(2, "product_summary", "Brass Diya Set"),
       v(3, "discount_code", "COMEBACK10"),
     ],
-    buttons: [{ type: "URL", text: "Complete order", url: "{{checkout_url}}" }],
+    buttons: [{ type: "URL", text: "Complete order", url: "https://{{domain}}/{{1}}", example: "https://{{domain}}/cart" }],
   },
 ];
 
@@ -131,4 +139,25 @@ export const TEMPLATE_BY_KEY: Record<Trigger, TemplateDef> = Object.fromEntries(
 // transactional utility (always allowed for order updates).
 export function isMarketing(key: string): boolean {
   return TEMPLATE_BY_KEY[key as Trigger]?.category === "MARKETING";
+}
+
+// Where a customer tracks an order: the brand's public tracking page when it
+// has one (middleware.ts rewrites these hosts to /track and /towish-track).
+const TRACK_URL: Partial<Record<StoreId, string>> = {
+  zyvor: "https://track.zyvor.fashion/",
+  towish: "https://track.towish.in/",
+};
+
+export function trackUrl(brand: StoreId): string {
+  return TRACK_URL[brand] ?? `https://${STORES[brand].domain}/account`;
+}
+
+// Swap our {{brand}} / {{domain}} / {{track_url}} placeholders for the
+// store's values. Meta's own {{n}} variables are left alone.
+export function resolveBrandTokens(text: string, brand: StoreId): string {
+  const store = STORES[brand];
+  return text
+    .replaceAll("{{brand}}", store.name)
+    .replaceAll("{{domain}}", store.domain)
+    .replaceAll("{{track_url}}", trackUrl(brand));
 }

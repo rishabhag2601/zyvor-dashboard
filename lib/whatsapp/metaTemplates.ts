@@ -5,6 +5,7 @@
 import { getDb } from "../db";
 import { getWaConfig } from "./config";
 import type { StoreId } from "../stores";
+import { resolveBrandTokens } from "./templates";
 import type { WaButton, WaAuthConfig } from "./types";
 
 const GRAPH = "https://graph.facebook.com/v21.0";
@@ -162,10 +163,28 @@ export interface SubmitResult {
   metaTemplateId?: string;
 }
 
+// What Meta receives: our {{brand}} / {{domain}} / {{track_url}} placeholders
+// replaced by the store's real values (Meta rejects them as-is).
+function resolveRowForMeta<T extends TemplateRowLike>(row: T, brand: StoreId): T {
+  const r = (t: string) => resolveBrandTokens(t, brand);
+  return {
+    ...row,
+    headerText: r(row.headerText),
+    bodyText: r(row.bodyText),
+    footerText: r(row.footerText),
+    buttons: JSON.stringify(parseButtons(row).map((b) => ({
+      ...b,
+      ...(b.url ? { url: r(b.url) } : {}),
+      ...(b.example ? { example: r(b.example) } : {}),
+    }))),
+  };
+}
+
 export async function submitTemplate(brand: StoreId, key: string): Promise<SubmitResult> {
   const db = getDb(brand);
-  const row = await db.waTemplate.findUnique({ where: { brand_key: { brand, key } } });
-  if (!row) return { ok: false, error: "template not found" };
+  const stored = await db.waTemplate.findUnique({ where: { brand_key: { brand, key } } });
+  if (!stored) return { ok: false, error: "template not found" };
+  const row = resolveRowForMeta(stored, brand);
 
   const validation = validateTemplate(row);
   if (!validation.ok) return { ok: false, error: validation.errors.join("; ") };

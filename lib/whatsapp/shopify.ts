@@ -32,6 +32,7 @@ interface ShopFulfillment {
 export interface ShopOrderPayload {
   id: number;
   name: string;
+  created_at?: string;
   email?: string | null;
   phone?: string | null;
   total_price?: string;
@@ -73,17 +74,20 @@ function money(amount?: string, currency = "INR"): string {
   const sym = currency === "INR" ? "₹" : "";
   return `${sym}${n.toLocaleString("en-IN")}`;
 }
+// Pure COD only. A partly-paid COD order (Fastrr PPCOD: advance paid online,
+// rest on delivery, financial_status "partially_paid") already counts as
+// confirmed everywhere in the dashboard, so it gets the plain order message.
 export function isCOD(p: ShopOrderPayload): boolean {
+  if (p.financial_status === "partially_paid") return false;
   const gateways = [p.gateway ?? "", ...(p.payment_gateway_names ?? [])].join(" ").toLowerCase();
   if (/cash on delivery|\bcod\b/.test(gateways)) return true;
   // Fallback: unpaid at creation with no online gateway ≈ COD.
   return p.financial_status === "pending" && !gateways.includes("razorpay") && !gateways.includes("card");
 }
-function firstTracking(f?: ShopFulfillment): { number: string; url: string; company: string } {
+function firstTracking(f?: ShopFulfillment): { number: string; company: string } {
   return {
     number: f?.tracking_number || f?.tracking_numbers?.[0] || "",
-    url: f?.tracking_url || f?.tracking_urls?.[0] || "",
-    company: f?.tracking_company || "your courier",
+    company: f?.tracking_company || "our courier partner",
   };
 }
 function lineSummary(items?: ShopLineItem[]): string {
@@ -94,7 +98,10 @@ function lineSummary(items?: ShopLineItem[]): string {
 
 // ── trigger → template body vars ────────────────────────────────────────────
 // Returns the ordered bodyVars + optional dynamic button-url suffix for a
-// given trigger, aligned with the default template definitions.
+// given trigger, aligned with the default template definitions. Order
+// templates have static URL buttons (account page / brand tracking page), so
+// they never get a buttonUrl: Meta refuses a button parameter for a static
+// button.
 export interface BuiltVars { bodyVars: string[]; buttonUrl?: string }
 
 export function buildOrderVars(trigger: Trigger, p: ShopOrderPayload, fulfillment?: ShopFulfillment): BuiltVars {
@@ -106,23 +113,34 @@ export function buildOrderVars(trigger: Trigger, p: ShopOrderPayload, fulfillmen
     case "cod_confirmation":
     case "order_paid":
       return { bodyVars: [name, p.name, total] };
-    case "order_cancelled":
-    case "out_for_delivery":
-    case "order_delivered":
-    case "order_rto":
-      return { bodyVars: [name, p.name], buttonUrl: t.url || undefined };
     case "order_shipped":
-      return { bodyVars: [name, p.name, t.company, t.number], buttonUrl: t.url || undefined };
+      return { bodyVars: [name, p.name, t.company, t.number || "shared soon"] };
     default:
       return { bodyVars: [name, p.name] };
   }
 }
 
-export function buildCartVars(p: ShopCheckoutPayload, discountCode: string): BuiltVars {
+export function buildCartVars(p: ShopCheckoutPayload, discountCode: string, storeDomain: string): BuiltVars {
   return {
     bodyVars: [customerName(p.customer), lineSummary(p.line_items), discountCode],
-    buttonUrl: p.abandoned_checkout_url || undefined,
+    buttonUrl: checkoutUrlSuffix(p.abandoned_checkout_url, storeDomain),
   };
+}
+
+// The abandoned_cart button is "https://<store domain>/{{1}}", so the send
+// needs the part after the domain. A link on any other host (or none) falls
+// back to the cart page rather than a broken button.
+export function checkoutUrlSuffix(url: string | null | undefined, storeDomain: string): string {
+  if (!url) return "cart";
+  try {
+    const u = new URL(url);
+    const host = u.hostname.replace(/^www\./, "");
+    if (host !== storeDomain.replace(/^www\./, "")) return "cart";
+    const suffix = (u.pathname + u.search).replace(/^\//, "");
+    return suffix || "cart";
+  } catch {
+    return "cart";
+  }
 }
 
 // Map a fulfillment shipment_status to the delivery-stage trigger it fires.

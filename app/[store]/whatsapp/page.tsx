@@ -567,9 +567,11 @@ function Settings({ onMode }: { onMode: (m: "live" | "mock") => void }) {
   const [saved, setSaved] = useState("");
   const [testTo, setTestTo] = useState("");
   const [testMsg, setTestMsg] = useState("");
+  const [wh, setWh] = useState<Record<string, string> | null>(null);
+  const [appSecretSet, setAppSecretSet] = useState(false);
 
   const load = useCallback(() => {
-    fetch("/api/whatsapp/settings").then((r) => r.json()).then((d) => { setS(d.settings); onMode(d.mode); });
+    fetch("/api/whatsapp/settings").then((r) => r.json()).then((d) => { setS(d.settings); onMode(d.mode); setWh(d.webhooks ?? null); setAppSecretSet(!!d.appSecretSet); });
   }, [onMode]);
   useEffect(load, [load]);
 
@@ -628,6 +630,26 @@ function Settings({ onMode }: { onMode: (m: "live" | "mock") => void }) {
           {testMsg && <span style={{ fontSize: "12px", color: "#4a5670" }}>{testMsg}</span>}
         </div>
       </div>
+      {wh && (
+        <div style={{ ...card, padding: "18px 20px", gridColumn: "1 / -1" }}>
+          <div style={{ fontSize: "13px", fontWeight: 600, color: "#101a33", marginBottom: "4px" }}>Webhook setup</div>
+          <div style={{ fontSize: "12px", color: "#4a5670", marginBottom: "12px", lineHeight: 1.5 }}>
+            Paste these into Meta and Fastrr. Delivery receipts and the COD Confirm / Cancel buttons need the Meta webhook,
+            and Meta posts are refused until the app secret is set{appSecretSet ? "" : " (not set yet)"}.
+          </div>
+          {[
+            ["Meta → WhatsApp → Configuration: Callback URL", wh.meta],
+            ["Meta: Verify token", (s.wa_verify_token as string) || "set a verify token above first"],
+            ["Fastrr → Webhooks → Abandoned Cart: URL", wh.fastrr],
+            ["Fastrr: Authorization header", wh.fastrrAuthHeader],
+          ].map(([label, value]) => (
+            <div key={label} style={{ marginBottom: "10px" }}>
+              <div style={{ fontSize: "11px", color: "#8a94aa", marginBottom: "3px" }}>{label}</div>
+              <div style={{ ...input, fontFamily: "monospace", fontSize: "12px", wordBreak: "break-all", userSelect: "all" }}>{value}</div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

@@ -102,6 +102,11 @@ verbatim in `docs/claude-memory/` (snapshot of 2026-10-19; some facts there are 
 - `SARVAM_TOOL_SECRET` is still pending rotation (it was exposed in chat; see `CLAUDE.md`).
 - Meta token `ZYVOR_ADS_TOKEN` still lacks the comment scopes, so Social Comments do not sync.
 
+- **WhatsApp (2026-11-11):** code done, waiting on the owner's new WhatsApp number (old token
+  blocked by Meta). Remaining steps are in `docs/WHATSAPP_FEATURE.md` "Go-live checklist (Zyvor)",
+  including registering the Shopify webhooks and the Fastrr webhook. After the first real Fastrr
+  carts arrive, read `WaWebhookLog` (zyvor.db) and check the parser picked up phone, name, items and link.
+
 ## Useful checks
 
 - Scheduled calling today: `grep "$(date +%F)" logs/auto-calling.log`. Slots are 11:00, 17:00,

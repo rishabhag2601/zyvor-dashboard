@@ -1,4 +1,5 @@
 // Setting is never brand-routed (mixed global/prefixed keys) — always mainDb.
+import { randomBytes } from "node:crypto";
 import { mainDb as db } from "../db";
 import { getBrandSettings } from "../settingsServer";
 import type { StoreId } from "../stores";
@@ -15,6 +16,20 @@ export const WA_SETTING_KEYS = [
 ] as const;
 
 const SECRET_KEYS = new Set(["wa_token", "wa_app_secret"]);
+
+// Bearer token Fastrr sends with its abandoned-cart webhook
+// ({BRAND}_FASTRR_WEBHOOK_SECRET env, else Setting "{brand}:fastrr_webhook_secret",
+// created on first use so the Settings tab can show it for pasting into Fastrr).
+export async function getFastrrWebhookSecret(brand: StoreId, create = false): Promise<string> {
+  const env = process.env[`${brand.toUpperCase()}_FASTRR_WEBHOOK_SECRET`];
+  if (env) return env;
+  const key = `${brand}:fastrr_webhook_secret`;
+  const row = await db.setting.findUnique({ where: { key } });
+  if (row?.value || !create) return row?.value ?? "";
+  const value = randomBytes(24).toString("hex");
+  await db.setting.create({ data: { key, value } });
+  return value;
+}
 
 // Persist provided WA settings for a brand. Empty/undefined values are skipped
 // so a blank field in the UI never wipes an existing secret.

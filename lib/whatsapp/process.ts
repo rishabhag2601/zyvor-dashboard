@@ -102,6 +102,22 @@ export async function cancelEventsByPrefix(brand: StoreId, prefix: string): Prom
   });
 }
 
+// Order placed → kill every pending cart-recovery step for that phone, from
+// any source (Shopify checkout or Fastrr cart). processEvent's orderedSince()
+// check covers orders that arrive by sync instead of webhook.
+export async function cancelCartRecoveryForPhone(brand: StoreId, phone: string | null | undefined): Promise<number> {
+  const last10 = (normalizePhone(phone) ?? "").slice(-10);
+  if (last10.length !== 10) return 0;
+  const db = getDb(brand);
+  const pending = await db.waEvent.findMany({ where: { brand, type: "abandoned_cart", status: "pending" }, select: { id: true, payload: true } });
+  const ids = pending
+    .filter((e) => (normalizePhone((JSON.parse(e.payload) as EventData).phone) ?? "").endsWith(last10))
+    .map((e) => e.id);
+  if (!ids.length) return 0;
+  await db.waEvent.updateMany({ where: { id: { in: ids } }, data: { status: "skipped", lastError: "customer ordered" } });
+  return ids.length;
+}
+
 // Process a single queued event: re-check the automation is still on, send, and
 // record the outcome + upsert the contact.
 export async function processEvent(brand: StoreId, id: number): Promise<void> {
@@ -116,6 +132,18 @@ export async function processEvent(brand: StoreId, id: number): Promise<void> {
   const auto = await automationFor(brand, trigger);
   if (!auto?.enabled) {
     await db.waEvent.update({ where: { id }, data: { status: "skipped", lastError: "disabled at send time" } });
+    return;
+  }
+
+  // Cart recovery: stop once the customer has ordered. Fastrr orders carry
+  // no checkout token to cancel the sequence by, so match the phone against
+  // orders synced since the cart was abandoned.
+  if (trigger === "abandoned_cart" && (await orderedSince(brand, data.phone, ev.createdAt))) {
+    await db.waEvent.updateMany({
+      where: { brand, type: "abandoned_cart", status: "pending", dedupeKey: { startsWith: ev.dedupeKey.replace(/:s\d+$/, ":") } },
+      data: { status: "skipped", lastError: "customer ordered" },
+    });
+    await db.waEvent.update({ where: { id }, data: { status: "skipped", lastError: "customer ordered" } });
     return;
   }
 
@@ -153,6 +181,16 @@ export async function processDueEvents(limit = 200): Promise<{ processed: number
     .slice(0, limit);
   for (const ev of due) await processEvent(ev.brand as StoreId, ev.id);
   return { processed: due.length };
+}
+
+async function orderedSince(brand: StoreId, phone: string, since: Date): Promise<boolean> {
+  const last10 = (normalizePhone(phone) ?? "").slice(-10);
+  if (last10.length !== 10) return false;
+  const hit = await getDb(brand).order.findFirst({
+    where: { brand, phone: { endsWith: last10 }, createdAt: { gte: since } },
+    select: { id: true },
+  });
+  return !!hit;
 }
 
 async function upsertContact(brand: StoreId, data: EventData): Promise<void> {

@@ -1,8 +1,6 @@
 # WhatsApp Engagement Engine — Feature Overview
 
-**Status:** All 5 build phases complete, mock-tested (TypeScript clean). Live send verified with Meta. One blocker remaining before full go-live (business number pending Meta connection + WABA billing). See "Go-Live Status" below.
-
-**Branch:** `feat/whatsapp-engine` (commit `1cd0544`) — includes the WhatsApp feature plus the multi-store refactor it depends on.
+**Status (2026-11-11, Zyvor):** code complete; waiting on the new WhatsApp number's credentials. See "Go-live checklist (Zyvor)" at the end. Sections 7 and 8 below are the 2026-07 Shukham/AWS history and are stale.
 
 ---
 
@@ -65,7 +63,7 @@ A WhatsApp marketing/engagement automation engine — same class as **GoKwik Eng
 | Script | Purpose |
 |--------|---------|
 | `scripts/migrate-whatsapp.mjs` | Idempotent table creation (libsql `CREATE TABLE IF NOT EXISTS`). Already run. |
-| `scripts/wa-worker.mjs` | Cron worker, drains delayed events via `npx tsx`. Not yet in cron. |
+| `scripts/wa-process-cron.mjs` | Cron (`1-59/2` + `sleep 10`) POSTs `/api/internal/wa-process`, which sends due delayed events. Replaced `wa-worker.mjs` (2026-11-11). |
 | `scripts/register-shopify-webhooks.mjs` | Run once, after creds exist. |
 
 ---
@@ -111,7 +109,7 @@ Schema workflow in this repo: edit `schema.prisma` → idempotent `scripts/migra
 2. `shopify.ts` maps shop domain → brand, extracts phone/name/total, detects COD, and derives the trigger.
    - Fulfillment `shipment_status` maps: `out_for_delivery` → out-for-delivery, `delivered` → delivered, `failure`/`attempted_delivery` → RTO, others → no message.
 3. If the store's automation for that trigger is **enabled**, an event is enqueued (`WaEvent`) with the payload snapshot and any `delayMinutes`.
-4. `wa-worker.mjs` (cron) drains due events, renders the template, and sends via `WaSender`.
+4. `wa-process-cron.mjs` (cron) drains due events, renders the template, and sends via `WaSender`.
 5. Meta delivery/read receipts hit `/api/whatsapp/webhook/meta` → update `WaMessage` status for analytics.
 
 Abandoned cart: a checkout event enqueues a delayed recovery; if the order later completes, `cancelEventsByPrefix` cancels the pending reminder.
@@ -150,3 +148,24 @@ Abandoned cart: a checkout event enqueues a delayed recovery; if the order later
 - nginx: `/etc/nginx/sites-enabled/towish`, 80 → 301 → 443 ssl.
 - Webhook URLs ready: `https://api.shukham.com/api/whatsapp/webhook/{meta,shopify}`.
 - Code committed on branch `feat/whatsapp-engine` — **not yet pushed** (dev box has no GitHub auth; push manually from the box).
+
+
+---
+
+## Go-live checklist (Zyvor) — 2026-11-11
+
+What changed on 2026-11-11 (details in `docs/CHANGELOG.md`):
+- **Cart source is Fastrr**, not Shopify: Zyvor's checkout is Shiprocket Fastrr, so Shopify saw 2 abandoned checkouts in a week. `/api/whatsapp/webhook/fastrr?brand=zyvor` (Bearer secret, shown in WhatsApp → Settings → Webhook setup) takes Fastrr's Abandoned Cart webhook. Shiprocket publishes no payload schema, so `lib/whatsapp/fastrr.ts` reads fields by common names; every body is kept in `WaWebhookLog` (brand DB) with what was done with it. **Check the first real payloads there** and tighten the parser if a field was missed.
+- A cart step is skipped when the same phone has an order created after the cart (`orderedSince()` in `process.ts`), and `orders/create` cancels pending steps for that phone.
+- Discount codes `COMEBACK5` / `COMEBACK10` / `LASTCHANCE15` (5/10/15%, once per customer, no end date) created in Zyvor Shopify. Confirm Fastrr accepts Shopify codes on its checkout.
+- COD confirmation goes only to pure COD orders (PPCOD / partially paid get "order confirmed"). Buttons "Confirm order" / "Cancel order" (owner decision): Confirm → 1st Call `ORDER_CONFIRMED` (`calledBy` "whatsapp"), so AI calling skips it; risky customers get a staff note only. Cancel → staff note only, never a real cancel. `lib/whatsapp/codReply.ts`.
+- Templates: our `{{brand}}` / `{{domain}}` / `{{track_url}}` placeholders are resolved before submission to Meta. Tracking buttons are static links to `https://track.zyvor.fashion/`; the cart button is `https://zyvor.fashion/{{1}}`.
+- Meta webhook now refuses posts when no app secret is set.
+
+Steps left (owner / once the new number exists):
+1. Put the new number's Phone number ID, WABA ID, permanent token and app secret in `.env.local` as `ZYVOR_WA_PHONE_ID` / `ZYVOR_WA_WABA_ID` / `ZYVOR_WA_TOKEN` / `ZYVOR_WA_APP_SECRET` (env wins over the Settings tab, and the current env values belong to the old, blocked number: Meta answers "API access blocked"). Then `pm2 restart dashboard --update-env`.
+2. Templates tab: submit the 9 templates; wait for APPROVED.
+3. Meta app → WhatsApp → Configuration: callback URL + verify token from Settings → Webhook setup; subscribe to `messages`.
+4. Register Shopify webhooks: `APP_URL=https://tech.zyvor.fashion node --env-file=.env.local scripts/register-shopify-webhooks.mjs zyvor`.
+5. Fastrr dashboard → Webhooks → Abandoned Cart: URL + Authorization header from Settings → Webhook setup.
+6. Send a test, then switch on automations one by one in the Automations tab (all are off).
