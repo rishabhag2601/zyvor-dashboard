@@ -359,7 +359,7 @@ From live `.env.local` (64 lines total):
 ```
 ANTHROPIC_API_KEY, AUTH_SECRET, BIGSHIP_ACCESS_KEY, BIGSHIP_PASSWORD, BIGSHIP_USERNAME,
 CHATGPT_PROFILE_DIR, CHATGPT_WORKER_URL, CLAUDE_CHAT_BACKEND, CLAUDE_WORKER_URL,
-DASHBOARD_PASS, DASHBOARD_USER, IMAGE_BACKEND, META_ACCESS_TOKEN, META_AD_ACCOUNT_ID,
+DASHBOARD_PASS_HASH, DASHBOARD_USER, IMAGE_BACKEND, META_ACCESS_TOKEN, META_AD_ACCOUNT_ID,
 NEXT_PUBLIC_COGS_PERCENT (unused, §9), NEXT_PUBLIC_SHIPPING_COST (unused, §9),
 OPENAI_API_KEY, SHOPIFY_ACCESS_TOKEN, SHOPIFY_CLIENT_ID, SHOPIFY_CLIENT_SECRET,
 SHOPIFY_REDIRECT_URI, SHOPIFY_STORE_DOMAIN, SHUKHAM_META_AD_ACCOUNT_ID,
@@ -550,7 +550,7 @@ Non-serviceable-vs-retryable classification uses a regex (`/serviceable|not avai
 
 ### 8.1 Dashboard session auth
 
-Single global username/password pair (`DASHBOARD_USER`/`DASHBOARD_PASS` env, `app/api/auth/login/route.ts:4-5`) — **not per-brand**, one login for the whole multi-brand dashboard. On success, a JWT (`jose`, HS256, `AUTH_SECRET` env, 30-day expiry inside the token but a 7-day cookie `maxAge`, `lib/auth.ts:10-15`, `app/api/auth/login/route.ts:14-22`) is set as `towish_session`, `httpOnly:true`, `secure:false`, `sameSite:lax`. `secure:false` means the cookie is not marked HTTPS-only at the application layer — acceptable only because the app is never exposed directly (nginx terminates TLS and the app listens on localhost:3000, §1.4), but worth flagging as defense-in-depth debt if that topology ever changes.
+Single global username/password pair (`DASHBOARD_USER`/`DASHBOARD_PASS_HASH` env (bcrypt hash since 2026-11-13), `app/api/auth/login/route.ts:5-7`) — **not per-brand**, one login for the whole multi-brand dashboard. On success, a JWT (`jose`, HS256, `AUTH_SECRET` env, 30-day expiry inside the token but a 7-day cookie `maxAge`, `lib/auth.ts:10-15`, `app/api/auth/login/route.ts:14-22`) is set as `towish_session`, `httpOnly:true`, `secure:false`, `sameSite:lax`. `secure:false` means the cookie is not marked HTTPS-only at the application layer — acceptable only because the app is never exposed directly (nginx terminates TLS and the app listens on localhost:3000, §1.4), but worth flagging as defense-in-depth debt if that topology ever changes.
 
 `middleware.ts` verifies this token on every non-public route; `verifySessionToken()` (`lib/auth.ts:17-24`) just checks signature+expiry, no revocation list — a leaked token is valid until natural expiry.
 
