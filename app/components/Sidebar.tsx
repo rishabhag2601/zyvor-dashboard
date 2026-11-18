@@ -197,16 +197,45 @@ const AI_AGENTS_ICON = (
   </svg>
 );
 
-// Menu order (owner's choice, 2026-09-25). Items a user can't see are simply
-// skipped; anything not listed goes to the end in its original order.
-const NAV_ORDER = [
-  "/", "/pnl", "/shipping", "/ai-calling", "/ai-agents", "/meta", "/analytics", "/diagnosis", "/support", "/inventory",
-  "/whatsapp", "/prompt", "/automation-shopify", "/expenses", "/my-account",
-  "/system-users", "/settings",
+// Menu groups (reskin 2026-11-18). Rendering layer only: visibility is
+// decided first (visibleNav below), then items are bucketed into these
+// groups in this order. A group whose items are all filtered out is not
+// shown. Anything not listed lands at the end of the last group.
+const NAV_GROUPS: { label: string; hrefs: string[] }[] = [
+  { label: "Overview", hrefs: ["/", "/pnl", "/analytics", "/diagnosis"] },
+  { label: "Orders", hrefs: ["/shipping", "/inventory"] },
+  { label: "Growth", hrefs: ["/meta", "/automation-shopify", "/whatsapp"] },
+  { label: "Customers", hrefs: ["/support"] },
+  { label: "AI workforce", hrefs: ["/ai-agents", "/ai-calling", "/prompt"] },
+  { label: "Admin", hrefs: ["/expenses", "/system-users", "/settings"] },
 ];
-function navRank(href: string): number {
-  const i = NAV_ORDER.indexOf(href);
-  return i === -1 ? NAV_ORDER.length : i;
+// Shown in the footer instead of a group.
+const FOOTER_HREFS = new Set(["/my-account"]);
+
+type NavItem = (typeof NAV)[number];
+
+function groupNav(items: NavItem[]): { label: string; items: NavItem[] }[] {
+  const byHref = new Map(items.map((i) => [i.href, i]));
+  const placed = new Set<string>();
+  const groups = NAV_GROUPS.map((g) => ({
+    label: g.label,
+    items: g.hrefs.flatMap((h) => {
+      const it = byHref.get(h);
+      if (!it) return [];
+      placed.add(h);
+      return [it];
+    }),
+  }));
+  const rest = items.filter((i) => !placed.has(i.href) && !FOOTER_HREFS.has(i.href));
+  if (rest.length) groups[groups.length - 1].items.push(...rest);
+  return groups.filter((g) => g.items.length > 0);
+}
+
+function initialsOf(email: string | null | undefined): string {
+  const local = (email ?? "").split("@")[0].replace(/[^a-zA-Z0-9]+/g, " ").trim();
+  if (!local) return "?";
+  const parts = local.split(" ");
+  return (parts.length > 1 ? parts[0][0] + parts[1][0] : local.slice(0, 2)).toUpperCase();
 }
 
 export default function Sidebar() {
@@ -219,7 +248,7 @@ export default function Sidebar() {
   // Zyvor-only: who's logged in and what they're allowed to see. null while
   // loading (nav renders empty rather than briefly flashing modules the user
   // may not have) — towish/shukham never touch this, they keep the full NAV.
-  const [zyvorAccess, setZyvorAccess] = useState<{ role: string; modules: ModuleKey[]; aiCallingEnabled: boolean } | null>(null);
+  const [zyvorAccess, setZyvorAccess] = useState<{ role: string; modules: ModuleKey[]; aiCallingEnabled: boolean; email?: string } | null>(null);
 
   useEffect(() => {
     setCookieStore(getClientStore());
@@ -232,7 +261,7 @@ export default function Sidebar() {
     if (!isZyvorStore) { setZyvorAccess(null); return; }
     let cancelled = false;
     fetch("/api/zyvor-auth/me").then((r) => (r.ok ? r.json() : null)).then((d) => {
-      if (!cancelled && d) setZyvorAccess({ role: d.role, modules: d.modules, aiCallingEnabled: !!d.aiCallingEnabled });
+      if (!cancelled && d) setZyvorAccess({ role: d.role, modules: d.modules, aiCallingEnabled: !!d.aiCallingEnabled, email: d.email });
     });
     return () => { cancelled = true; };
   }, [isZyvorStore, pathname]);
@@ -294,7 +323,13 @@ export default function Sidebar() {
           ...(zyvorAccess.role === "admin" ? [{ href: "/system-users", module: "system-users" as ModuleKey, label: "System Users", icon: USERS_ICON }] : []),
         ]
       : []
-  ).slice().sort((a, b) => navRank(a.href) - navRank(b.href));
+  );
+  const groups = groupNav(visibleNav);
+  const accountItem = visibleNav.find((i) => FOOTER_HREFS.has(i.href));
+  // Mobile bottom bar: same items, flattened in group order, footer items last.
+  const mobileNav = [...groups.flatMap((g) => g.items), ...(accountItem ? [accountItem] : [])];
+  const isActive = (href: string) => (href === "/" ? rest === "/" : rest.startsWith(href));
+  const hrefFor = (href: string) => (href === "/" ? base : `${base}${href}`);
 
   return (
     <>
@@ -305,7 +340,7 @@ export default function Sidebar() {
           position: "fixed",
           top: 0,
           left: 0,
-          width: "240px",
+          width: "248px",
           height: "100vh",
           background: "var(--sidebar-bg)",
           borderRight: "1px solid var(--sidebar-border)",
@@ -316,137 +351,125 @@ export default function Sidebar() {
         }}
         className="sidebar-desktop"
       >
-        {/* Brand */}
-        <div
-          style={{
-            padding: "20px 20px 16px",
-            borderBottom: "1px solid var(--sidebar-border)",
-            display: "flex",
-            alignItems: "center",
-            gap: "10px",
-          }}
-        >
-          <div
-            style={{
-              width: "34px",
-              height: "34px",
-              background: s.logo ? "transparent" : s.color,
-              borderRadius: "9px",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              fontWeight: 800,
-              fontSize: "16px",
-              color: "white",
-              flexShrink: 0,
-              overflow: "hidden",
-            }}
+        {/* Store card — replaces the brand block + switcher pill; same link. */}
+        <div style={{ padding: "14px 12px 10px" }}>
+          <Link
+            href="/select-store"
+            className="sidebar-store-card"
+            style={{ display: "flex", alignItems: "center", gap: "10px", padding: "9px 10px", borderRadius: "10px", background: "var(--sidebar-card)", border: "1px solid var(--sidebar-hairline)", textDecoration: "none" }}
           >
-            {/* next/image's /_next/image optimizer 400s in this prod setup
-                (see project_zyvor_tracking_page_restyle memory) — plain img
-                sidesteps it. object-fit:contain keeps the source aspect
-                ratio inside the fixed 34px box instead of stretching it. */}
-            {s.logo ? (
-              <img src={s.logo} alt={`${s.name} logo`} width={34} height={34} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
-            ) : (
-              s.initial
-            )}
-          </div>
-          <div>
-            <div style={{ fontWeight: 700, fontSize: "15px", color: "var(--sidebar-text-strong)", lineHeight: 1.2 }}>
-              {s.name}
+            <div
+              style={{
+                width: "32px",
+                height: "32px",
+                background: s.logo ? "transparent" : s.color,
+                borderRadius: "8px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontWeight: 800,
+                fontSize: "15px",
+                color: "white",
+                flexShrink: 0,
+                overflow: "hidden",
+              }}
+            >
+              {/* next/image's /_next/image optimizer 400s in this prod setup
+                  (see project_zyvor_tracking_page_restyle memory) — plain img
+                  sidesteps it. object-fit:contain keeps the source aspect
+                  ratio inside the fixed box instead of stretching it. */}
+              {s.logo ? (
+                <img src={s.logo} alt={`${s.name} logo`} width={32} height={32} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+              ) : (
+                s.initial
+              )}
             </div>
-            <div style={{ fontSize: "11px", color: "var(--sidebar-text-muted)", lineHeight: 1.2 }}>
-              {s.domain}
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "6px", fontWeight: 700, fontSize: "13.5px", color: "var(--sidebar-text-strong)", lineHeight: 1.2 }}>
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.name}</span>
+                <span className="pulse-dot" style={{ width: "7px", height: "7px", background: "#22b07d", borderRadius: "50%", flexShrink: 0 }} />
+              </div>
+              <div style={{ fontSize: "11px", color: "var(--sidebar-text-muted)", lineHeight: 1.3, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {s.domain}
+              </div>
             </div>
-          </div>
-          <span
-            className="pulse-dot"
-            style={{
-              width: "7px",
-              height: "7px",
-              background: "#0f9960",
-              borderRadius: "50%",
-              marginLeft: "auto",
-              flexShrink: 0,
-            }}
-          />
+            <span style={{ fontSize: "11px", fontWeight: 600, color: "var(--sidebar-text)", whiteSpace: "nowrap", flexShrink: 0 }}>Switch ⇄</span>
+          </Link>
         </div>
 
-        {/* Store switcher — alpha suffixes bumped for navy (store === "zyvor")
-            so the low-opacity tint tuned for a white background doesn't
-            wash out to nothing against #00325e. */}
-        <Link
-          href="/select-store"
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            margin: "10px 10px 0",
-            padding: "7px 12px",
-            borderRadius: "8px",
-            border: `1px solid ${s.color}${store === "zyvor" ? "66" : "33"}`,
-            background: `${s.color}${store === "zyvor" ? "26" : "0d"}`,
-            textDecoration: "none",
-            fontSize: "11px",
-            fontWeight: 600,
-            color: s.color,
-          }}
-        >
-          <span>Store: {s.name}</span>
-          <span style={{ fontSize: "10px", color: "var(--sidebar-text)" }}>Switch ⇄</span>
-        </Link>
-
         {/* Nav */}
-        <nav style={{ padding: "12px 10px", flex: 1 }}>
-          {visibleNav.map((item) => {
-            const active = item.href === "/" ? rest === "/" : rest.startsWith(item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href === "/" ? base : `${base}${item.href}`}
-                className="sidebar-nav-item"
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "10px",
-                  padding: "9px 12px",
-                  borderRadius: "8px",
-                  marginBottom: "2px",
-                  textDecoration: "none",
-                  color: active ? "var(--sidebar-text-strong)" : "var(--sidebar-text)",
-                  background: active ? "var(--sidebar-active-bg)" : "transparent",
-                  fontSize: "13px",
-                  fontWeight: active ? 600 : 400,
-                  transition: "all 0.15s",
-                  border: active ? "1px solid var(--sidebar-active-border)" : "1px solid transparent",
-                  borderLeft: active ? `3px solid var(--sidebar-icon-active)` : "3px solid transparent",
-                }}
-              >
-                <span
-                  style={{ color: active ? "var(--sidebar-icon-active)" : "inherit", transition: "color 0.15s" }}
-                >
-                  {item.icon}
-                </span>
-                {item.label}
-              </Link>
-            );
-          })}
+        <nav aria-label="Main" style={{ padding: "4px 12px 12px", flex: 1 }}>
+          {groups.map((g) => (
+            <div key={g.label} style={{ marginTop: "12px" }}>
+              <div style={{ fontSize: "11px", fontWeight: 600, color: "var(--sidebar-text-muted)", padding: "0 10px 6px" }}>{g.label}</div>
+              {g.items.map((item) => {
+                const active = isActive(item.href);
+                return (
+                  <Link
+                    key={item.href}
+                    href={hrefFor(item.href)}
+                    aria-current={active ? "page" : undefined}
+                    className="sidebar-nav-item"
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "10px",
+                      height: "36px",
+                      padding: "0 10px",
+                      borderRadius: "8px",
+                      marginBottom: "1px",
+                      textDecoration: "none",
+                      color: active ? "var(--sidebar-text-strong)" : "var(--sidebar-text)",
+                      background: active ? "var(--sidebar-active-bg)" : "transparent",
+                      boxShadow: active ? "inset 2px 0 0 var(--accent)" : "none",
+                      fontSize: "13.5px",
+                      fontWeight: active ? 600 : 450,
+                      transition: "background 0.15s, color 0.15s",
+                    }}
+                  >
+                    <span className="sidebar-icon" style={{ color: active ? "var(--sidebar-icon-active)" : "inherit", display: "inline-flex", transition: "color 0.15s" }}>
+                      {item.icon}
+                    </span>
+                    {item.label}
+                  </Link>
+                );
+              })}
+            </div>
+          ))}
         </nav>
 
-        {/* Footer */}
-        <div style={{ padding: "10px 10px 14px", borderTop: "1px solid var(--sidebar-border)" }}>
+        {/* Footer: My Account (when the store has it) + Sign Out. */}
+        <div style={{ padding: "10px 12px 14px", borderTop: "1px solid var(--sidebar-border)", display: "flex", alignItems: "center", gap: "6px" }}>
+          {accountItem ? (
+            <Link
+              href={hrefFor(accountItem.href)}
+              aria-current={isActive(accountItem.href) ? "page" : undefined}
+              className="sidebar-nav-item"
+              style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: "10px", padding: "6px 8px", borderRadius: "8px", textDecoration: "none", background: isActive(accountItem.href) ? "var(--sidebar-active-bg)" : "transparent", boxShadow: isActive(accountItem.href) ? "inset 2px 0 0 var(--accent)" : "none" }}
+            >
+              <span aria-hidden style={{ width: "30px", height: "30px", borderRadius: "50%", background: "#33373f", color: "#e9d7ad", display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: "11.5px", fontWeight: 700, flexShrink: 0 }}>
+                {initialsOf(zyvorAccess?.email)}
+              </span>
+              <span style={{ minWidth: 0 }}>
+                <span style={{ display: "block", fontSize: "13px", fontWeight: 600, color: "var(--sidebar-text-strong)", lineHeight: 1.2 }}>{accountItem.label}</span>
+                {zyvorAccess?.role && <span style={{ display: "block", fontSize: "11px", color: "var(--sidebar-text-muted)", lineHeight: 1.3, textTransform: "capitalize" }}>{zyvorAccess.role}</span>}
+              </span>
+            </Link>
+          ) : (
+            <span style={{ flex: 1 }} />
+          )}
           <button
             onClick={handleLogout}
             className="sidebar-signout"
-            style={{ display: "flex", alignItems: "center", gap: "10px", width: "100%", padding: "9px 12px", borderRadius: "8px", border: "1px solid transparent", background: "transparent", color: "var(--sidebar-text-muted)", fontSize: "13px", cursor: "pointer", textAlign: "left" }}
+            title="Sign Out"
+            aria-label="Sign Out"
+            style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: "36px", height: "36px", flexShrink: 0, borderRadius: "8px", border: "1px solid var(--sidebar-hairline)", background: "transparent", color: "var(--sidebar-text-muted)", cursor: "pointer" }}
           >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
               <polyline points="16 17 21 12 16 7" />
               <line x1="21" y1="12" x2="9" y2="12" />
             </svg>
-            Sign Out
           </button>
         </div>
       </aside>
@@ -482,12 +505,13 @@ export default function Sidebar() {
           }}
           className="scrollbar-thin"
         >
-          {visibleNav.map((item) => {
-            const active = item.href === "/" ? rest === "/" : rest.startsWith(item.href);
+          {mobileNav.map((item) => {
+            const active = isActive(item.href);
             return (
               <Link
                 key={item.href}
-                href={item.href === "/" ? base : `${base}${item.href}`}
+                href={hrefFor(item.href)}
+                aria-current={active ? "page" : undefined}
                 style={{
                   display: "flex",
                   flexDirection: "column",

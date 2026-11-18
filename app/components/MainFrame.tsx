@@ -35,7 +35,7 @@ export default function MainFrame({ children }: { children: React.ReactNode }) {
       data-store={store}
       style={{
         flex: 1,
-        marginLeft: "240px",
+        marginLeft: "248px",
         minHeight: "100vh",
         overflowX: "hidden",
       }}

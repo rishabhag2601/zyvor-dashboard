@@ -46,18 +46,19 @@ const PRESETS: { id: DatePreset; label: string }[] = [
   { id: "all", label: "All-time" },
 ];
 
-// Segmented control (redesign 2026-09-25): presets sit on one soft track,
-// the active one is a raised white pill in the accent colour.
+// Segmented control (reskin 2026-11-18): presets sit on one soft track,
+// the active one is a raised white pill.
 function btn(active: boolean): React.CSSProperties {
   return {
-    padding: "6px 12px",
-    borderRadius: "8px",
+    height: "28px",
+    padding: "0 11px",
+    borderRadius: "7px",
     border: "none",
-    background: active ? "#ffffff" : "transparent",
-    color: active ? "#4a54e1" : "#4a5670",
-    boxShadow: active ? "0 1px 2px rgba(16,26,51,0.08), 0 2px 6px rgba(16,26,51,0.06)" : "none",
+    background: active ? "var(--surface)" : "transparent",
+    color: active ? "var(--ink)" : "var(--ink-tab)",
+    boxShadow: active ? "0 1px 2px rgba(21,23,27,0.10), 0 0 0 1px rgba(21,23,27,0.05)" : "none",
     fontSize: "12px",
-    fontWeight: active ? 600 : 500,
+    fontWeight: active ? 650 : 500,
     cursor: "pointer",
     whiteSpace: "nowrap",
     transition: "background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease",
@@ -67,19 +68,19 @@ function btn(active: boolean): React.CSSProperties {
 const trackStyle: React.CSSProperties = {
   display: "inline-flex",
   gap: "2px",
-  padding: "4px",
-  background: "#eceff6",
-  border: "1px solid #e6e9f1",
-  borderRadius: "11px",
+  padding: "3px",
+  background: "#f1f2f4",
+  borderRadius: "10px",
   flexWrap: "wrap",
 };
 
 const inputStyle: React.CSSProperties = {
-  background: "#ffffff",
-  border: "1px solid #d6dbe6",
+  background: "var(--surface)",
+  border: "1px solid var(--border-strong)",
   borderRadius: "9px",
-  padding: "6px 10px",
-  color: "#101a33",
+  height: "32px",
+  padding: "0 10px",
+  color: "var(--ink)",
   fontSize: "12px",
 };
 
@@ -99,16 +100,16 @@ export default function DateRangePicker({ defaultPreset = "today", onChange }: P
     <div style={{ display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap" }}>
       <div style={trackStyle}>
         {PRESETS.map((p) => (
-          <button key={p.id} onClick={() => setPreset(p.id)} style={btn(preset === p.id)}>
+          <button key={p.id} aria-pressed={preset === p.id} onClick={() => setPreset(p.id)} style={btn(preset === p.id)}>
             {p.label}
           </button>
         ))}
       </div>
       {preset === "custom" && (
         <>
-          <input type="date" value={customStart} onChange={(e) => setCustomStart(e.target.value)} style={inputStyle} />
-          <span style={{ color: "#8a94aa", fontSize: "12px" }}>→</span>
-          <input type="date" value={customEnd} onChange={(e) => setCustomEnd(e.target.value)} style={inputStyle} />
+          <input type="date" aria-label="Start date" value={customStart} onChange={(e) => setCustomStart(e.target.value)} style={inputStyle} />
+          <span style={{ color: "var(--faint)", fontSize: "12px" }}>→</span>
+          <input type="date" aria-label="End date" value={customEnd} onChange={(e) => setCustomEnd(e.target.value)} style={inputStyle} />
         </>
       )}
     </div>

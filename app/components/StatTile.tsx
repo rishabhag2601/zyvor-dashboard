@@ -1,7 +1,6 @@
-// Shared KPI tile (redesign 2026-09-25). Replaces the per-page cards that
-// used a 2px coloured top border (Today, Meta, Shipping, WhatsApp). The
-// accent shows as a dot beside the label plus a soft glow in the corner.
-// `accent` must be a 6-digit hex: alpha suffixes are appended to it.
+// Shared KPI tile (reskin 2026-11-18): label 12px muted, value in Archivo
+// 24px, optional sub-line, and a 3px top edge in the tile's colour.
+// `accent` must be a 6-digit hex (callers keep passing the same colours).
 export default function StatTile({ label, value, sub, accent, trend }: {
   label: string;
   value: React.ReactNode;
@@ -11,21 +10,30 @@ export default function StatTile({ label, value, sub, accent, trend }: {
 }) {
   const up = trend?.startsWith("+");
   return (
-    <div className="stat-tile" style={{ background: "#ffffff", border: "1px solid #e6e9f1", borderRadius: "16px", padding: "18px 20px", position: "relative", overflow: "hidden", boxShadow: "0 1px 2px rgba(16,26,51,0.04), 0 1px 3px rgba(16,26,51,0.06)", minWidth: 0 }}>
-      <div aria-hidden className="stat-tile-glow" style={{ position: "absolute", top: "-46px", right: "-46px", width: "130px", height: "130px", borderRadius: "50%", background: `radial-gradient(circle, ${accent}26 0%, transparent 70%)`, pointerEvents: "none" }} />
-      <div style={{ display: "flex", alignItems: "center", gap: "7px", marginBottom: "10px" }}>
-        <span className="stat-tile-dot" style={{ width: "8px", height: "8px", borderRadius: "50%", background: accent, boxShadow: `0 0 0 3px ${accent}22`, flexShrink: 0 }} />
-        <span className="stat-tile-label" style={{ fontSize: "11px", letterSpacing: "0.06em", textTransform: "uppercase", color: "#8a94aa", fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{label}</span>
-      </div>
+    <div
+      className="stat-tile"
+      style={{ ["--tile-accent" as string]: TILE_EDGE[accent.toLowerCase()] ?? accent, background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "12px", padding: "16px 18px 15px", position: "relative", overflow: "hidden", minWidth: 0 }}
+    >
+      <div className="stat-tile-label" style={{ fontSize: "12px", color: "var(--muted)", fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", marginBottom: "8px" }}>{label}</div>
       <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-        <div className="stat-tile-value" style={{ fontSize: "28px", fontWeight: 800, color: "#101a33", letterSpacing: "-0.03em", lineHeight: 1.05 }}>{value}</div>
+        <div className="stat-tile-value" style={{ fontFamily: "var(--font-display), var(--font-sans), sans-serif", fontSize: "24px", fontWeight: 800, color: "var(--ink)", letterSpacing: "-0.02em", lineHeight: 1.1, fontVariantNumeric: "tabular-nums" }}>{value}</div>
         {trend && (
-          <span style={{ fontSize: "11px", fontWeight: 700, padding: "3px 8px", borderRadius: "999px", color: up ? "#0f9960" : "#dc2f4a", background: up ? "rgba(15,153,96,0.1)" : "rgba(220,47,74,0.1)", whiteSpace: "nowrap" }}>
-            {trend}
-          </span>
+          <span className={`ui-pill ui-pill-${up ? "success" : "danger"}`}>{trend}</span>
         )}
       </div>
-      {sub && <div style={{ fontSize: "12px", color: "#4a5670", marginTop: "8px" }}>{sub}</div>}
+      {sub && <div style={{ fontSize: "12px", color: "var(--muted)", marginTop: "6px" }}>{sub}</div>}
     </div>
   );
 }
+
+// Old palette accents → the reskin's tile edges (Total = brass, Delivered =
+// green, In Transit = blue, RTO = red, Cost = amber). Unknown colours pass
+// through unchanged.
+const TILE_EDGE: Record<string, string> = {
+  "#4a54e1": "var(--accent)",
+  "#6366f1": "var(--accent)",
+  "#0f9960": "#1a8a5c",
+  "#2563eb": "#2f66d0",
+  "#dc2f4a": "#c8372d",
+  "#b45309": "#c47a12",
+};
