@@ -10,6 +10,7 @@ import CountedMultiSelect from "@/app/components/MultiSelectFilter";
 import { PieChart, Pie, Cell, Tooltip as RTooltip, Legend, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, ComposedChart, Line } from "recharts";
 import { isAiConfirmed, isAiCancelled, isAiPendingReview, formatAiCallLabel, AI_CONFIRMED_PARTIAL } from "@/lib/voiceAgent/aiCallingShared";
 import { paymentTypeLabel } from "@/lib/paymentType";
+import { Button, Modal, Menu, MenuItem, MenuSep, Note as UiNote, Pill, Tabs, toneForColor, useAnchoredPosition, useCourierProvider, type PillTone } from "@/app/components/ui";
 
 /* ─────────────────────────── shared bits ─────────────────────────── */
 
@@ -68,29 +69,29 @@ interface Warehouse {
   status: string;
 }
 
+// Reskin 2026-11-18: the page palette points at the design tokens in
+// globals.css (same keys as before, so every call site is unchanged).
 const C = {
-  bg: "#ffffff", border: "#e6e9f1", ink: "#101a33", dim: "#4a5670",
-  faint: "#8a94aa", field: "#f7f8fc", fieldBorder: "#d6dbe6", accent: "#4a54e1",
+  bg: "var(--surface)", border: "var(--border)", ink: "var(--ink)", dim: "var(--ink-2)",
+  faint: "var(--muted)", field: "var(--surface-subtle)", fieldBorder: "var(--border-strong)", accent: "var(--accent)",
 };
 
-const STATUS_MAP: Record<string, { label: string; color: string; bg: string }> = {
-  new_order:        { label: "New Order",        color: "#8a94aa", bg: "rgba(85,85,119,0.12)" },
-  delivered:        { label: "Delivered",        color: "#0f9960", bg: "rgba(15, 153, 96,0.12)" },
-  in_transit:       { label: "In Transit",        color: "#2563eb", bg: "rgba(59,130,246,0.12)" },
-  out_for_delivery: { label: "Out for Delivery",  color: "#4a54e1", bg: "rgba(74, 84, 225,0.12)" },
-  pickup_scheduled: { label: "Pickup Scheduled",  color: "#7c3aed", bg: "rgba(167,139,250,0.12)" },
-  picked_up:        { label: "Picked Up",         color: "#b45309", bg: "rgba(245,158,11,0.12)" },
-  return_initiated: { label: "Return Initiated",  color: "#b45309", bg: "rgba(245,158,11,0.12)" },
-  rto:              { label: "RTO",               color: "#dc2f4a", bg: "rgba(220, 47, 74,0.12)" },
-  cancelled:        { label: "Cancelled",         color: "#dc2f4a", bg: "rgba(220, 47, 74,0.12)" },
-  pending:          { label: "Pending",           color: "#8a94aa", bg: "rgba(85,85,119,0.12)" },
+const STATUS_MAP: Record<string, { label: string; color: string; bg: string; tone: PillTone }> = {
+  new_order:        { label: "New Order",        color: "#5b616c", bg: "#eef0f3", tone: "neutral" },
+  delivered:        { label: "Delivered",        color: "#0f6b47", bg: "#e5f5ee", tone: "success" },
+  in_transit:       { label: "In Transit",        color: "#1d4fb8", bg: "#e8effc", tone: "info" },
+  out_for_delivery: { label: "Out for Delivery",  color: "#4338ca", bg: "#eceafd", tone: "indigo" },
+  pickup_scheduled: { label: "Pickup Scheduled",  color: "#6d28d9", bg: "#f1ebfd", tone: "violet" },
+  picked_up:        { label: "Picked Up",         color: "#8a4b00", bg: "#fff1dc", tone: "warning" },
+  return_initiated: { label: "Return Initiated",  color: "#8a4b00", bg: "#fff1dc", tone: "warning" },
+  rto:              { label: "RTO",               color: "#b42318", bg: "#fdecea", tone: "danger" },
+  cancelled:        { label: "Cancelled",         color: "#b42318", bg: "#fdecea", tone: "danger" },
+  pending:          { label: "Pending",           color: "#5b616c", bg: "#eef0f3", tone: "neutral" },
 };
 
 function StatusBadge({ status }: { status: string }) {
-  const s = STATUS_MAP[status] ?? { label: status, color: "#4a5670", bg: "rgba(136,136,170,0.12)" };
-  return (
-    <span style={{ background: s.bg, color: s.color, border: `1px solid ${s.color}33`, borderRadius: "20px", padding: "3px 10px", fontSize: "11px", fontWeight: 600, whiteSpace: "nowrap" }}>{s.label}</span>
-  );
+  const s = STATUS_MAP[status] ?? { label: status, tone: "neutral" as PillTone };
+  return <Pill tone={s.tone}>{s.label}</Pill>;
 }
 
 function CodBadge({ status, forceAutoConfirmed }: { status: "confirmed" | "cancelled" | null; forceAutoConfirmed?: boolean }) {
@@ -100,10 +101,10 @@ function CodBadge({ status, forceAutoConfirmed }: { status: "confirmed" | "cance
   // forceCancelled below — never written to DB, and wins over any actual
   // codStatus (a real call outcome, if one somehow exists on such an order,
   // is still visually superseded).
-  if (forceAutoConfirmed) return <span style={{ fontSize: "10px", fontWeight: 600, padding: "2px 8px", borderRadius: "10px", background: "rgba(15, 153, 96,0.15)", color: "#0f9960" }}>Order Confirmed</span>;
-  if (status === "confirmed") return <span style={{ fontSize: "10px", fontWeight: 600, padding: "2px 8px", borderRadius: "10px", background: "rgba(15, 153, 96,0.15)", color: "#0f9960" }}>Confirmed</span>;
-  if (status === "cancelled") return <span style={{ fontSize: "10px", fontWeight: 600, padding: "2px 8px", borderRadius: "10px", background: "rgba(220, 47, 74,0.15)", color: "#dc2f4a" }}>Cancelled</span>;
-  return <span style={{ fontSize: "10px", fontWeight: 600, padding: "2px 8px", borderRadius: "10px", background: "rgba(85,85,119,0.15)", color: C.faint }}>—</span>;
+  if (forceAutoConfirmed) return <Pill tone="success">Order Confirmed</Pill>;
+  if (status === "confirmed") return <Pill tone="success">Confirmed</Pill>;
+  if (status === "cancelled") return <Pill tone="danger">Cancelled</Pill>;
+  return <Pill tone="neutral">—</Pill>;
 }
 
 // Compact pill display of webparex order_tags (UNDELIVERED, fastrr, low,
@@ -114,7 +115,7 @@ function StatusTagCell({ tags }: { tags: string[] }) {
   return (
     <div style={{ display: "flex", flexWrap: "wrap", gap: "3px", maxWidth: "160px" }}>
       {tags.map((t) => (
-        <span key={t} style={{ fontSize: "9px", fontWeight: 600, padding: "1px 6px", borderRadius: "8px", background: "rgba(136,136,170,0.15)", color: C.dim, whiteSpace: "nowrap" }}>{t}</span>
+        <span key={t} style={{ fontSize: "10.5px", fontWeight: 600, padding: "1px 6px", borderRadius: "999px", background: "var(--neutral-bg)", color: "var(--ink-2)", boxShadow: "inset 0 0 0 1px #5b616c26", whiteSpace: "nowrap" }}>{t}</span>
       ))}
     </div>
   );
@@ -125,7 +126,7 @@ function StatusTagCell({ tags }: { tags: string[] }) {
 // needs a human to look at the AWB directly rather than waiting on the cron.
 function TrackingBrokenBadge({ broken }: { broken: boolean }) {
   if (!broken) return <span style={{ fontSize: "11px", color: C.faint }}>—</span>;
-  return <span style={{ fontSize: "10px", fontWeight: 600, padding: "2px 8px", borderRadius: "10px", background: "rgba(220, 47, 74,0.15)", color: "#dc2f4a" }}>Tracking Broken</span>;
+  return <Pill tone="danger">Tracking Broken</Pill>;
 }
 
 const CALL_OUTCOMES: { value: string; label: string; color: string }[] = [
@@ -166,28 +167,34 @@ function CallButton({ orderId, callNumber, outcome, saving, forceCancelled, forc
     : forceCancelled
     ? { value: "ORDER_CANCEL", label: "Order Cancelled", color: "#dc2f4a" }
     : CALL_OUTCOMES.find((o) => o.value === outcome);
-  const color = info?.color ?? C.faint;
-  const bg = info ? `${info.color}22` : "rgba(85,85,119,0.15)";
+  const tone = info ? toneForColor(info.color) : null;
+  const anchorRef = useRef<HTMLDivElement>(null);
+  const pos = useAnchoredPosition(open && !locked, anchorRef);
   return (
-    <div style={{ position: "relative" }}>
+    <div ref={anchorRef} style={{ position: "relative" }}>
       <button
         onClick={() => !locked && setOpen((v) => !v)}
         disabled={saving || locked}
-        style={{ background: bg, color, border: `1px solid ${color}44`, borderRadius: "6px", padding: "4px 10px", fontSize: "11px", fontWeight: 600, cursor: locked ? "default" : saving ? "wait" : "pointer", whiteSpace: "nowrap", minWidth: "110px" }}
+        aria-haspopup={locked ? undefined : "menu"}
+        aria-expanded={locked ? undefined : open}
+        className={tone ? `ui-pill ui-pill-${tone}` : undefined}
+        style={{
+          ...(tone ? {} : { background: "var(--surface)", color: "var(--ink-2)", boxShadow: "inset 0 0 0 1px var(--border-strong)" }),
+          border: "none", borderRadius: "7px", height: "28px", padding: "0 10px", fontSize: "11.5px", fontWeight: 600,
+          cursor: locked ? "default" : saving ? "wait" : "pointer", whiteSpace: "nowrap", minWidth: "112px", justifyContent: "center",
+          display: "inline-flex", alignItems: "center",
+        }}
       >
         {saving ? "Saving…" : (info?.label ?? "Set outcome ▾")}
       </button>
       {open && !locked && (
-        <div
-          style={{ position: "absolute", left: 0, top: "100%", zIndex: 20, background: "#ffffff", border: `1px solid ${C.border}`, borderRadius: "8px", minWidth: "150px", boxShadow: "0 8px 24px rgba(16, 24, 40, 0.12)", overflow: "hidden" }}
-          onMouseLeave={() => setOpen(false)}
-        >
+        <Menu style={{ position: "absolute", left: 0, top: "100%", zIndex: 40, ...pos }} onMouseLeave={() => setOpen(false)}>
           {CALL_OUTCOMES.map((o) => (
-            <button key={o.value} onClick={() => { setOpen(false); onSet(o.value); }} style={{ ...menuItem, color: o.color }}>
+            <MenuItem key={o.value} dot={o.color} onClick={() => { setOpen(false); onSet(o.value); }}>
               {o.label}
-            </button>
+            </MenuItem>
           ))}
-        </div>
+        </Menu>
       )}
     </div>
   );
@@ -199,8 +206,8 @@ function CallButton({ orderId, callNumber, outcome, saving, forceCancelled, forc
 function AiCallCell({ aiCall }: { aiCall: { outcome: string | null; attempts: number; outcomeAttempt: number | null } | null }) {
   const label = formatAiCallLabel(aiCall);
   if (!label) return <span style={{ fontSize: "11px", color: C.faint }}>—</span>;
-  const color = aiCall?.outcome === "confirmed" ? "#0f9960" : isAiCancelled(aiCall?.outcome) ? "#dc2f4a" : isAiPendingReview(aiCall?.outcome) || aiCall?.outcome === "wrong_person" ? "#b45309" : C.dim;
-  return <span style={{ fontSize: "10px", fontWeight: 600, padding: "2px 8px", borderRadius: "10px", background: `${color}22`, color, whiteSpace: "nowrap" }}>{label}</span>;
+  const tone: PillTone = aiCall?.outcome === "confirmed" ? "success" : isAiCancelled(aiCall?.outcome) ? "danger" : isAiPendingReview(aiCall?.outcome) || aiCall?.outcome === "wrong_person" ? "warning" : "neutral";
+  return <Pill tone={tone}>{label}</Pill>;
 }
 
 function CustomerNameCell({ name, orderCreatedAt, lineItems, place }: {
@@ -213,8 +220,11 @@ function CustomerNameCell({ name, orderCreatedAt, lineItems, place }: {
   // sequence. Instead, remember the tap and have onClick ignore the ghost
   // click that follows it within the same interaction.
   const lastTouchRef = useRef(0);
+  const anchorRef = useRef<HTMLDivElement>(null);
+  const pos = useAnchoredPosition(hover, anchorRef);
   return (
     <div
+      ref={anchorRef}
       style={{ position: "relative", display: "inline-block" }}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
@@ -227,7 +237,7 @@ function CustomerNameCell({ name, orderCreatedAt, lineItems, place }: {
     >
       <span style={{ cursor: orderCreatedAt || lineItems ? "help" : "default" }}>{name ?? "—"}</span>
       {hover && (
-        <div style={{ position: "absolute", left: 0, top: "100%", marginTop: "4px", zIndex: 30, background: "#ffffff", border: `1px solid ${C.border}`, borderRadius: "8px", padding: "10px 12px", minWidth: "200px", maxWidth: "320px", boxShadow: "0 8px 24px rgba(16, 24, 40, 0.12)", pointerEvents: "none" }}>
+        <div className="ui-pop" style={{ position: "absolute", left: 0, top: "100%", marginTop: "4px", zIndex: 40, padding: "10px 12px", minWidth: "200px", maxWidth: "320px", pointerEvents: "none", ...pos }}>
           {!orderCreatedAt && !lineItems ? (
             <div style={{ fontSize: "11px", color: C.faint }}>Order details unavailable</div>
           ) : (
@@ -290,14 +300,16 @@ function CustomerOrderCountCell({ count, orders }: {
 }) {
   const [hover, setHover] = useState(false);
   const hasDetail = !!orders && orders.length > 0;
+  const anchorRef = useRef<HTMLDivElement>(null);
+  const pos = useAnchoredPosition(hover && hasDetail, anchorRef);
   return (
-    <div style={{ position: "relative", display: "inline-block" }} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)} onClick={(e) => { e.stopPropagation(); setHover((h) => !h); }}>
-      <span style={{ color: C.faint, fontSize: "10px", fontFamily: "inherit", cursor: hasDetail ? "help" : "default" }}>
+    <div ref={anchorRef} style={{ position: "relative", display: "inline-block" }} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)} onClick={(e) => { e.stopPropagation(); setHover((h) => !h); }}>
+      <span style={{ color: C.faint, fontSize: "11px", fontFamily: "var(--font-sans)", cursor: hasDetail ? "help" : "default", textDecoration: hasDetail ? "underline dotted" : "none", textUnderlineOffset: "2px" }}>
         {count} order{count !== 1 ? "s" : ""}
       </span>
       {hover && hasDetail && (
-        <div style={{ position: "absolute", left: 0, top: "100%", marginTop: "4px", zIndex: 30, background: "#ffffff", border: `1px solid ${C.border}`, borderRadius: "8px", padding: "8px", width: "390px", maxHeight: "220px", overflowY: "auto", boxShadow: "0 8px 24px rgba(16, 24, 40, 0.12)" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "10px", tableLayout: "fixed" }}>
+        <div className="ui-pop" style={{ position: "absolute", left: 0, top: "100%", marginTop: "4px", zIndex: 40, padding: "8px", width: "390px", maxHeight: "220px", overflowY: "auto", fontFamily: "var(--font-sans)", ...pos }}>
+          <table className="ui-pop-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px", tableLayout: "fixed" }}>
             <colgroup><col style={{ width: "72px" }} /><col /><col style={{ width: "70px" }} /><col style={{ width: "84px" }} /></colgroup>
             <thead>
               <tr style={{ borderBottom: `1px solid ${C.border}` }}>
@@ -377,31 +389,40 @@ function CommentCell({ comment, orderId, saving, onSave }: { comment: string | n
     if (draft.trim() !== (comment ?? "")) onSave(draft);
   };
 
+  // Chip look per state: AI note (green/red tint + bot icon), plain note
+  // (indigo tint + note icon), empty (dashed "+ add note").
+  const chip: React.CSSProperties = callColor
+    ? { background: primaryCall?.kind === "confirmed" ? "var(--success-bg)" : "var(--danger-bg)", border: `1px solid ${primaryCall?.kind === "confirmed" ? "#0f6b4733" : "#b4231833"}`, color: primaryCall?.kind === "confirmed" ? "var(--success)" : "var(--danger)" }
+    : comment
+      ? { background: "var(--indigo-bg)", border: "1px solid #4338ca33", color: "var(--indigo)" }
+      : { background: "transparent", border: "1px dashed var(--border-strong)", color: "var(--muted)" };
+  const anchorRef = useRef<HTMLDivElement>(null);
+  const hoverPos = useAnchoredPosition(hover && !editing, anchorRef);
+  const editPos = useAnchoredPosition(editing, anchorRef);
   return (
-    <div style={{ position: "relative", minWidth: "90px" }} onMouseEnter={() => !editing && setHover(true)} onMouseLeave={() => setHover(false)}>
-      <div style={{ display: "flex", alignItems: "center", gap: "3px" }}>
+    <div ref={anchorRef} style={{ position: "relative", minWidth: "90px" }} onMouseEnter={() => !editing && setHover(true)} onMouseLeave={() => setHover(false)}>
+      <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
         <button
           onClick={() => (primaryCall ? setModalRef(primaryCall) : openEditor())}
           title={primaryCall ? `View the AI ${primaryCall.kind === "confirmed" ? "confirmation" : "cancellation"} call — transcript` : undefined}
           style={{
-            background: callColor ? `${callColor}1a` : comment ? "rgba(74, 84, 225,0.12)" : "transparent",
-            border: `1px solid ${callColor ? `${callColor}44` : comment ? "#4f46e533" : C.border}`,
-            borderRadius: "6px", padding: "4px 8px", fontSize: "11px", cursor: "pointer",
-            color: callColor ?? (comment ? "#4a54e1" : C.faint), maxWidth: "110px", textAlign: "left",
+            ...chip,
+            borderRadius: "7px", height: "28px", padding: "0 8px", fontSize: "11.5px", fontWeight: comment ? 500 : 600, cursor: "pointer",
+            maxWidth: "120px", textAlign: "left", display: "inline-flex", alignItems: "center", gap: "4px",
             whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
           }}
         >
-          {saving ? "Saving…" : comment ? <>{primaryCall ? <BotIcon size={12} /> : <NoteIcon size={12} />}{truncateComment(comment)}</> : "+ add note"}
+          {saving ? "Saving…" : comment ? <>{primaryCall ? <BotIcon size={12} /> : <NoteIcon size={12} />}<span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{truncateComment(comment)}</span></> : "+ add note"}
         </button>
         {primaryCall && (
-          <button onClick={openEditor} title="Edit note" style={{ background: "none", border: "none", cursor: "pointer", color: C.faint, fontSize: "11px", padding: "2px" }}>
+          <button onClick={openEditor} title="Edit note" aria-label="Edit note" style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "7px", cursor: "pointer", color: "var(--muted)", fontSize: "12px", width: "28px", height: "28px", padding: 0, flexShrink: 0 }}>
             ✎
           </button>
         )}
       </div>
 
       {hover && !editing && (
-        <div style={{ position: "absolute", left: 0, top: "100%", marginTop: "4px", zIndex: 30, background: "#ffffff", border: `1px solid ${C.border}`, borderRadius: "8px", padding: "10px 12px", minWidth: "180px", maxWidth: "260px", boxShadow: "0 8px 24px rgba(16, 24, 40, 0.12)" }}>
+        <div className="ui-pop" style={{ position: "absolute", left: 0, top: "100%", marginTop: "4px", zIndex: 40, padding: "10px 12px", minWidth: "180px", maxWidth: "260px", ...hoverPos }}>
           {blocks.length === 0 ? (
             <div style={{ fontSize: "11px", color: C.faint }}>No comment yet.</div>
           ) : (
@@ -424,7 +445,8 @@ function CommentCell({ comment, orderId, saving, onSave }: { comment: string | n
 
       {editing && (
         <div
-          style={{ position: "absolute", left: 0, top: "100%", marginTop: "4px", zIndex: 31, background: "#ffffff", border: `1px solid ${C.accent}`, borderRadius: "8px", padding: "8px", minWidth: "220px", boxShadow: "0 8px 24px rgba(16, 24, 40, 0.12)" }}
+          className="ui-pop"
+          style={{ position: "absolute", left: 0, top: "100%", marginTop: "4px", zIndex: 41, borderColor: "var(--accent)", padding: "8px", minWidth: "220px", ...editPos }}
           onClick={(e) => e.stopPropagation()}
         >
           <textarea
@@ -435,7 +457,7 @@ function CommentCell({ comment, orderId, saving, onSave }: { comment: string | n
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); save(); } if (e.key === "Escape") setEditing(false); }}
             rows={3}
             placeholder="Call notes…"
-            style={{ width: "100%", background: C.field, border: `1px solid ${C.fieldBorder}`, borderRadius: "6px", padding: "6px 8px", color: C.ink, fontSize: "12px", outline: "none", resize: "vertical", fontFamily: "inherit" }}
+            style={{ width: "100%", background: "var(--surface)", border: `1px solid ${C.fieldBorder}`, borderRadius: "7px", padding: "7px 9px", color: C.ink, fontSize: "12.5px", outline: "none", resize: "vertical", fontFamily: "inherit" }}
           />
           <div style={{ fontSize: "10px", color: C.faint, marginTop: "4px" }}>Enter to save, Esc to cancel</div>
         </div>
@@ -479,61 +501,54 @@ function AiCallNoteModal({ orderId, callRef, onClose }: { orderId: string; callR
   }, [orderId, callNumber, timestamp, kind]);
 
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,0.45)", zIndex: 200, display: "flex", alignItems: "center", justifyContent: "center" }} onClick={onClose}>
-      <div
-        style={{ width: "min(560px, 92vw)", maxHeight: "80vh", overflowY: "auto", background: "#fff", borderRadius: "12px", boxShadow: "0 16px 48px rgba(16,24,40,0.25)", padding: "20px" }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
-          <div>
-            <h2 style={{ fontSize: "15px", fontWeight: 700, color: C.ink, margin: 0 }}><BotIcon size={15} />AI {kind === "confirmed" ? "Confirmation" : "Cancellation"} Call</h2>
-            <div style={{ fontSize: "11px", color: C.faint, marginTop: "2px" }}>{orderId} · call {callNumber}</div>
-          </div>
-          <button onClick={onClose} style={{ border: "none", background: "none", fontSize: "18px", color: C.faint, cursor: "pointer" }}>×</button>
-        </div>
-
+    <Modal
+      zIndex={400}
+      width={560}
+      onClose={onClose}
+      title={<><BotIcon size={16} />AI {kind === "confirmed" ? "Confirmation" : "Cancellation"} Call</>}
+      sub={<>{orderId} · call {callNumber}</>}
+    >
         {loading ? (
-          <div style={{ padding: "24px", textAlign: "center", color: C.faint, fontSize: "12px" }}>Loading…</div>
+          <div style={{ padding: "24px", textAlign: "center", color: C.faint, fontSize: "12.5px" }}>Loading…</div>
         ) : !data?.ok ? (
-          <div style={{ padding: "12px", fontSize: "12px", color: "#dc2f4a" }}>{data?.error ?? "Could not load this call."}</div>
+          <UiNote kind="err">{data?.error ?? "Could not load this call."}</UiNote>
         ) : (
           <>
             {data.summary && (
-              <div style={{ fontSize: "12px", color: C.ink, background: C.field, borderRadius: "8px", padding: "8px 10px", marginBottom: "12px" }}>
+              <div style={{ fontSize: "12.5px", lineHeight: 1.5, color: C.ink, background: "var(--surface-subtle)", border: "1px solid var(--divider)", borderRadius: "9px", padding: "10px 12px", marginBottom: "14px" }}>
                 <strong>Summary:</strong> {data.summary}
               </div>
             )}
 
             <div style={{ marginBottom: "14px" }}>
-              <div style={{ fontSize: "11px", fontWeight: 700, color: C.dim, textTransform: "uppercase", letterSpacing: "0.03em", marginBottom: "6px" }}>Recording</div>
+              <div className="ui-label" style={{ marginBottom: "6px" }}>Recording</div>
               {data.audioUrl ? (
                 <>
-                  <audio controls src={data.audioUrl} style={{ width: "100%" }} />
-                  <div style={{ fontSize: "10px", color: C.faint, marginTop: "4px" }}>
-                    Doesn&apos;t play? <a href={data.audioUrl} target="_blank" rel="noreferrer" style={{ color: C.accent }}>Open the recording directly ↗</a> — Sarvam's audio URL is Cloudflare-protected and may only load if this browser is also logged into Sarvam's own console (confirmed: our server can't fetch it at all, even with our API key — a Sarvam platform limitation, not fixable from this app).
+                  <audio controls src={data.audioUrl} style={{ width: "100%", height: "36px" }} />
+                  <div style={{ fontSize: "11px", color: C.faint, marginTop: "6px", lineHeight: 1.45 }}>
+                    Doesn&apos;t play? <a href={data.audioUrl} target="_blank" rel="noreferrer" style={{ color: "var(--accent-text)", fontWeight: 600 }}>Open the recording directly ↗</a> — Sarvam's audio URL is Cloudflare-protected and may only load if this browser is also logged into Sarvam's own console (confirmed: our server can't fetch it at all, even with our API key — a Sarvam platform limitation, not fixable from this app).
                   </div>
                 </>
               ) : (
-                <div style={{ fontSize: "11px", color: C.faint, background: C.field, borderRadius: "8px", padding: "8px 10px" }}>
+                <div style={{ fontSize: "12px", color: C.faint, background: "var(--surface-subtle)", borderRadius: "9px", padding: "9px 12px" }}>
                   {data.audioError ?? "No recording available for this call."}
                 </div>
               )}
             </div>
 
             <div>
-              <div style={{ fontSize: "11px", fontWeight: 700, color: C.dim, textTransform: "uppercase", letterSpacing: "0.03em", marginBottom: "6px" }}>Transcript</div>
+              <div className="ui-label" style={{ marginBottom: "6px" }}>Transcript</div>
               {data.transcript ? (
-                <pre style={{ fontSize: "11px", color: C.ink, whiteSpace: "pre-wrap", wordBreak: "break-word", background: C.field, borderRadius: "8px", padding: "10px", margin: 0, fontFamily: "inherit" }}>
+                <pre style={{ fontSize: "12px", lineHeight: 1.55, color: C.ink, whiteSpace: "pre-wrap", wordBreak: "break-word", background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "9px", padding: "10px 12px", margin: 0, fontFamily: "inherit", maxHeight: "40vh", overflowY: "auto" }}>
                   {data.transcript}
                 </pre>
               ) : (
-                <div style={{ fontSize: "11px", color: C.faint }}>No transcript logged for this call.</div>
+                <div style={{ fontSize: "12px", color: C.faint }}>No transcript logged for this call.</div>
               )}
             </div>
           </>
         )}
-      </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -606,33 +621,35 @@ function MultiSelectFilter({ options, selected, onChange, labelFor }: {
   };
   const summary = selected.size === 0 ? "All" : selected.size === 1 ? toLabel([...selected][0]) : `${selected.size} selected`;
   const active = selected.size > 0;
+  const anchorRef = useRef<HTMLDivElement>(null);
+  const pos = useAnchoredPosition(open, anchorRef, "left", 2);
   return (
-    <div style={{ position: "relative" }}>
+    <div ref={anchorRef} style={{ position: "relative" }}>
       <button
         onClick={() => setOpen((v) => !v)}
-        style={{
-          background: active ? "rgba(74, 84, 225,0.15)" : C.field, border: `1px solid ${active ? C.accent : C.fieldBorder}`,
-          borderRadius: "5px", padding: "4px 6px", fontSize: "10px", color: active ? "#4a54e1" : C.faint,
-          cursor: "pointer", width: "100%", textAlign: "left", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "4px",
-          overflow: "hidden",
-        }}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        className={`ui-filter-btn${active ? " active" : ""}`}
       >
-        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{summary}</span>
-        <span style={{ fontSize: "8px", flexShrink: 0 }}>▾</span>
+        <span>{summary}</span>
+        <span aria-hidden style={{ fontSize: "9px", flexShrink: 0, color: "var(--faint)" }}>▾</span>
       </button>
       {open && (
         <div
-          style={{ position: "absolute", left: 0, top: "100%", marginTop: "2px", zIndex: 25, background: "#ffffff", border: `1px solid ${C.border}`, borderRadius: "8px", minWidth: "170px", maxHeight: "230px", overflowY: "auto", boxShadow: "0 8px 24px rgba(16, 24, 40, 0.12)" }}
+          className="ui-pop"
+          style={{ position: "absolute", left: 0, top: "100%", marginTop: "2px", zIndex: 45, minWidth: "190px", maxHeight: "260px", overflowY: "auto", padding: "4px 0", ...pos }}
           onMouseLeave={() => setOpen(false)}
         >
           {selected.size > 0 && (
-            <button onClick={() => onChange(new Set())} style={{ ...menuItem, color: "#dc2f4a", borderBottom: `1px solid ${C.border}`, fontWeight: 600 }}>
-              Clear
-            </button>
+            <div style={{ padding: "6px 12px 8px", borderBottom: "1px solid var(--divider)", marginBottom: "4px" }}>
+              <button onClick={() => onChange(new Set())} className="ui-link danger">
+                Clear
+              </button>
+            </div>
           )}
-          {options.length === 0 && <div style={{ padding: "8px 10px", fontSize: "11px", color: C.faint }}>No values</div>}
+          {options.length === 0 && <div style={{ padding: "8px 12px", fontSize: "12px", color: C.faint }}>No values</div>}
           {options.map((o) => (
-            <label key={o} style={{ display: "flex", alignItems: "center", gap: "6px", padding: "6px 10px", fontSize: "11px", color: C.ink, cursor: "pointer" }}>
+            <label key={o} className="ui-check-row">
               <input type="checkbox" checked={selected.has(o)} onChange={() => toggle(o)} />
               <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{toLabel(o)}</span>
             </label>
@@ -661,40 +678,40 @@ function ItemSearchFilter({ options, value, onChange }: { options: string[]; val
   const searchLower = search.trim().toLowerCase();
   const filteredOptions = searchLower ? options.filter((o) => o.toLowerCase().includes(searchLower)) : options;
   const active = !!value;
+  const pos = useAnchoredPosition(open, ref, "left", 2);
 
   return (
     <div ref={ref} style={{ position: "relative" }}>
       <button
         onClick={() => { setOpen((v) => !v); setSearch(""); }}
-        style={{
-          background: active ? "rgba(74, 84, 225,0.15)" : C.field, border: `1px solid ${active ? C.accent : C.fieldBorder}`,
-          borderRadius: "5px", padding: "4px 6px", fontSize: "10px", color: active ? "#4a54e1" : C.faint,
-          cursor: "pointer", width: "100%", textAlign: "left", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "4px",
-          overflow: "hidden",
-        }}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        className={`ui-filter-btn${active ? " active" : ""}`}
       >
-        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{value || "All items"}</span>
-        <span style={{ fontSize: "8px", flexShrink: 0 }}>▾</span>
+        <span>{value || "All items"}</span>
+        <span aria-hidden style={{ fontSize: "9px", flexShrink: 0, color: "var(--faint)" }}>▾</span>
       </button>
       {open && (
-        <div style={{ position: "absolute", left: 0, top: "100%", marginTop: "2px", zIndex: 25, background: "#ffffff", border: `1px solid ${C.border}`, borderRadius: "8px", width: "240px", maxHeight: "280px", display: "flex", flexDirection: "column", boxShadow: "0 8px 24px rgba(16, 24, 40, 0.12)" }}>
+        <div className="ui-pop" style={{ position: "absolute", left: 0, top: "100%", marginTop: "2px", zIndex: 45, width: "260px", maxHeight: "300px", display: "flex", flexDirection: "column", ...pos }}>
           <input
             autoFocus
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search items…"
-            style={{ margin: "6px", padding: "5px 8px", fontSize: "11px", border: `1px solid ${C.fieldBorder}`, borderRadius: "5px", outline: "none" }}
+            aria-label="Search items"
+            className="ui-filter-search"
           />
-          <div style={{ overflowY: "auto" }}>
-            <button onClick={() => { onChange(""); setOpen(false); }} style={{ ...menuItem, color: value ? "#dc2f4a" : C.ink, fontWeight: 600, borderBottom: `1px solid ${C.border}` }}>
+          <div style={{ overflowY: "auto", paddingBottom: "4px" }}>
+            <button onClick={() => { onChange(""); setOpen(false); }} className="ui-menu-item" style={{ color: value ? "var(--danger)" : C.ink, fontWeight: 600, borderBottom: "1px solid var(--divider)" }}>
               All items
             </button>
-            {filteredOptions.length === 0 && <div style={{ padding: "8px 10px", fontSize: "11px", color: C.faint }}>No matches</div>}
+            {filteredOptions.length === 0 && <div style={{ padding: "8px 12px", fontSize: "12px", color: C.faint }}>No matches</div>}
             {filteredOptions.map((o) => (
               <button
                 key={o}
                 onClick={() => { onChange(o); setOpen(false); }}
-                style={{ ...menuItem, color: value === o ? "#4a54e1" : C.ink, fontWeight: value === o ? 600 : 400, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                className="ui-menu-item"
+                style={{ color: value === o ? "var(--accent-text)" : C.ink, fontWeight: value === o ? 600 : 400, background: value === o ? "var(--accent-soft)" : undefined, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", display: "block", lineHeight: "32px" }}
               >
                 {o}
               </button>
@@ -733,43 +750,42 @@ function ItemMultiSearchFilter({ options, selected, onChange }: { options: strin
   };
   // Adds every option the search currently shows (keeps earlier picks).
   const selectShown = () => onChange(new Set([...selected, ...filteredOptions]));
+  const pos = useAnchoredPosition(open, ref, "left", 2);
 
   return (
     <div ref={ref} style={{ position: "relative" }}>
       <button
         onClick={() => { setOpen((v) => !v); setSearch(""); }}
         title={active ? [...selected].join("\n") : undefined}
-        style={{
-          background: active ? "rgba(74, 84, 225,0.15)" : C.field, border: `1px solid ${active ? C.accent : C.fieldBorder}`,
-          borderRadius: "5px", padding: "4px 6px", fontSize: "10px", color: active ? "#4a54e1" : C.faint,
-          cursor: "pointer", width: "100%", textAlign: "left", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "4px",
-          overflow: "hidden",
-        }}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        className={`ui-filter-btn${active ? " active" : ""}`}
       >
-        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{summary}</span>
-        <span style={{ fontSize: "8px", flexShrink: 0 }}>▾</span>
+        <span>{summary}</span>
+        <span aria-hidden style={{ fontSize: "9px", flexShrink: 0, color: "var(--faint)" }}>▾</span>
       </button>
       {open && (
-        <div style={{ position: "absolute", left: 0, top: "100%", marginTop: "2px", zIndex: 25, background: "#ffffff", border: `1px solid ${C.border}`, borderRadius: "8px", width: "260px", maxHeight: "320px", display: "flex", flexDirection: "column", boxShadow: "0 8px 24px rgba(16, 24, 40, 0.12)" }}>
+        <div className="ui-pop" style={{ position: "absolute", left: 0, top: "100%", marginTop: "2px", zIndex: 45, width: "280px", maxHeight: "340px", display: "flex", flexDirection: "column", ...pos }}>
           <input
             autoFocus
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search items…"
-            style={{ margin: "6px", padding: "5px 8px", fontSize: "11px", border: `1px solid ${C.fieldBorder}`, borderRadius: "5px", outline: "none" }}
+            aria-label="Search items"
+            className="ui-filter-search"
           />
-          <div style={{ display: "flex", borderBottom: `1px solid ${C.border}` }}>
-            <button onClick={selectShown} disabled={filteredOptions.length === 0} style={{ ...menuItem, color: "#4a54e1", fontWeight: 600 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "0 12px 8px", borderBottom: "1px solid var(--divider)" }}>
+            <button onClick={selectShown} disabled={filteredOptions.length === 0} className="ui-link">
               {searchLower ? "Select shown" : "Select all"}
             </button>
-            <button onClick={() => onChange(new Set())} disabled={!active} style={{ ...menuItem, color: active ? "#dc2f4a" : C.faint, fontWeight: 600, textAlign: "right" }}>
+            <button onClick={() => onChange(new Set())} disabled={!active} className="ui-link danger" style={active ? undefined : { color: "var(--faint)" }}>
               Clear{active ? ` (${selected.size})` : ""}
             </button>
           </div>
-          <div style={{ overflowY: "auto" }}>
-            {filteredOptions.length === 0 && <div style={{ padding: "8px 10px", fontSize: "11px", color: C.faint }}>No matches</div>}
+          <div style={{ overflowY: "auto", padding: "4px 0" }}>
+            {filteredOptions.length === 0 && <div style={{ padding: "8px 12px", fontSize: "12px", color: C.faint }}>No matches</div>}
             {filteredOptions.map((o) => (
-              <label key={o} title={o} style={{ display: "flex", alignItems: "center", gap: "6px", padding: "6px 10px", fontSize: "11px", color: C.ink, cursor: "pointer" }}>
+              <label key={o} title={o} className="ui-check-row" style={{ background: selected.has(o) ? "var(--accent-soft)" : undefined }}>
                 <input type="checkbox" checked={selected.has(o)} onChange={() => toggle(o)} />
                 <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: selected.has(o) ? 600 : 400 }}>{o}</span>
               </label>
@@ -788,7 +804,8 @@ function TextColumnFilter({ value, onChange, placeholder }: { value: string; onC
       value={value}
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
-      style={{ background: C.field, border: `1px solid ${value ? C.accent : C.fieldBorder}`, borderRadius: "5px", padding: "4px 6px", fontSize: "10px", color: C.ink, outline: "none", width: "100%" }}
+      aria-label={placeholder}
+      className={`ui-filter-input${value ? " active" : ""}`}
     />
   );
 }
@@ -798,23 +815,27 @@ function StatCard({ label, value, color, sub }: { label: string; value: string |
 }
 
 const inputStyle: React.CSSProperties = {
-  background: C.field, border: `1px solid ${C.fieldBorder}`, borderRadius: "6px",
-  padding: "7px 10px", color: C.ink, fontSize: "13px", outline: "none", width: "100%",
+  background: "var(--surface)", border: `1px solid ${C.fieldBorder}`, borderRadius: "9px",
+  height: "38px", padding: "0 11px", color: C.ink, fontSize: "13px", outline: "none", width: "100%",
 };
+// Primary button look (dark + brass edge); disabled is grey. Same signature
+// as before, so every caller keeps its enabled/disabled condition.
 const btn = (enabled = true): React.CSSProperties => ({
-  padding: "7px 18px", borderRadius: "6px", border: "none",
-  background: enabled ? C.accent : "#d6dbe6", color: enabled ? "#ffffff" : C.faint,
+  height: "38px", padding: "0 16px", borderRadius: "9px", border: "none",
+  background: enabled ? "var(--primary-btn)" : "#e4e6ea", color: enabled ? "#ffffff" : "var(--faint)",
+  boxShadow: enabled ? "inset 0 -2px 0 var(--accent)" : "none",
+  display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "6px",
   fontSize: "13px", fontWeight: 600, cursor: enabled ? "pointer" : "not-allowed", whiteSpace: "nowrap",
 });
 
 function Card({ title, children, right }: { title: string; children: React.ReactNode; right?: React.ReactNode }) {
   return (
-    <div style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: "12px", padding: "18px", marginBottom: "18px" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" }}>
-        <div style={{ fontSize: "13px", fontWeight: 600, color: C.ink }}>{title}</div>
+    <div className="ui-card" style={{ marginBottom: "16px" }}>
+      <div className="ui-card-head">
+        <div className="ui-card-title">{title}</div>
         {right}
       </div>
-      {children}
+      <div className="ui-card-body">{children}</div>
     </div>
   );
 }
@@ -822,18 +843,14 @@ function Card({ title, children, right }: { title: string; children: React.React
 function Field({ label, ...props }: { label: string } & React.InputHTMLAttributes<HTMLInputElement>) {
   return (
     <label style={{ display: "block" }}>
-      <span style={{ fontSize: "11px", color: C.faint, fontWeight: 600, display: "block", marginBottom: "4px" }}>{label}</span>
+      <span className="ui-label" style={{ display: "block", marginBottom: "5px" }}>{label}</span>
       <input {...props} style={inputStyle} />
     </label>
   );
 }
 
-function Note({ kind, children }: { kind: "ok" | "err" | "warn"; children: React.ReactNode }) {
-  const map = { ok: ["#0f9960", "rgba(15, 153, 96,0.15)"], err: ["#dc2f4a", "rgba(220, 47, 74,0.15)"], warn: ["#b45309", "rgba(245,158,11,0.15)"] };
-  const [color, bg] = map[kind];
-  return (
-    <div style={{ fontSize: "12px", fontWeight: 600, padding: "8px 12px", borderRadius: "7px", background: bg, color, border: `1px solid ${color}44`, marginTop: "10px" }}>{children}</div>
-  );
+function Note({ kind, children }: { kind: "ok" | "err" | "warn" | "info"; children: React.ReactNode }) {
+  return <UiNote kind={kind} style={{ marginTop: "10px" }}>{children}</UiNote>;
 }
 
 const TABS = ["Shipments", "Confirmed Shipment", "Create Order", "Rate & Serviceability", "Warehouses", "RTO", "COD Remittance", "NDR", "Print Labels", "Report", "Out For Delivery", "Product_Quantity"] as const;
@@ -866,45 +883,38 @@ export default function ShippingPage() {
   // tab is active (each tab's own load effect depends on these props).
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
+  const provider = useCourierProvider();
 
   useEffect(() => {
     fetch("/api/status").then((r) => r.json()).then((d) => setConfigured(!!d.shipmozo)).catch(() => setConfigured(false));
   }, []);
 
+  // Shipments gets the full content width for its 20 columns; the
+  // form-style tabs keep the 1200px column.
   return (
-    <div style={{ padding: "24px 28px", maxWidth: "1200px", margin: "0 auto" }}>
-      <div style={{ marginBottom: "18px" }}>
-        <h1 style={{ fontSize: "24px", fontWeight: 800, color: C.ink, margin: 0 }}>Shipping</h1>
-        <p style={{ fontSize: "13px", color: C.faint, marginTop: "4px" }}>Shipmozo — orders, couriers, tracking, warehouses &amp; returns</p>
+    <div style={{ padding: "28px 32px", maxWidth: tab === "Shipments" ? "none" : "1200px", margin: "0 auto" }}>
+      <div style={{ marginBottom: "16px" }}>
+        <h1 className="ui-h1">Shipping</h1>
+        <p className="ui-sub">{provider} — orders, couriers, tracking, warehouses &amp; returns</p>
       </div>
 
       {configured === false && (
-        <Note kind="warn">Shipmozo not configured — add your public &amp; private keys in Settings. You can still view existing shipments below.</Note>
+        <UiNote kind="warn" style={{ marginBottom: "16px" }}>{provider} not configured — add your public &amp; private keys in Settings. You can still view existing shipments below.</UiNote>
       )}
 
       {/* Module-level date range — shared by NDR / Out For Delivery / Print
           Labels / COD Remittance (see DATE_RANGE_TABS above). */}
-      <div style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: "10px", padding: "10px 14px", marginTop: "14px", display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
-        <span style={{ fontSize: "11px", fontWeight: 600, color: C.faint, whiteSpace: "nowrap" }}>Date range</span>
+      <div className="ui-card" style={{ padding: "10px 14px", display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
+        <span className="ui-label" style={{ whiteSpace: "nowrap" }}>Date range</span>
         <DateRangePicker defaultPreset="30d" onChange={(s, e) => { setDateFrom(s); setDateTo(e); }} />
-        <span style={{ fontSize: "11px", color: C.faint, marginLeft: "auto", whiteSpace: "nowrap" }}>
+        <span style={{ fontSize: "12px", color: "var(--muted)", marginLeft: "auto", whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
           {dateFrom && dateTo ? `${dateFrom} → ${dateTo}` : ""}
           {dateFrom && !DATE_RANGE_TABS.has(tab) ? " · not used by this tab" : ""}
         </span>
       </div>
 
-      {/* Tabs */}
-      {/* Tab bar (redesign 2026-09-25): text tabs on one hairline, the active
-          tab underlined in the accent. */}
-      <div style={{ display: "flex", gap: "2px", marginTop: "16px", marginBottom: "20px", flexWrap: "wrap", borderBottom: `1px solid ${C.border}` }}>
-        {TABS.map((t) => (
-          <button key={t} onClick={() => setTab(t)} style={{
-            padding: "10px 14px", border: "none", borderBottom: `2px solid ${tab === t ? C.accent : "transparent"}`,
-            marginBottom: "-1px", background: "transparent", color: tab === t ? C.ink : C.dim,
-            fontSize: "13px", fontWeight: tab === t ? 700 : 500, cursor: "pointer", borderRadius: "8px 8px 0 0",
-          }}>{t.replace(/_/g, " ")}</button>
-        ))}
-      </div>
+      {/* Tabs: text tabs on one hairline, the active tab underlined in brass. */}
+      <Tabs tabs={TABS} value={tab} onChange={setTab} labelFor={(t) => t.replace(/_/g, " ")} style={{ marginTop: "16px", marginBottom: "18px" }} />
 
       {tab === "Shipments" && <ShipmentsTab dateFrom={dateFrom} dateTo={dateTo} />}
       {tab === "Confirmed Shipment" && <ConfirmedShipmentTab />}
@@ -955,6 +965,7 @@ function aiCallOutcomeLabel(v: string): string {
 }
 
 function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
+  const provider = useCourierProvider();
   const [rows, setRows] = useState<Shipment[]>([]);
   const [total, setTotal] = useState(0);
   const [pages, setPages] = useState(1);
@@ -1146,7 +1157,7 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
     const d = await r.json();
     if (d.error === "not_configured") setMsg({ kind: "warn", text: d.message ?? "Webparex token not configured — set WEBPAREX_TOKEN" });
     else if (d.error) setMsg({ kind: "err", text: d.message ?? d.error });
-    else setMsg({ kind: "ok", text: d.count != null ? `Shopify orders synced to Shimozo (${d.count})` : (d.message ?? "Shopify orders synced to Shimozo") });
+    else setMsg({ kind: "ok", text: d.count != null ? `Shopify orders synced to ${provider} (${d.count})` : (d.message ?? `Shopify orders synced to ${provider}`) });
     setSyncingShopify(false);
   };
 
@@ -1170,7 +1181,7 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
     const r1 = await fetch("/api/shipmozo/shipments/import-new", { method: "POST" });
     const d1 = await r1.json();
     if (d1.error === "not_configured") {
-      setMsg({ kind: "warn", text: d1.message ?? "Shipmozo v1 API key not configured" });
+      setMsg({ kind: "warn", text: d1.message ?? `${provider} v1 API key not configured` });
       setSyncingNew(false);
       return;
     }
@@ -1198,7 +1209,7 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
     else if (d.error) setMsg({ kind: "err", text: d.message ?? d.error });
     else {
       const secs = (d.elapsedMs / 1000).toFixed(1);
-      setMsg({ kind: "ok", text: `Synced ${d.synced}, skipped ${d.skippedTerminal} (delivered/cancelled), ${d.notFound} not in Shipmozo yet${d.failed ? `, ${d.failed} failed` : ""} — ${d.apiCalls} calls, ${secs}s` });
+      setMsg({ kind: "ok", text: `Synced ${d.synced}, skipped ${d.skippedTerminal} (delivered/cancelled), ${d.notFound} not in ${provider} yet${d.failed ? `, ${d.failed} failed` : ""} — ${d.apiCalls} calls, ${secs}s` });
       await Promise.all([load(), loadStats(), loadNewOrdersCount()]);
     }
     setSyncing(false);
@@ -1209,7 +1220,7 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
     const r = await fetch("/api/shipmozo/shipments", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: linkRow.id, orderId: linkId.trim() }) });
     const d = await r.json();
     if (d.error) setMsg({ kind: "err", text: d.error });
-    else { setMsg({ kind: "ok", text: `Linked ${linkRow.name} to Shipmozo ID ${linkId.trim()}` }); setLinkRow(null); setLinkId(""); await load(); void loadNewOrdersCount(); }
+    else { setMsg({ kind: "ok", text: `Linked ${linkRow.name} to ${provider} ID ${linkId.trim()}` }); setLinkRow(null); setLinkId(""); await load(); void loadNewOrdersCount(); }
   };
 
   const del = async (id: number) => {
@@ -1245,11 +1256,11 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
 
   const cancel = async (s: Shipment) => {
     if (cancellingId) return; // guard against double-fire
-    if (!window.confirm(`Cancel order ${s.shopifyOrderName ?? s.id} in Shimozo? This cancels the courier shipment and can't be undone. (The Shopify order itself isn't touched — GoKwik handles that separately.)`)) return;
+    if (!window.confirm(`Cancel order ${s.shopifyOrderName ?? s.id} in ${provider}? This cancels the courier shipment and can't be undone. (The Shopify order itself isn't touched — GoKwik handles that separately.)`)) return;
     setMsg(null);
     const result = await performShimozoCancel(s);
     if (!result.ok) setMsg({ kind: "err", text: result.error ?? "Cancel failed" });
-    else setMsg({ kind: "ok", text: `Cancelled ${s.shopifyOrderName ?? s.id} in Shimozo` });
+    else setMsg({ kind: "ok", text: `Cancelled ${s.shopifyOrderName ?? s.id} in ${provider}` });
   };
 
   const schedule = async (s: Shipment) => {
@@ -1333,23 +1344,24 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
 
   return (
     <>
-      <div className="grid-stack-mobile" style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr) auto", gap: "10px", marginBottom: "18px", alignItems: "stretch" }}>
+      <div className="grid-stack-mobile" style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr) auto", gap: "12px", marginBottom: "16px", alignItems: "stretch" }}>
         <StatCard label="Total" value={statsTotal} color="#4a54e1" />
         <StatCard label="Delivered" value={delivered} color="#0f9960" sub={statsTotal ? `${Math.round(delivered / statsTotal * 100)}%` : undefined} />
         <StatCard label="In Transit" value={inTransit} color="#2563eb" />
         <StatCard label="RTO" value={rto} color="#dc2f4a" sub={statsTotal ? `${Math.round(rto / statsTotal * 100)}%` : undefined} />
         <StatCard label="Shipping Cost" value={inr(totalCost)} color="#b45309" />
-        <div style={{ display: "flex", flexDirection: "column", gap: "8px", justifyContent: "center" }}>
-          <button onClick={syncShopify} disabled={syncingShopify} style={btn(!syncingShopify)}>{syncingShopify ? "Syncing…" : "Sync Shopify"}</button>
-          <button onClick={fetchNewOrders} disabled={syncingNew} style={btn(!syncingNew)} title="Pull orders already synced to Shimozo into this tab immediately, instead of waiting for the 5-min cron">{syncingNew ? "Fetching…" : "Fetch New Orders"}</button>
-          <button onClick={syncAll} disabled={syncing} style={btn(!syncing)}>{syncing ? "Syncing…" : "Sync Shimozo"}</button>
+        <div className="grid-2-mobile" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px", alignContent: "center" }}>
+          <Button variant="primary" onClick={syncShopify} disabled={syncingShopify}>{syncingShopify ? "Syncing…" : "Sync Shopify"}</Button>
+          <Button variant="primary" onClick={fetchNewOrders} disabled={syncingNew} title={`Pull orders already synced to ${provider} into this tab immediately, instead of waiting for the 5-min cron`}>{syncingNew ? "Fetching…" : "Fetch New Orders"}</Button>
+          <Button variant="primary" onClick={syncAll} disabled={syncing}>{syncing ? "Syncing…" : `Sync ${provider}`}</Button>
           <button
             onClick={toggleNewOrdersFilter}
+            aria-pressed={newOrdersFilterActive}
+            className="ui-btn"
             style={{
-              padding: "7px 18px", borderRadius: "6px", fontSize: "13px", fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap",
-              border: `1px solid ${newOrdersFilterActive ? "#b45309" : C.fieldBorder}`,
-              background: newOrdersFilterActive ? "#b45309" : C.field,
-              color: newOrdersFilterActive ? "#ffffff" : C.ink,
+              border: `1px solid ${newOrdersFilterActive ? "#c47a12" : "#e8c48a"}`,
+              background: newOrdersFilterActive ? "#c47a12" : "#fffaf1",
+              color: newOrdersFilterActive ? "#ffffff" : "var(--warning)",
             }}
             title="New, untouched orders — status New Order, with COD Confirmed / 1st Call / 2nd Call all blank"
           >
@@ -1361,41 +1373,45 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
       {msg && <Note kind={msg.kind}>{msg.text}</Note>}
 
       {linkRow && (
-        <div onClick={() => { setLinkRow(null); setLinkId(""); }} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50, padding: "20px" }}>
-          <div onClick={(e) => e.stopPropagation()} style={{ background: "#ffffff", border: `1px solid ${C.border}`, borderRadius: "12px", padding: "20px 24px", width: "360px", maxWidth: "95vw" }}>
-            <div style={{ fontSize: "13px", fontWeight: 600, color: C.ink, marginBottom: "6px" }}>Link Shipmozo Order ID</div>
-            <div style={{ fontSize: "12px", color: C.dim, marginBottom: "14px" }}>Order: <strong style={{ color: C.ink }}>{linkRow.name}</strong></div>
-            <div style={{ fontSize: "11px", color: C.faint, marginBottom: "4px", fontWeight: 600 }}>SHIPMOZO ORDER ID</div>
+        <Modal
+          width={400}
+          onClose={() => { setLinkRow(null); setLinkId(""); }}
+          title={`Link ${provider} Order ID`}
+          sub={<>Order: <strong style={{ color: C.ink }}>{linkRow.name}</strong></>}
+          footer={<>
+            <Button variant="ghost" onClick={() => { setLinkRow(null); setLinkId(""); }}>Cancel</Button>
+            <Button variant="primary" onClick={linkOrderId} disabled={!linkId.trim()}>Save & Sync</Button>
+          </>}
+        >
+          <label style={{ display: "block" }}>
+            <span className="ui-label" style={{ display: "block", marginBottom: "5px" }}>{provider.toUpperCase()} ORDER ID</span>
             <input
               autoFocus
               value={linkId}
               onChange={(e) => setLinkId(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && linkOrderId()}
               placeholder="e.g. 1464 or TOW-1464"
-              style={{ ...inputStyle, marginBottom: "14px" }}
+              style={inputStyle}
             />
-            <div style={{ display: "flex", gap: "8px", justifyContent: "flex-end" }}>
-              <button onClick={() => { setLinkRow(null); setLinkId(""); }} style={btn(false)}>Cancel</button>
-              <button onClick={linkOrderId} disabled={!linkId.trim()} style={btn(!!linkId.trim())}>Save & Sync</button>
-            </div>
-          </div>
-        </div>
+          </label>
+        </Modal>
       )}
 
-
-      <div style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: "12px", overflow: "hidden", marginTop: "14px" }}>
-        <div style={{ padding: "14px 18px", borderBottom: `1px solid ${C.border}`, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
-          <span style={{ fontSize: "13px", fontWeight: 600, color: C.ink }}>All Shipments</span>
-          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-            <span style={{ fontSize: "12px", color: C.faint, whiteSpace: "nowrap" }}>
+      <div className="ui-card" style={{ overflow: "hidden", marginTop: "14px" }}>
+        <div className="ui-card-head">
+          <div style={{ display: "flex", alignItems: "baseline", gap: "10px", flexWrap: "wrap" }}>
+            <span className="ui-card-title">All Shipments</span>
+            <span style={{ fontSize: "12px", color: C.faint, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
               {anyFilterActive ? `${total} matching (of ${statsTotal})` : `${total} total`}
             </span>
             {anyFilterActive && (
-              <button onClick={clearAllFilters} style={{ background: "none", border: `1px solid ${C.border}`, borderRadius: "6px", padding: "5px 10px", color: "#dc2f4a", fontSize: "11px", fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap" }}>
+              <button onClick={clearAllFilters} className="ui-link danger" style={{ whiteSpace: "nowrap" }}>
                 Clear all filters
               </button>
             )}
-            <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "11px", color: orderDateFilterOn ? C.ink : C.faint, fontWeight: orderDateFilterOn ? 600 : 400, cursor: "pointer", whiteSpace: "nowrap" }}>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+            <label style={{ display: "flex", alignItems: "center", gap: "7px", height: "32px", padding: "0 10px", border: `1px solid ${orderDateFilterOn ? "var(--accent)" : "var(--border-strong)"}`, background: orderDateFilterOn ? "var(--accent-soft)" : "var(--surface)", borderRadius: "7px", fontSize: "12px", color: orderDateFilterOn ? "var(--accent-text)" : C.dim, fontWeight: orderDateFilterOn ? 600 : 500, cursor: "pointer", whiteSpace: "nowrap" }}>
               <input type="checkbox" checked={orderDateFilterOn} onChange={(e) => setOrderDateFilterOn(e.target.checked)} disabled={!dateFrom || !dateTo} />
               {orderDateFilterOn && dateFrom && dateTo
                 ? `Filtered by order date: ${dateFrom} → ${dateTo}`
@@ -1406,13 +1422,15 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
                 value={globalSearch}
                 onChange={(e) => setGlobalSearch(e.target.value)}
                 placeholder="Search name, mobile, AWB, order, courier…"
-                style={{ ...inputStyle, width: "260px", padding: "7px 26px 7px 10px" }}
+                aria-label="Search shipments"
+                style={{ ...inputStyle, width: "300px", maxWidth: "100%", height: "32px", borderRadius: "7px", fontSize: "12.5px", padding: "0 28px 0 10px" }}
               />
               {globalSearch && (
                 <button
                   onClick={() => setGlobalSearch("")}
                   title="Clear search"
-                  style={{ position: "absolute", right: "6px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: C.faint, cursor: "pointer", fontSize: "13px", lineHeight: 1, padding: "2px" }}
+                  aria-label="Clear search"
+                  style={{ position: "absolute", right: "4px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: C.faint, cursor: "pointer", fontSize: "13px", lineHeight: 1, width: "24px", height: "24px" }}
                 >
                   ✕
                 </button>
@@ -1426,14 +1444,14 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
           <div style={{ padding: "32px", textAlign: "center", color: C.faint }}>No shipments yet. Create one in the Create Order tab.</div>
         ) : (
           <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px" }}>
+            <table className="ui-dt">
               <thead>
-                <tr style={{ borderBottom: `1px solid ${C.border}` }}>
-                  {["Order", "Customer", "Mobile", "Status_tag", "COD Confirmed", "1st Call", "2nd Call", "AI Call", "Comments", "Type", "Status", "ITEMS", "Shipmozo ID", "AWB", "Courier", "Tracking", "Cost", "Est. Delivery", "Synced", "Actions"].map((h) => (
-                    <th key={h} style={{ padding: "10px 12px", textAlign: "left", color: C.faint, fontWeight: 600, whiteSpace: "nowrap" }}>{h}</th>
+                <tr>
+                  {["Order", "Customer", "Mobile", "Status_tag", "COD Confirmed", "1st Call", "2nd Call", "AI Call", "Comments", "Type", "Status", "ITEMS", `${provider} ID`, "AWB", "Courier", "Tracking", "Cost", "Est. Delivery", "Synced", "Actions"].map((h) => (
+                    <th key={h} className={h === "Cost" ? "num" : undefined}>{h}</th>
                   ))}
                 </tr>
-                <tr style={{ borderBottom: `1px solid ${C.border}`, background: "rgba(74, 84, 225,0.04)" }}>
+                <tr className="ui-dt-filters">
                   <td style={{ padding: "6px 12px" }}><TextColumnFilter value={fOrderText} onChange={setFOrderText} placeholder="Filter…" /></td>
                   <td style={{ padding: "6px 12px" }}><TextColumnFilter value={fCustomerText} onChange={setFCustomerText} placeholder="Filter…" /></td>
                   <td style={{ padding: "6px 12px", minWidth: "110px" }}>
@@ -1466,12 +1484,12 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
                   <tr><td colSpan={20} style={{ padding: "28px", textAlign: "center", color: C.faint }}>No shipments match the current filters.</td></tr>
                 ) : rows.map((s) => (
                   <tr key={s.id} style={{ borderBottom: `1px solid ${C.border}` }}>
-                    <td style={{ padding: "11px 12px", color: C.ink, fontWeight: 600 }}>{s.shopifyOrderName ?? "—"}</td>
-                    <td style={{ padding: "11px 12px", color: C.dim }}>
+                    <td style={{ padding: "11px 12px", color: C.ink, fontWeight: 600, whiteSpace: "nowrap" }}>{s.shopifyOrderName ?? "—"}</td>
+                    <td style={{ padding: "11px 12px", color: C.dim, whiteSpace: "nowrap" }}>
                       <CustomerNameCell name={s.customerName} orderCreatedAt={s.orderCreatedAt} lineItems={s.lineItems} place={s.place} />
                     </td>
-                    <td style={{ padding: "11px 12px", color: C.dim, fontFamily: "monospace", fontSize: "11px" }}>
-                      {s.customerPhone ?? "Missing"}
+                    <td style={{ padding: "11px 12px", color: C.dim, whiteSpace: "nowrap" }}>
+                      <span className="ui-mono">{s.customerPhone ?? "Missing"}</span>
                       {s.customerOrderCount != null && (
                         <div style={{ marginTop: "2px" }}>
                           <CustomerOrderCountCell count={s.customerOrderCount} orders={s.customerOrders} />
@@ -1492,66 +1510,53 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
                     </td>
                     <td style={{ padding: "11px 12px" }}>
                       {s.paymentType && (
-                        <span style={{ fontSize: "10px", fontWeight: 600, padding: "2px 7px", borderRadius: "10px",
-                          background: s.paymentType === "COD" ? "rgba(245,158,11,0.15)" : "rgba(74, 84, 225,0.15)",
-                          color: s.paymentType === "COD" ? "#b45309" : "#6366f1" }}>
+                        <Pill tone={s.paymentType === "COD" ? "warning" : "info"}>
                           {paymentTypeLabel(s.paymentType, s.orderTags)}{s.paymentType === "COD" && s.codAmount ? ` ₹${s.codAmount}` : ""}
-                        </span>
+                        </Pill>
                       )}
                     </td>
                     <td style={{ padding: "11px 12px" }}><StatusBadge status={s.status} /></td>
                     <td style={{ padding: "11px 12px" }}><ItemsCell items={s.lineItems ?? []} /></td>
-                    <td style={{ padding: "11px 12px", color: C.accent, fontFamily: "monospace", fontSize: "11px" }}>{s.orderId ?? "—"}</td>
-                    <td style={{ padding: "11px 12px", color: C.dim, fontFamily: "monospace", fontSize: "11px" }}>{s.awbNumber ?? "—"}</td>
+                    <td className="ui-mono" style={{ padding: "11px 12px", color: "var(--accent-text)", whiteSpace: "nowrap" }}>{s.orderId ?? "—"}</td>
+                    <td className="ui-mono" style={{ padding: "11px 12px", color: C.dim, whiteSpace: "nowrap" }}>{s.awbNumber ?? "—"}</td>
                     <td style={{ padding: "11px 12px", color: C.dim }}>{s.courier ?? "—"}</td>
                     <td style={{ padding: "11px 12px" }}><TrackingBrokenBadge broken={s.trackingBroken} /></td>
-                    <td style={{ padding: "11px 12px", color: s.shippingCost ? C.ink : C.faint }}>{s.shippingCost ? inr(s.shippingCost) : "—"}</td>
+                    <td className="num" style={{ padding: "11px 12px", color: s.shippingCost ? C.ink : C.faint, whiteSpace: "nowrap" }}>{s.shippingCost ? inr(s.shippingCost) : "—"}</td>
                     <td style={{ padding: "11px 12px", color: C.dim, fontSize: "11px" }}>{s.expectedDelivery ? toISTDate(s.expectedDelivery) : "—"}</td>
                     <td style={{ padding: "11px 12px", color: C.faint, fontSize: "11px" }}>{s.lastSynced ? toISTDate(s.lastSynced) : "Never"}</td>
                     <td style={{ padding: "11px 12px", position: "relative" }}>
-                      <button
-                        onClick={() => setOpenMenu(openMenu === s.id ? null : s.id)}
-                        style={{ background: "none", border: `1px solid ${C.border}`, borderRadius: "6px", padding: "4px 10px", color: C.dim, fontSize: "12px", cursor: "pointer", display: "flex", alignItems: "center", gap: "4px" }}
-                      >
-                        Actions <span style={{ fontSize: "10px" }}>▾</span>
-                      </button>
-                      {openMenu === s.id && (
-                        <div
-                          style={{ position: "absolute", right: 0, top: "100%", zIndex: 20, background: "#ffffff", border: `1px solid ${C.border}`, borderRadius: "8px", minWidth: "160px", boxShadow: "0 8px 24px rgba(16, 24, 40, 0.12)", overflow: "hidden" }}
-                          onMouseLeave={() => setOpenMenu(null)}
-                        >
+                      <RowActionsMenu open={openMenu === s.id} onToggle={() => setOpenMenu(openMenu === s.id ? null : s.id)} onClose={() => setOpenMenu(null)}>
                           {!s.orderId && (
-                            <button onClick={() => { setOpenMenu(null); setLinkRow({ id: s.id, name: s.shopifyOrderName ?? String(s.id) }); setLinkId(""); }} style={menuItem}>
+                            <MenuItem onClick={() => { setOpenMenu(null); setLinkRow({ id: s.id, name: s.shopifyOrderName ?? String(s.id) }); setLinkId(""); }}>
                               Set Order ID
-                            </button>
+                            </MenuItem>
                           )}
                           {s.awbNumber && (
-                            <button onClick={() => { setOpenMenu(null); showLabel(s); }} style={menuItem}>
+                            <MenuItem onClick={() => { setOpenMenu(null); showLabel(s); }}>
                               Print Label
-                            </button>
+                            </MenuItem>
                           )}
                           {s.orderId && !s.pickupScheduled && s.status !== "cancelled" && (
-                            <button onClick={() => { setOpenMenu(null); schedule(s); }} style={menuItem}>
+                            <MenuItem onClick={() => { setOpenMenu(null); schedule(s); }}>
                               Schedule Pickup
-                            </button>
+                            </MenuItem>
                           )}
                           {CANCELLABLE_SHIPMENT_STATUSES.has(s.status) && (
                             s.shimozoInternalId ? (
-                              <button onClick={() => { setOpenMenu(null); cancel(s); }} disabled={cancellingId === s.id} style={{ ...menuItem, color: cancellingId === s.id ? C.faint : "#dc2f4a", cursor: cancellingId === s.id ? "wait" : "pointer" }}>
+                              <MenuItem danger onClick={() => { setOpenMenu(null); cancel(s); }} disabled={cancellingId === s.id} style={{ cursor: cancellingId === s.id ? "wait" : "pointer" }}>
                                 {cancellingId === s.id ? "Cancelling…" : "Cancel Order"}
-                              </button>
+                              </MenuItem>
                             ) : (
-                              <div title="No Shimozo internal id yet — run Sync Shimozo first" style={{ ...menuItem, color: C.faint, cursor: "not-allowed" }}>
-                                Cancel Order (no Shimozo id)
+                              <div title={`No ${provider} internal id yet — run Sync ${provider} first`} className="ui-menu-item" aria-disabled="true">
+                                Cancel Order (no {provider} id)
                               </div>
                             )
                           )}
-                          <div style={{ borderTop: `1px solid ${C.border}` }} />
-                          <button onClick={() => { setOpenMenu(null); del(s.id); }} style={{ ...menuItem, color: C.faint }}>
+                          <MenuSep />
+                          <MenuItem onClick={() => { setOpenMenu(null); del(s.id); }} style={{ color: C.faint }}>
                             Remove Row
-                          </button>
-                        </div>
-                      )}
+                          </MenuItem>
+                      </RowActionsMenu>
                     </td>
                   </tr>
                 ))}
@@ -1560,20 +1565,22 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
           </div>
         )}
         {!loading && total > 0 && (
-          <div style={{ padding: "10px 18px", borderTop: `1px solid ${C.border}`, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
-            <span style={{ fontSize: "11px", color: C.faint }}>
+          <div style={{ padding: "10px 16px", borderTop: "1px solid var(--divider)", background: "var(--surface-footer)", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
+            <span style={{ fontSize: "12px", color: C.faint, fontVariantNumeric: "tabular-nums" }}>
               Page {page} of {pages} — {total} matching
             </span>
             <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
               <select
                 value={pageSize}
                 onChange={(e) => setPageSize(Number(e.target.value))}
-                style={{ background: C.field, border: `1px solid ${C.fieldBorder}`, borderRadius: "6px", padding: "5px 8px", fontSize: "11px", color: C.ink }}
+                aria-label="Rows per page"
+                className="ui-input sm"
+                style={{ width: "auto", paddingRight: "6px" }}
               >
                 {[25, 50, 100, 200].map((n) => <option key={n} value={n}>{n} / page</option>)}
               </select>
-              <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1} style={btn(page > 1)}>Prev</button>
-              <button onClick={() => setPage((p) => Math.min(pages, p + 1))} disabled={page >= pages} style={btn(page < pages)}>Next</button>
+              <Button size="sm" variant="secondary" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1}>Prev</Button>
+              <Button size="sm" variant="secondary" onClick={() => setPage((p) => Math.min(pages, p + 1))} disabled={page >= pages}>Next</Button>
             </div>
           </div>
         )}
@@ -1582,7 +1589,27 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
   );
 }
 const iconBtn: React.CSSProperties = { background: "none", border: "none", cursor: "pointer", padding: "2px 5px", fontSize: "14px", lineHeight: 1 };
-const menuItem: React.CSSProperties = { display: "block", width: "100%", textAlign: "left", background: "none", border: "none", padding: "9px 14px", fontSize: "12px", color: "#101a33", cursor: "pointer" };
+const menuItem: React.CSSProperties = { display: "block", width: "100%", textAlign: "left", background: "none", border: "none", padding: "9px 14px", fontSize: "12.5px", color: "var(--ink)", cursor: "pointer" };
+
+// "Actions ▾" button + its menu. Open state stays with the caller (one open
+// row at a time); the menu closes on mouse-leave like before. Positioned
+// fixed so the table's scroll wrapper can't clip it.
+function RowActionsMenu({ open, onToggle, onClose, children }: { open: boolean; onToggle: () => void; onClose: () => void; children: React.ReactNode }) {
+  const anchorRef = useRef<HTMLDivElement>(null);
+  const pos = useAnchoredPosition(open, anchorRef, "right");
+  return (
+    <div ref={anchorRef} style={{ position: "relative", display: "inline-block" }}>
+      <Button size="sm" variant="ghost" onClick={onToggle} aria-haspopup="menu" aria-expanded={open}>
+        Actions <span aria-hidden style={{ fontSize: "10px" }}>▾</span>
+      </Button>
+      {open && (
+        <Menu style={{ position: "absolute", right: 0, top: "100%", zIndex: 40, minWidth: "180px", ...pos }} onMouseLeave={onClose}>
+          {children}
+        </Menu>
+      )}
+    </div>
+  );
+}
 
 /* ─────────────────────────── Confirmed Shipment ─────────────────────────── */
 // Fulfillment queue: orders confirmed via Shopify tag COD_CONFIRMED OR 1st/2nd
@@ -1689,6 +1716,7 @@ function AssignCourierModal({ shipmentIds, ordersById, walletBalance, onClose, o
   shipmentIds: number[]; ordersById: Record<number, ConfirmedOrder>; walletBalance: number | null;
   onClose: () => void; onShipped: (shipmentId: number, message: string) => void;
 }) {
+  const provider = useCourierProvider();
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [warehouseId, setWarehouseId] = useState("");
   const [ratesFetched, setRatesFetched] = useState(false);
@@ -1715,7 +1743,7 @@ function AssignCourierModal({ shipmentIds, ordersById, walletBalance, onClose, o
         // Without a local delivery pincode the call falls back to the
         // flaky order_id-only mode (see comment below) — fail clearly
         // instead of attempting an unreliable request.
-        setRates((prev) => ({ ...prev, [id]: { loading: false, options: [], error: "No local delivery pincode for this order — run Sync Shimozo, or check the order in the panel directly." } }));
+        setRates((prev) => ({ ...prev, [id]: { loading: false, options: [], error: `No local delivery pincode for this order — run Sync ${provider}, or check the order in the panel directly.` } }));
         continue;
       }
       try {
@@ -1869,14 +1897,14 @@ function AssignCourierModal({ shipmentIds, ordersById, walletBalance, onClose, o
 
   const onShipNowClick = (shipmentId: number, courier: CourierOption) => {
     const o = ordersById[shipmentId];
-    if (!window.confirm(`Ship order ${o.order ?? shipmentId} via ${courier.name} (₹${courier.total_charges.toFixed(2)})? This books a real shipment and charges the Shimozo wallet. This can't be undone.`)) return;
+    if (!window.confirm(`Ship order ${o.order ?? shipmentId} via ${courier.name} (₹${courier.total_charges.toFixed(2)})? This books a real shipment and charges the ${provider} wallet. This can't be undone.`)) return;
     shipOne(shipmentId, courier.id);
   };
 
   const shipCheapestToAll = async () => {
     const pending = shipmentIds.filter((id) => !shipStatus[id]?.result?.ok && (rates[id]?.options.length ?? 0) > 0);
     if (pending.length === 0) return;
-    if (!window.confirm(`Ship ${pending.length} order(s) with the cheapest available courier each? This books real shipments and charges the Shimozo wallet. This can't be undone.`)) return;
+    if (!window.confirm(`Ship ${pending.length} order(s) with the cheapest available courier each? This books real shipments and charges the ${provider} wallet. This can't be undone.`)) return;
     setBulk({ running: true, done: 0, total: pending.length });
     for (let i = 0; i < pending.length; i++) {
       const id = pending[i];
@@ -1896,46 +1924,59 @@ function AssignCourierModal({ shipmentIds, ordersById, walletBalance, onClose, o
 
   const anyShipped = Object.values(shipStatus).some((s) => s.result?.ok);
 
+  // Courier rows: name | est. delivery | chargeable | price | fixed 86px
+  // action column, so Ship Now / Retry / Failed line up down the list.
+  const courierGrid = "minmax(0, 1fr) 92px 86px 78px 86px";
   return (
-    <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50, padding: "20px" }}>
-      <div onClick={(e) => e.stopPropagation()} style={{ background: "#ffffff", border: `1px solid ${C.border}`, borderRadius: "12px", padding: "20px 24px", width: "640px", maxWidth: "95vw", maxHeight: "85vh", display: "flex", flexDirection: "column" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
-          <div style={{ fontSize: "14px", fontWeight: 600, color: C.ink }}>Assign Courier — {shipmentIds.length} order{shipmentIds.length !== 1 ? "s" : ""}</div>
-          <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", fontSize: "16px", color: C.faint }}>×</button>
-        </div>
-        {walletBalance != null && (
-          <div style={{ fontSize: "11px", color: walletBalance < 500 ? "#dc2f4a" : C.faint, marginBottom: "12px" }}>
-            Shimozo wallet balance: <strong style={{ color: walletBalance < 500 ? "#dc2f4a" : C.dim }}>{inr(walletBalance)}</strong>{walletBalance < 500 ? " — low balance, booking may fail" : ""}
-          </div>
-        )}
-
+    <Modal
+      width={680}
+      onClose={onClose}
+      title={<>Assign Courier — {shipmentIds.length} order{shipmentIds.length !== 1 ? "s" : ""}</>}
+      sub={walletBalance != null ? (
+        <span style={{ color: walletBalance < 500 ? "var(--danger)" : undefined }}>
+          {provider} wallet balance: <strong style={{ color: walletBalance < 500 ? "var(--danger)" : C.ink }}>{inr(walletBalance)}</strong>{walletBalance < 500 ? " — low balance, booking may fail" : ""}
+        </span>
+      ) : undefined}
+      footer={ratesFetched || anyShipped ? (
+        <>
+          {ratesFetched && shipmentIds.length > 1 && (
+            <Button variant="primary" onClick={shipCheapestToAll} disabled={bulk?.running || anyPendingNone(shipmentIds, rates, shipStatus)}>
+              {bulk?.running ? `Shipping… (${bulk.done}/${bulk.total})` : "Ship cheapest to all remaining"}
+            </Button>
+          )}
+          {anyShipped && <Button variant="secondary" onClick={onClose} style={{ marginLeft: "auto" }}>Done</Button>}
+        </>
+      ) : undefined}
+    >
         {!ratesFetched ? (
-          <div style={{ display: "flex", gap: "10px", alignItems: "flex-end", flexWrap: "wrap" }}>
-            <label style={{ display: "block", flex: 1, minWidth: "220px" }}>
-              <span style={{ fontSize: "11px", color: C.faint, fontWeight: 600, display: "block", marginBottom: "4px" }}>Pickup warehouse</span>
-              <select value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} style={inputStyle}>
+          <div>
+            <div className="ui-label" style={{ marginBottom: "6px" }}>Step 1 · Pickup warehouse</div>
+            <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
+              <select value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} aria-label="Pickup warehouse" style={{ ...inputStyle, flex: 1, minWidth: "220px", width: "auto" }}>
                 <option value="">Select…</option>
                 {warehouses.map((w) => <option key={w.shipmozoId} value={w.shipmozoId}>{w.addressTitle} ({w.pincode}){w.isDefault ? " — default" : ""}</option>)}
               </select>
-            </label>
-            <button onClick={fetchRatesForAll} disabled={!warehouseId || fetchingRates} style={btn(!!warehouseId && !fetchingRates)}>
-              {fetchingRates ? "Fetching rates…" : "Fetch Rates"}
-            </button>
+              <Button variant="primary" onClick={fetchRatesForAll} disabled={!warehouseId || fetchingRates}>
+                {fetchingRates ? "Fetching rates…" : "Fetch Rates"}
+              </Button>
+            </div>
           </div>
         ) : (
+          <div style={{ fontSize: "12px", color: C.faint, marginBottom: "10px" }}>
+            <span className="ui-label">Step 1 · Pickup warehouse</span> <span style={{ marginLeft: "6px", color: C.dim }}>Pickup: {warehouse?.addressTitle} ({warehouse?.pincode})</span>
+          </div>
+        )}
+
+        {ratesFetched && (
           <>
-            <div style={{ fontSize: "11px", color: C.faint, marginBottom: "10px" }}>Pickup: {warehouse?.addressTitle} ({warehouse?.pincode})</div>
-            {shipmentIds.length > 1 && (
-              <div style={{ marginBottom: "12px" }}>
-                <button onClick={shipCheapestToAll} disabled={bulk?.running || anyPendingNone(shipmentIds, rates, shipStatus)} style={btn(!bulk?.running)}>
-                  {bulk?.running ? `Shipping… (${bulk.done}/${bulk.total})` : "Ship cheapest to all remaining"}
-                </button>
-              </div>
-            )}
+            <div className="ui-label" style={{ margin: "6px 0 8px" }}>Step 2 · Choose a courier per order</div>
+            <div style={{ display: "grid", gridTemplateColumns: courierGrid, gap: "8px", padding: "0 12px 6px", fontSize: "11px", fontWeight: 600, color: C.faint }}>
+              <span>Courier</span><span>Est. delivery</span><span>Chargeable</span><span style={{ textAlign: "right" }}>Price</span><span />
+            </div>
           </>
         )}
 
-        <div style={{ overflowY: "auto", flex: 1, marginTop: "10px", display: "flex", flexDirection: "column", gap: "14px" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
           {ratesFetched && shipmentIds.map((id) => {
             const o = ordersById[id];
             // o can go missing mid-modal: a bulk "ship cheapest to all" run
@@ -1954,18 +1995,21 @@ function AssignCourierModal({ shipmentIds, ordersById, walletBalance, onClose, o
             // that one courier and leaves the rest pickable.
             const shipped = status?.result?.ok;
             return (
-              <div key={id} style={{ border: `1px solid ${C.border}`, borderRadius: "8px", padding: "10px 12px" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "6px" }}>
-                  <span style={{ fontSize: "12px", fontWeight: 600, color: C.ink }}>{o.order ?? id} — {o.customerName ?? "—"}</span>
-                  <span style={{ fontSize: "11px", color: C.faint }}>{o.orderValue ? inr(o.orderValue) : ""}</span>
+              <div key={id} style={{ border: "1px solid var(--border)", borderRadius: "10px", overflow: "hidden" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", padding: "9px 12px", background: "var(--surface-subtle)", borderBottom: "1px solid var(--divider)" }}>
+                  <span style={{ fontSize: "12.5px", fontWeight: 600, color: C.ink }}>{o.order ?? id} — {o.customerName ?? "—"}</span>
+                  <span style={{ fontSize: "12px", color: C.faint, fontVariantNumeric: "tabular-nums" }}>{o.orderValue ? inr(o.orderValue) : ""}</span>
                 </div>
+                <div style={{ padding: "8px" }}>
                 {status?.result && (
-                  <div style={{ fontSize: "11px", fontWeight: 600, color: status.result.ok ? "#0f9960" : "#dc2f4a", marginBottom: shipped ? 0 : "6px" }}>{status.result.message}</div>
+                  status.result.ok
+                    ? <UiNote kind="ok">{status.result.message}</UiNote>
+                    : <div style={{ fontSize: "12px", fontWeight: 600, color: "var(--danger)", padding: "2px 4px 8px" }}>{status.result.message}</div>
                 )}
                 {shipped ? null : rateInfo?.loading ? (
-                  <div style={{ fontSize: "11px", color: C.faint }}>Loading rates…</div>
+                  <div style={{ fontSize: "12px", color: C.faint, padding: "4px" }}>Loading rates…</div>
                 ) : rateInfo?.error ? (
-                  <div style={{ fontSize: "11px", color: "#dc2f4a" }}>{rateInfo.error}</div>
+                  <div style={{ fontSize: "12px", color: "var(--danger)", padding: "4px" }}>{rateInfo.error}</div>
                 ) : rateInfo && rateInfo.options.length > 0 ? (
                   <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
                     {rateInfo.options.map((c) => {
@@ -1978,31 +2022,29 @@ function AssignCourierModal({ shipmentIds, ordersById, walletBalance, onClose, o
                       const retryable = failState === false;
                       const disabled = status?.busy || nonServiceable;
                       return (
-                        <div key={c.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "11px", padding: "4px 6px", borderRadius: "5px", background: nonServiceable ? "rgba(220, 47, 74,0.06)" : retryable ? "rgba(245,158,11,0.06)" : "rgba(74, 84, 225,0.06)", opacity: nonServiceable ? 0.6 : 1 }}>
-                          <span style={{ color: C.ink, flex: 1 }} title={`v1 courier_id ${c.id}`}>
-                            {c.name}{nonServiceable ? " — non-serviceable" : retryable ? " — booking error, retry" : ""}
+                        <div key={c.id} style={{ display: "grid", gridTemplateColumns: courierGrid, gap: "8px", alignItems: "center", fontSize: "12px", minHeight: "40px", padding: "4px 4px 4px 8px", borderRadius: "8px", border: `1px solid ${nonServiceable ? "#f3c7c2" : retryable ? "#f0d4a6" : "var(--divider)"}`, background: nonServiceable ? "var(--danger-bg)" : retryable ? "var(--warning-bg)" : "var(--surface)", opacity: nonServiceable ? 0.6 : 1 }}>
+                          <span style={{ color: C.ink, fontWeight: 500, minWidth: 0 }} title={`v1 courier_id ${c.id}`}>
+                            {c.name}{nonServiceable ? <span style={{ color: "var(--danger)" }}> — non-serviceable</span> : retryable ? <span style={{ color: "var(--warning)" }}> — booking error, retry</span> : ""}
                           </span>
-                          <span style={{ color: C.faint, width: "70px" }}>{c.estimated_delivery}</span>
-                          <span style={{ color: C.faint, width: "70px" }}>{c.minimum_chargeable_weight}</span>
-                          <span style={{ color: C.dim, width: "70px" }}>{inr(c.total_charges)}</span>
-                          <button onClick={() => onShipNowClick(id, c)} disabled={disabled} style={{ ...btn(!disabled), padding: "4px 10px", fontSize: "10px" }}>
+                          <span style={{ color: C.faint }}>{c.estimated_delivery}</span>
+                          <span style={{ color: C.faint }}>{c.minimum_chargeable_weight}</span>
+                          <span style={{ color: C.ink, fontWeight: 600, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{inr(c.total_charges)}</span>
+                          <Button size="sm" variant={retryable ? "secondary" : "primary"} onClick={() => onShipNowClick(id, c)} disabled={disabled} style={{ width: "86px", padding: 0 }}>
                             {status?.busy ? "…" : nonServiceable ? "Failed" : retryable ? "Retry" : "Ship Now"}
-                          </button>
+                          </Button>
                         </div>
                       );
                     })}
                   </div>
                 ) : (
-                  <div style={{ fontSize: "11px", fontWeight: 600, color: "#b45309" }}>Non-serviceable — no courier priced this route from the selected warehouse.</div>
+                  <div style={{ fontSize: "12px", fontWeight: 600, color: "var(--warning)", padding: "4px" }}>Non-serviceable — no courier priced this route from the selected warehouse.</div>
                 )}
+                </div>
               </div>
             );
           })}
         </div>
-
-        {anyShipped && <div style={{ marginTop: "10px" }}><button onClick={onClose} style={btn(true)}>Done</button></div>}
-      </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -2045,6 +2087,7 @@ function sleep(ms: number): Promise<void> {
 function BulkAssignCourierModal({ shipmentIds, ordersById, onClose, onDone }: {
   shipmentIds: number[]; ordersById: Record<number, ConfirmedOrder>; onClose: () => void; onDone: () => void;
 }) {
+  const provider = useCourierProvider();
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [pickupWarehouseId, setPickupWarehouseId] = useState("");
   const [rtoWarehouseId, setRtoWarehouseId] = useState("");
@@ -2070,7 +2113,7 @@ function BulkAssignCourierModal({ shipmentIds, ordersById, onClose, onDone }: {
 
   const onProceed = () => {
     if (!pickupWarehouse || !selectedCourier || remainingIds.length === 0) return;
-    if (!window.confirm(`Assign ${selectedCourier.name} to ${remainingIds.length} order${remainingIds.length !== 1 ? "s" : ""}? This books real shipments and charges the Shimozo wallet. This can't be undone.`)) return;
+    if (!window.confirm(`Assign ${selectedCourier.name} to ${remainingIds.length} order${remainingIds.length !== 1 ? "s" : ""}? This books real shipments and charges the ${provider} wallet. This can't be undone.`)) return;
     void submit();
   };
 
@@ -2103,7 +2146,7 @@ function BulkAssignCourierModal({ shipmentIds, ordersById, onClose, onDone }: {
       // for a result that never comes.
       if (!r.ok || d.error || d.ok === false) {
         const refused = !d.error && d.ok === false;
-        setResult({ ok: false, message: refused ? `Shimozo refused the whole batch, nothing was booked: ${d.message ?? "no reason given"}${/already assigned/i.test(d.message ?? "") ? " One or more selected orders are already assigned or cancelled in Shimozo. Close this, run Sync Shimozo, then select again." : ""}` : (d.error ?? "Bulk assign failed"), failed: unresolved, totalRecord: 0, validRecord: 0, invalidRecord: 0 });
+        setResult({ ok: false, message: refused ? `${provider} refused the whole batch, nothing was booked: ${d.message ?? "no reason given"}${/already assigned/i.test(d.message ?? "") ? ` One or more selected orders are already assigned or cancelled in ${provider}. Close this, run Sync ${provider}, then select again.` : ""}` : (d.error ?? "Bulk assign failed"), failed: unresolved, totalRecord: 0, validRecord: 0, invalidRecord: 0 });
         setPhase("done");
         return;
       }
@@ -2111,7 +2154,7 @@ function BulkAssignCourierModal({ shipmentIds, ordersById, onClose, onDone }: {
       if (targetShipmentIds.length === 0) {
         // Nothing actually got sent to webparex (every selected order failed
         // to resolve to a Shimozo internal id) — nothing to poll for.
-        setResult({ ok: false, message: d.message ?? "None of the selected orders could be sent to Shimozo", failed: unresolved, totalRecord: 0, validRecord: 0, invalidRecord: 0 });
+        setResult({ ok: false, message: d.message ?? `None of the selected orders could be sent to ${provider}`, failed: unresolved, totalRecord: 0, validRecord: 0, invalidRecord: 0 });
         setPhase("done");
         return;
       }
@@ -2150,7 +2193,7 @@ function BulkAssignCourierModal({ shipmentIds, ordersById, onClose, onDone }: {
     }
     setResult({
       ok: false,
-      message: "Still processing on Shimozo — taking longer than expected. Check the panel's activity log, then hit Refresh on this list.",
+      message: `Still processing on ${provider} — taking longer than expected. Check the panel's activity log, then hit Refresh on this list.`,
       failed: unresolved, totalRecord: 0, validRecord: 0, invalidRecord: 0, timedOut: true,
     });
     setPhase("done");
@@ -2167,110 +2210,112 @@ function BulkAssignCourierModal({ shipmentIds, ordersById, onClose, onDone }: {
   const failedRows = result ? result.failed : [];
 
   return (
-    <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 50, padding: "20px" }}>
-      <div onClick={(e) => e.stopPropagation()} style={{ background: "#ffffff", border: `1px solid ${C.border}`, borderRadius: "12px", padding: "20px 24px", width: "600px", maxWidth: "95vw", maxHeight: "85vh", display: "flex", flexDirection: "column" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "6px" }}>
-          <div style={{ fontSize: "14px", fontWeight: 600, color: C.ink }}>Bulk Assign Courier — {remainingIds.length} order{remainingIds.length !== 1 ? "s" : ""}</div>
-          <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", fontSize: "16px", color: C.faint }}>×</button>
-        </div>
-        <div style={{ fontSize: "11px", color: C.faint, marginBottom: "12px" }}>
-          One courier applied to every selected order in a single request (webparex bulk-assign). Serviceable orders book immediately; non-serviceable ones stay listed here to retry with a different courier.
-        </div>
-
+    <Modal
+      width={620}
+      onClose={onClose}
+      title={<>Bulk Assign Courier — {remainingIds.length} order{remainingIds.length !== 1 ? "s" : ""}</>}
+      sub="One courier applied to every selected order in a single request (webparex bulk-assign). Serviceable orders book immediately; non-serviceable ones stay listed here to retry with a different courier."
+      footer={phase === "idle" ? (
+        <Button variant="primary" onClick={onProceed} disabled={!pickupWarehouseId || !selectedCourierId || submitting || remainingIds.length === 0}>
+          {submitting ? "Assigning…" : `Proceed — assign ${selectedCourier?.name ?? "courier"} to ${remainingIds.length} order${remainingIds.length !== 1 ? "s" : ""}`}
+        </Button>
+      ) : phase === "done" && result ? (
+        <>
+          {remainingIds.length > 0 && (
+            <Button variant="primary" onClick={retryRemaining}>Pick a different courier for the {remainingIds.length} remaining</Button>
+          )}
+          {remainingIds.length === 0 && <Button variant="primary" onClick={onClose}>Done</Button>}
+        </>
+      ) : undefined}
+    >
         {(phase === "submitting" || phase === "polling") && (
-          <div style={{ marginBottom: "16px" }}>
-            <div style={{ fontSize: "12px", fontWeight: 600, color: C.ink, marginBottom: "8px" }}>
-              {phase === "submitting" ? "Sending to Shimozo…" : "Assigning couriers… Shimozo is processing this batch (usually under a minute)."}
+          <div style={{ marginBottom: "8px" }}>
+            <div style={{ fontSize: "12.5px", fontWeight: 600, color: C.ink, marginBottom: "10px" }}>
+              {phase === "submitting" ? `Sending to ${provider}…` : `Assigning couriers… ${provider} is processing this batch (usually under a minute).`}
             </div>
-            <div className="indeterminate-bar-track"><div className="indeterminate-bar-fill" /></div>
+            <div className="ui-progress" />
             {phase === "polling" && (
-              <div style={{ fontSize: "10px", color: C.faint, marginTop: "6px" }}>
-                Shimozo only reports one result per batch, not per-order progress — this checks back every few seconds until it's ready.
+              <div style={{ fontSize: "11.5px", color: C.faint, marginTop: "8px" }}>
+                {provider} only reports one result per batch, not per-order progress — this checks back every few seconds until it&apos;s ready.
               </div>
             )}
           </div>
         )}
 
         {phase === "done" && result && (
-          <div style={{ marginBottom: "12px" }}>
+          <div>
             {!result.ok && (
-              <div style={{ fontSize: "12px", fontWeight: 600, color: "#dc2f4a", background: "rgba(220, 47, 74,0.08)", borderRadius: "6px", padding: "8px 10px", marginBottom: "8px" }}>
+              <UiNote kind="err" style={{ marginBottom: "10px" }}>
                 {result.message}
-              </div>
+              </UiNote>
             )}
             {result.ok && (
-              <div style={{ fontSize: "12px", fontWeight: 600, color: result.invalidRecord > 0 ? "#b45309" : "#0f9960", marginBottom: "6px" }}>
+              <UiNote kind={result.invalidRecord > 0 ? "warn" : "ok"} style={{ marginBottom: "10px" }}>
                 {assignedCount} of {totalAttempted} assigned successfully{failedRows.length > 0 ? `, ${failedRows.length} failed:` : "."}
-              </div>
+              </UiNote>
             )}
             {failedRows.length > 0 && (
-              <div style={{ display: "flex", flexDirection: "column", gap: "3px", maxHeight: "160px", overflowY: "auto", marginBottom: "8px" }}>
-                {failedRows.map((row) => (
-                  <div key={row.shipmentId} style={{ fontSize: "11px", color: C.dim }}>
-                    <strong>{row.order ?? ordersById[row.shipmentId]?.order ?? row.shipmentId}</strong> — {row.reason}
+              <div style={{ border: "1px solid var(--border)", borderRadius: "9px", maxHeight: "180px", overflowY: "auto" }}>
+                {failedRows.map((row, i) => (
+                  <div key={row.shipmentId} style={{ fontSize: "12px", color: C.dim, padding: "8px 12px", borderTop: i ? "1px solid var(--divider)" : "none" }}>
+                    <strong style={{ color: C.ink }}>{row.order ?? ordersById[row.shipmentId]?.order ?? row.shipmentId}</strong> — {row.reason}
                   </div>
                 ))}
               </div>
-            )}
-            {remainingIds.length > 0 && (
-              <button onClick={retryRemaining} style={btn(true)}>Pick a different courier for the {remainingIds.length} remaining</button>
             )}
           </div>
         )}
 
         {phase === "idle" && (
           <>
-            <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", marginBottom: "10px" }}>
+            <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", marginBottom: "8px" }}>
               <label style={{ display: "block", flex: 1, minWidth: "200px" }}>
-                <span style={{ fontSize: "11px", color: C.faint, fontWeight: 600, display: "block", marginBottom: "4px" }}>Pickup warehouse</span>
+                <span className="ui-label" style={{ display: "block", marginBottom: "5px" }}>Pickup warehouse</span>
                 <select value={pickupWarehouseId} onChange={(e) => setPickupWarehouseId(e.target.value)} style={inputStyle}>
                   <option value="">Select…</option>
                   {warehouses.map((w) => <option key={w.shipmozoId} value={w.shipmozoId}>{w.addressTitle} ({w.pincode}){w.isDefault ? " — default" : ""}</option>)}
                 </select>
               </label>
               <label style={{ display: "block", flex: 1, minWidth: "200px" }}>
-                <span style={{ fontSize: "11px", color: C.faint, fontWeight: 600, display: "block", marginBottom: "4px" }}>RTO / return warehouse (optional)</span>
+                <span className="ui-label" style={{ display: "block", marginBottom: "5px" }}>RTO / return warehouse (optional)</span>
                 <select value={rtoWarehouseId} onChange={(e) => setRtoWarehouseId(e.target.value)} style={inputStyle}>
                   <option value="">Same as pickup</option>
                   {warehouses.map((w) => <option key={w.shipmozoId} value={w.shipmozoId}>{w.addressTitle} ({w.pincode})</option>)}
                 </select>
               </label>
             </div>
-            <div style={{ fontSize: "10px", color: C.faint, marginBottom: "12px" }}>
+            <div style={{ fontSize: "11.5px", color: C.faint, marginBottom: "14px" }}>
               Delhivery: if returns should land at a different address than pickup, set an RTO warehouse explicitly — it does not fall back on its own.
             </div>
 
-            <div style={{ fontSize: "11px", color: C.faint, fontWeight: 600, marginBottom: "6px" }}>Select courier partner:</div>
+            <div className="ui-label" style={{ marginBottom: "8px" }}>Select courier partner:</div>
             {loadingCouriers ? (
-              <div style={{ fontSize: "11px", color: C.faint }}>Loading courier catalog…</div>
+              <div style={{ fontSize: "12px", color: C.faint }}>Loading courier catalog…</div>
             ) : courierError ? (
-              <div style={{ fontSize: "11px", color: "#dc2f4a" }}>{courierError}</div>
+              <div style={{ fontSize: "12px", color: "var(--danger)" }}>{courierError}</div>
             ) : (
-              <div style={{ overflowY: "auto", flex: 1, display: "flex", flexDirection: "column", gap: "4px", marginBottom: "12px" }}>
-                {couriers.map((c) => (
-                  <label key={c.id} style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "11px", padding: "6px 8px", borderRadius: "5px", background: selectedCourierId === c.id ? "rgba(74, 84, 225,0.08)" : "transparent", cursor: "pointer" }}>
-                    <input type="radio" name="bulkCourier" checked={selectedCourierId === c.id} onChange={() => setSelectedCourierId(c.id)} />
-                    <span style={{ color: C.ink, flex: 1 }} title={`courier_company_service_type_id ${c.id}`}>{c.name}{c.message ? ` — ${c.message}` : ""}</span>
-                    <span style={{ color: C.faint, width: "70px" }}>{c.minWeight}</span>
-                    <span style={{ color: C.faint, width: "60px" }}>{c.courierType}</span>
-                  </label>
-                ))}
+              <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                {couriers.map((c) => {
+                  const sel = selectedCourierId === c.id;
+                  return (
+                    <label key={c.id} style={{ display: "flex", alignItems: "center", gap: "10px", fontSize: "12.5px", minHeight: "40px", padding: "6px 12px", borderRadius: "9px", border: `1px solid ${sel ? "var(--accent)" : "var(--border)"}`, background: sel ? "var(--accent-soft)" : "var(--surface)", cursor: "pointer" }}>
+                      <input type="radio" name="bulkCourier" checked={sel} onChange={() => setSelectedCourierId(c.id)} />
+                      <span style={{ color: C.ink, flex: 1, fontWeight: sel ? 600 : 500 }} title={`courier_company_service_type_id ${c.id}`}>{c.name}{c.message ? ` — ${c.message}` : ""}</span>
+                      <span style={{ color: C.faint, width: "70px" }}>{c.minWeight}</span>
+                      <span style={{ width: "70px" }}>{c.courierType && <Pill tone="neutral">{c.courierType}</Pill>}</span>
+                    </label>
+                  );
+                })}
               </div>
             )}
-
-            <button onClick={onProceed} disabled={!pickupWarehouseId || !selectedCourierId || submitting || remainingIds.length === 0} style={btn(!!pickupWarehouseId && !!selectedCourierId && !submitting)}>
-              {submitting ? "Assigning…" : `Proceed — assign ${selectedCourier?.name ?? "courier"} to ${remainingIds.length} order${remainingIds.length !== 1 ? "s" : ""}`}
-            </button>
           </>
         )}
-
-        {phase === "done" && result && remainingIds.length === 0 && <div style={{ marginTop: "10px" }}><button onClick={onClose} style={btn(true)}>Done</button></div>}
-      </div>
-    </div>
+    </Modal>
   );
 }
 
 function ConfirmedShipmentTab() {
+  const provider = useCourierProvider();
   const [orders, setOrders] = useState<ConfirmedOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [wallet, setWallet] = useState<{ balance: number; totalCredit: number; totalDebit: number } | null>(null);
@@ -2378,7 +2423,7 @@ function ConfirmedShipmentTab() {
       else if (d.error) setShipMsg({ kind: "err", text: d.message ?? d.error });
       else {
         const secs = (d.elapsedMs / 1000).toFixed(1);
-        setShipMsg({ kind: "ok", text: `Synced ${d.synced}, skipped ${d.skippedTerminal} (delivered/cancelled), ${d.notFound} not in Shimozo yet${d.failed ? `, ${d.failed} failed` : ""} — ${d.apiCalls} calls, ${secs}s` });
+        setShipMsg({ kind: "ok", text: `Synced ${d.synced}, skipped ${d.skippedTerminal} (delivered/cancelled), ${d.notFound} not in ${provider} yet${d.failed ? `, ${d.failed} failed` : ""} — ${d.apiCalls} calls, ${secs}s` });
         await load();
       }
     } finally {
@@ -2388,33 +2433,37 @@ function ConfirmedShipmentTab() {
 
   return (
     <>
-      <div style={{ background: "#f1eeff", border: `1px solid #d6dbe6`, borderRadius: "8px", padding: "10px 14px", marginBottom: "14px", fontSize: "12px", color: "#7c3aed" }}>
-        Orders confirmed via Shopify tag COD_CONFIRMED, or 1st/2nd Call = Order Confirmed, that are already in Shimozo but have no courier assigned yet. Assign Courier books a real shipment against the documented v1 API — public/private key only, no dependency on the panel token.
-      </div>
+      <UiNote kind="info" style={{ marginBottom: "12px" }}>
+        Orders confirmed via Shopify tag <code>COD_CONFIRMED</code>, or 1st/2nd Call = Order Confirmed, that are already in {provider} but have no courier assigned yet. Assign Courier books a real shipment against the documented v1 API — public/private key only, no dependency on the panel token.
+      </UiNote>
 
       {shipMsg && <Note kind={shipMsg.kind}>{shipMsg.text}</Note>}
 
-      <div className="grid-stack-mobile" style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: "10px", marginBottom: "14px", alignItems: "center" }}>
-        <StatCard label="Shimozo Wallet Balance" value={wallet ? inr(wallet.balance) : "—"} color={wallet && wallet.balance < 500 ? "#dc2f4a" : "#0f9960"} />
-        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+      <div className="grid-stack-mobile" style={{ display: "grid", gridTemplateColumns: "minmax(220px, 320px) 1fr", gap: "12px", margin: "14px 0", alignItems: "center" }}>
+        <div className="stat-tile" style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "12px", padding: "14px 18px", boxShadow: `inset 3px 0 0 ${wallet && wallet.balance < 500 ? "#c8372d" : "#1a8a5c"}` }}>
+          <div className="stat-tile-label" style={{ fontSize: "12px", color: "var(--muted)", fontWeight: 500, marginBottom: "6px" }}>{provider} Wallet Balance</div>
+          <div className="stat-tile-value" style={{ fontFamily: "var(--font-display), var(--font-sans), sans-serif", fontSize: "24px", fontWeight: 800, letterSpacing: "-0.02em", color: "var(--ink)" }}>{wallet ? inr(wallet.balance) : "—"}</div>
+        </div>
+        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", justifyContent: "flex-end", alignItems: "center" }}>
           {selectedIds.length > 0 && (
             <>
-              <button onClick={() => setAssignIds(selectedIds)} style={btn(true)}>Assign Courier ({selectedIds.length} selected)</button>
-              <button onClick={() => setBulkAssignIds(selectedIds)} style={btn(true)}>Bulk Assign Courier ({selectedIds.length} selected)</button>
+              <Button variant="primary" onClick={() => setAssignIds(selectedIds)}>Assign Courier ({selectedIds.length} selected)</Button>
+              <Button variant="secondary" onClick={() => setBulkAssignIds(selectedIds)}>Bulk Assign Courier ({selectedIds.length} selected)</Button>
+              <span aria-hidden style={{ width: "1px", height: "24px", background: "var(--border)", margin: "0 4px" }} />
             </>
           )}
-          <button onClick={syncShimozo} disabled={syncingShimozo} style={btn(!syncingShimozo)}>{syncingShimozo ? "Syncing…" : "Sync Shimozo"}</button>
-          <button onClick={load} disabled={loading} style={btn(!loading)}>{loading ? "Loading…" : "Refresh"}</button>
+          <Button variant="ghost" onClick={syncShimozo} disabled={syncingShimozo}>{syncingShimozo ? "Syncing…" : `Sync ${provider}`}</Button>
+          <Button variant="ghost" onClick={load} disabled={loading}>{loading ? "Loading…" : "Refresh"}</Button>
         </div>
       </div>
 
-      <div style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: "12px", overflow: "hidden" }}>
-        <div style={{ padding: "14px 18px", borderBottom: `1px solid ${C.border}`, display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
-          <span style={{ fontSize: "13px", fontWeight: 600, color: C.ink }}>Confirmed &amp; Unshipped</span>
+      <div className="ui-card" style={{ overflow: "hidden" }}>
+        <div className="ui-card-head">
+          <span className="ui-card-title">Confirmed &amp; Unshipped</span>
           <div style={{ position: "relative" }}>
-            <input value={globalSearch} onChange={(e) => setGlobalSearch(e.target.value)} placeholder="Search name, mobile, order…" style={{ ...inputStyle, width: "240px", padding: "7px 26px 7px 10px" }} />
+            <input value={globalSearch} onChange={(e) => setGlobalSearch(e.target.value)} placeholder="Search name, mobile, order…" aria-label="Search confirmed orders" style={{ ...inputStyle, width: "260px", maxWidth: "100%", height: "32px", borderRadius: "7px", fontSize: "12.5px", padding: "0 28px 0 10px" }} />
             {globalSearch && (
-              <button onClick={() => setGlobalSearch("")} title="Clear search" style={{ position: "absolute", right: "6px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: C.faint, cursor: "pointer", fontSize: "13px" }}>✕</button>
+              <button onClick={() => setGlobalSearch("")} title="Clear search" aria-label="Clear search" style={{ position: "absolute", right: "4px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: C.faint, cursor: "pointer", fontSize: "13px", width: "24px", height: "24px" }}>✕</button>
             )}
           </div>
         </div>
@@ -2424,15 +2473,15 @@ function ConfirmedShipmentTab() {
           <div style={{ padding: "32px", textAlign: "center", color: C.faint }}>{orders.length === 0 ? "No confirmed, unshipped orders right now." : "No orders match the current filters."}</div>
         ) : (
           <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px" }}>
+            <table className="ui-dt">
               <thead>
-                <tr style={{ borderBottom: `1px solid ${C.border}` }}>
-                  <th style={{ padding: "10px 12px" }}><input type="checkbox" checked={allShownSelected} onChange={toggleSelectAll} /></th>
+                <tr>
+                  <th style={{ width: "36px" }}><input type="checkbox" checked={allShownSelected} onChange={toggleSelectAll} aria-label="Select all shown" /></th>
                   {["Order", "Customer", "Mobile", "Items", "Type", "Order Value", "Pincode", "Action"].map((h) => (
-                    <th key={h} style={{ padding: "10px 12px", textAlign: "left", color: C.faint, fontWeight: 600, whiteSpace: "nowrap" }}>{h}</th>
+                    <th key={h} className={h === "Order Value" ? "num" : undefined}>{h}</th>
                   ))}
                 </tr>
-                <tr style={{ borderBottom: `1px solid ${C.border}`, background: "rgba(74, 84, 225,0.04)" }}>
+                <tr className="ui-dt-filters">
                   <td />
                   <td style={{ padding: "6px 12px" }}><TextColumnFilter value={fOrderText} onChange={setFOrderText} placeholder="Filter…" /></td>
                   <td style={{ padding: "6px 12px" }}><TextColumnFilter value={fCustomerText} onChange={setFCustomerText} placeholder="Filter…" /></td>
@@ -2446,14 +2495,14 @@ function ConfirmedShipmentTab() {
                 {filtered.map((o) => {
                   const totalQty = o.lineItems.reduce((sum, li) => sum + li.quantity, 0);
                   return (
-                  <tr key={o.id} style={{ borderBottom: `1px solid ${C.border}` }}>
-                    <td style={{ padding: "11px 12px" }}><input type="checkbox" checked={selected.has(o.id)} onChange={() => toggleSelect(o.id)} /></td>
+                  <tr key={o.id} className={selected.has(o.id) ? "selected" : undefined}>
+                    <td style={{ padding: "11px 12px" }}><input type="checkbox" checked={selected.has(o.id)} onChange={() => toggleSelect(o.id)} aria-label={`Select ${o.order ?? o.id}`} /></td>
                     <td style={{ padding: "11px 12px", color: C.ink, fontWeight: 600 }}>{o.order ?? "—"}</td>
                     <td style={{ padding: "11px 12px", color: C.dim }}>{o.customerName ?? "—"}</td>
                     <td style={{ padding: "11px 12px" }}>
-                      <div style={{ color: C.dim, fontFamily: "monospace", fontSize: "11px" }}>{o.customerPhone ?? "—"}</div>
+                      <div className="ui-mono" style={{ color: C.dim, whiteSpace: "nowrap" }}>{o.customerPhone ?? "—"}</div>
                       {totalQty > 0 && (
-                        <span style={{ display: "inline-block", marginTop: "3px", fontSize: "9px", fontWeight: 600, padding: "1px 6px", borderRadius: "8px", background: "rgba(100,116,139,0.12)", color: C.faint }}>
+                        <span style={{ display: "inline-block", marginTop: "3px", fontSize: "10.5px", fontWeight: 600, padding: "1px 6px", borderRadius: "999px", background: "var(--neutral-bg)", color: C.faint }}>
                           {totalQty} {totalQty === 1 ? "item" : "items"}
                         </span>
                       )}
@@ -2461,19 +2510,17 @@ function ConfirmedShipmentTab() {
                     <td style={{ padding: "11px 12px" }}><ItemsCell items={o.lineItems} /></td>
                     <td style={{ padding: "11px 12px" }}>
                       {o.paymentType && (
-                        <span style={{ fontSize: "10px", fontWeight: 600, padding: "2px 7px", borderRadius: "10px",
-                          background: o.paymentType === "COD" ? "rgba(245,158,11,0.15)" : "rgba(74, 84, 225,0.15)",
-                          color: o.paymentType === "COD" ? "#b45309" : "#6366f1" }}>
+                        <Pill tone={o.paymentType === "COD" ? "warning" : "info"}>
                           {paymentTypeLabel(o.paymentType, o.orderTags)}
-                        </span>
+                        </Pill>
                       )}
                     </td>
-                    <td style={{ padding: "11px 12px", color: C.ink }}>{inr(o.orderValue)}</td>
-                    <td style={{ padding: "11px 12px", color: C.dim, fontFamily: "monospace", fontSize: "11px" }}>{o.consigneePinCode ?? "—"}</td>
+                    <td className="num" style={{ padding: "11px 12px", color: C.ink, whiteSpace: "nowrap" }}>{inr(o.orderValue)}</td>
+                    <td className="ui-mono" style={{ padding: "11px 12px", color: C.dim }}>{o.consigneePinCode ?? "—"}</td>
                     <td style={{ padding: "11px 12px" }}>
-                      <button onClick={() => setAssignIds([o.id])} style={{ ...menuItem, width: "auto", display: "inline-block", border: `1px solid ${C.border}`, borderRadius: "6px", padding: "4px 10px", color: "#4a54e1" }}>
+                      <Button size="sm" variant="secondary" onClick={() => setAssignIds([o.id])}>
                         Assign Courier
-                      </button>
+                      </Button>
                     </td>
                   </tr>
                   );
@@ -2500,6 +2547,7 @@ function ConfirmedShipmentTab() {
 /* ─────────────────────────── Create Order ─────────────────────────── */
 
 function CreateOrderTab() {
+  const provider = useCourierProvider();
   const [f, setF] = useState({
     order_id: "", shopify_order_name: "", order_date: new Date().toISOString().slice(0, 10),
     consignee_name: "", consignee_phone: "", consignee_email: "",
@@ -2581,7 +2629,7 @@ function CreateOrderTab() {
           <Field label="Height (cm) *" value={f.height} onChange={(e) => set("height", e.target.value)} />
         </div>
         <div style={{ marginTop: "14px", display: "flex", alignItems: "center", gap: "12px" }}>
-          <button onClick={submit} disabled={busy || !f.order_id} style={btn(!busy && !!f.order_id)}>{busy ? "Pushing…" : "Push Order to Shipmozo"}</button>
+          <button onClick={submit} disabled={busy || !f.order_id} style={btn(!busy && !!f.order_id)}>{busy ? "Pushing…" : `Push Order to ${provider}`}</button>
         </div>
         {msg && <Note kind={msg.kind}>{msg.text}</Note>}
       </Card>
@@ -2782,6 +2830,7 @@ interface RtoRow {
 }
 
 function RTOTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
+  const provider = useCourierProvider();
   const [reasons, setReasons] = useState<{ id: number; title: string }[]>([]);
   const [f, setF] = useState({
     order_id: "", order_date: new Date().toISOString().slice(0, 10),
@@ -2906,7 +2955,7 @@ function RTOTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
         }
       >
         <div style={{ fontSize: "11px", color: C.faint }}>
-          RTO set = Shimozo wallet passbook &quot;Order RTO amount Deducted&quot; rows (net of refunds, deduped by order, earliest txnDate) — same rule as P&amp;L&apos;s RTO Deductions, so this Total ties to P&amp;L exactly for the same range. Dated by passbook RTO date (day the RTO was charged/initiated) — matches P&amp;L, not the return&apos;s last status update. Driven by the date range set at the top of Shipping. The passbook itself carries no reason — the Reason column is enriched from courier tracking scans (same refusal/cancellation phrase-matching as NDR Comments): a matched phrase shows directly, otherwise &quot;Check&quot; — hover either to read the full scan timeline. The reason FILTER above still only covers orders manually logged via &quot;Push Return Order&quot; below (rare for ordinary RTOs).
+          RTO set = {provider} wallet passbook &quot;Order RTO amount Deducted&quot; rows (net of refunds, deduped by order, earliest txnDate) — same rule as P&amp;L&apos;s RTO Deductions, so this Total ties to P&amp;L exactly for the same range. Dated by passbook RTO date (day the RTO was charged/initiated) — matches P&amp;L, not the return&apos;s last status update. Driven by the date range set at the top of Shipping. The passbook itself carries no reason — the Reason column is enriched from courier tracking scans (same refusal/cancellation phrase-matching as NDR Comments): a matched phrase shows directly, otherwise &quot;Check&quot; — hover either to read the full scan timeline. The reason FILTER above still only covers orders manually logged via &quot;Push Return Order&quot; below (rare for ordinary RTOs).
         </div>
       </Card>
 
@@ -2918,7 +2967,7 @@ function RTOTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
       </div>
       {otherCount > 0 && (
         <div style={{ marginBottom: "18px" }}>
-          <Note kind="warn">{otherCount} RTO order{otherCount !== 1 ? "s" : ""} in this set have a local status this tab doesn&apos;t recognize (not &quot;rto&quot; — often means the local Shipment sync hasn&apos;t caught up yet). Still counted in Total RTO, just not in the two buckets above — run Sync Shimozo on the Shipments tab to resolve.</Note>
+          <Note kind="warn">{otherCount} RTO order{otherCount !== 1 ? "s" : ""} in this set have a local status this tab doesn&apos;t recognize (not &quot;rto&quot; — often means the local Shipment sync hasn&apos;t caught up yet). Still counted in Total RTO, just not in the two buckets above — run Sync {provider} on the Shipments tab to resolve.</Note>
         </div>
       )}
       {listErr && <div style={{ marginBottom: "18px" }}><Note kind="err">{listErr}</Note></div>}
@@ -3058,6 +3107,7 @@ function parseRemittanceDate(raw: string): string {
 }
 
 function CodRemittanceTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
+  const provider = useCourierProvider();
   const [batches, setBatches] = useState<RemittanceBatch[]>([]);
   const [loading, setLoading] = useState(true);
   const [balance, setBalance] = useState<CodBalance | null>(null);
@@ -3120,7 +3170,7 @@ function CodRemittanceTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: stri
       {err && <Note kind="err">{err}</Note>}
 
       <div style={{ background: "#f1eeff", border: `1px solid #d6dbe6`, borderRadius: "8px", padding: "10px 14px", marginBottom: "14px", fontSize: "12px", color: "#7c3aed" }}>
-        NDR (Non-Delivery Report) actions are not available via Shipmozo API — manage them directly in the Shipmozo panel.
+        NDR (Non-Delivery Report) actions are not available via {provider} API — manage them directly in the {provider} panel.
       </div>
 
       <div style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: "12px", overflow: "hidden" }}>
@@ -3596,6 +3646,7 @@ const RISKY_REPLY_RE = /\bRTO\b|authoriz|reattempt|cancel/i;
 // an AI-drafted suggestion (draft-and-approve only — see ai-ticket-draft.ts);
 // nothing from the AI ever posts without the user's explicit Send click.
 function TicketChatModal({ ticketId, orderLabel, onClose, title = "Reattempt Ticket" }: { ticketId: string; orderLabel: string | null; onClose: () => void; title?: string }) {
+  const provider = useCourierProvider();
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
   const [conv, setConv] = useState<NdrTicketConversation | null>(null);
@@ -3733,7 +3784,7 @@ function TicketChatModal({ ticketId, orderLabel, onClose, title = "Reattempt Tic
                   <div style={{ background: mine ? "rgba(74, 84, 225,0.18)" : "rgba(136,136,170,0.12)", border: `1px solid ${mine ? "#4f46e544" : C.border}`, borderRadius: "10px", padding: "8px 10px" }}>
                     <div style={{ fontSize: "11px", color: C.ink, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{m.text}</div>
                   </div>
-                  <div style={{ fontSize: "10px", color: C.faint, marginTop: "2px", textAlign: mine ? "right" : "left" }}>{mine ? "You" : "Shipmozo"} · {m.createdAt ?? ""}</div>
+                  <div style={{ fontSize: "10px", color: C.faint, marginTop: "2px", textAlign: mine ? "right" : "left" }}>{mine ? "You" : provider} · {m.createdAt ?? ""}</div>
                 </div>
               );
             })
@@ -4124,6 +4175,7 @@ function AutoReplyRulesModal({ onClose }: { onClose: () => void }) {
 }
 
 function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
+  const provider = useCourierProvider();
   const [orders, setOrders] = useState<NdrOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
@@ -4387,7 +4439,7 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
     }
     const notes = window.prompt("Comment for the reattempt ticket:", "Please arrange urgent delivery");
     if (notes === null) return; // cancelled
-    if (!window.confirm(`Raise a real "Reattempt shipment" support ticket for ${o.order ?? o.id} on the Shipmozo panel? This is a live action, not a local note.`)) return;
+    if (!window.confirm(`Raise a real "Reattempt shipment" support ticket for ${o.order ?? o.id} on the ${provider} panel? This is a live action, not a local note.`)) return;
     reattempt(o, notes || undefined);
   };
 
@@ -4421,7 +4473,7 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
       {autoReplyOpen && <AutoReplyRulesModal onClose={() => { setAutoReplyOpen(false); loadFlags(); }} />}
 
       <div style={{ background: "#f1eeff", border: `1px solid #d6dbe6`, borderRadius: "8px", padding: "10px 14px", marginBottom: "14px", fontSize: "12px", color: "#7c3aed" }}>
-        NDR list is pulled from the real Shipmozo panel endpoint (the same multi-condition filter the panel UI itself uses) — uses the date range set above. Reattempt raises a real support ticket (category: Reattempt shipment) with an urgent-delivery request — already-open tickets are detected and skipped, not duplicated; clicking Reattempt on an order that already has one opens its conversation instead. Mark RTO still records locally only (no confirmed RTO ticket category yet).
+        NDR list is pulled from the real {provider} panel endpoint (the same multi-condition filter the panel UI itself uses) — uses the date range set above. Reattempt raises a real support ticket (category: Reattempt shipment) with an urgent-delivery request — already-open tickets are detected and skipped, not duplicated; clicking Reattempt on an order that already has one opens its conversation instead. Mark RTO still records locally only (no confirmed RTO ticket category yet).
       </div>
 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px", flexWrap: "wrap", gap: "10px" }}>
@@ -4504,7 +4556,7 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "12px" }}>
               <thead>
                 <tr style={{ borderBottom: `1px solid ${C.border}` }}>
-                  {["Order", "Customer", "AWB", "Courier", "Status", "Type", "Cost", "NDR Comments", ...(aiCallingAvailable ? ["Attempts"] : []), "Shipmozo ID", "Est. Delivery", "Synced", "NDR Actions"].map((h) => (
+                  {["Order", "Customer", "AWB", "Courier", "Status", "Type", "Cost", "NDR Comments", ...(aiCallingAvailable ? ["Attempts"] : []), `${provider} ID`, "Est. Delivery", "Synced", "NDR Actions"].map((h) => (
                     <th key={h} style={{ padding: "10px 12px", textAlign: "left", color: C.faint, fontWeight: 600, whiteSpace: "nowrap" }}>{h}</th>
                   ))}
                 </tr>
@@ -4621,6 +4673,7 @@ interface OfdOrder {
 }
 
 function OutForDeliveryTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
+  const provider = useCourierProvider();
   const [orders, setOrders] = useState<OfdOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
@@ -4691,7 +4744,7 @@ function OutForDeliveryTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: str
       {chatTicket && <TicketChatModal ticketId={chatTicket.id} orderLabel={chatTicket.order} onClose={() => setChatTicket(null)} title="Ticket" />}
 
       <div style={{ background: "#f1eeff", border: `1px solid #d6dbe6`, borderRadius: "8px", padding: "10px 14px", marginBottom: "14px", fontSize: "12px", color: "#7c3aed" }}>
-        Monitoring list pulled from the real Shipmozo panel endpoint (same architecture as NDR) — orders currently out for delivery, uses the date range set above. Read-only: no call/NDR/cancel actions here, just visibility plus any existing support ticket.
+        Monitoring list pulled from the real {provider} panel endpoint (same architecture as NDR) — orders currently out for delivery, uses the date range set above. Read-only: no call/NDR/cancel actions here, just visibility plus any existing support ticket.
       </div>
 
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px", flexWrap: "wrap", gap: "10px" }}>
@@ -5238,6 +5291,7 @@ function OrderManagementSection({
   notPrintedCount: number;
   printedCount: number;
 }) {
+  const provider = useCourierProvider();
   const [msg, setMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [openMenuId, setOpenMenuId] = useState<number | null>(null);
   const [busyAction, setBusyAction] = useState<Record<number, string | null>>({});
@@ -5364,8 +5418,8 @@ function OrderManagementSection({
   const doCancel = async (row: ManagedOrderRow, cancelChannelOrder: boolean) => {
     setOpenMenuId(null);
     const wording = cancelChannelOrder
-      ? `Cancel Order — cancels the Shimozo shipment AND the Shopify order for ${row.shopifyOrderName ?? row.id}. This can't be undone. Continue?`
-      : `Cancel Shipment — cancels the Shimozo shipment only (Shopify order stays live) for ${row.shopifyOrderName ?? row.id}. This can't be undone. Continue?`;
+      ? `Cancel Order — cancels the ${provider} shipment AND the Shopify order for ${row.shopifyOrderName ?? row.id}. This can't be undone. Continue?`
+      : `Cancel Shipment — cancels the ${provider} shipment only (Shopify order stays live) for ${row.shopifyOrderName ?? row.id}. This can't be undone. Continue?`;
     if (!window.confirm(wording)) return;
     setRowBusy(row.id, cancelChannelOrder ? "cancel-order" : "cancel-shipment");
     setMsg(null);
@@ -5404,7 +5458,7 @@ function OrderManagementSection({
   return (
     <div style={{ marginTop: "24px" }}>
       <div style={{ background: "#f1eeff", border: `1px solid #d6dbe6`, borderRadius: "8px", padding: "10px 14px", marginBottom: "14px", fontSize: "12px", color: "#7c3aed" }}>
-        Order management — pickup-scheduled orders for this date range, with the same per-order actions as Shimozo&apos;s own pickup/manifest section. This list reads from the database (kept fresh by a background sync every ~5min) — it does not call the panel on page load. Click Refresh for a live pull right now. Per-order actions below still hit the panel directly and refresh only the affected row.
+        Order management — pickup-scheduled orders for this date range, with the same per-order actions as {provider}&apos;s own pickup/manifest section. This list reads from the database (kept fresh by a background sync every ~5min) — it does not call the panel on page load. Click Refresh for a live pull right now. Per-order actions below still hit the panel directly and refresh only the affected row.
       </div>
       {msg && <Note kind={msg.kind}>{msg.text}</Note>}
       {err && <Note kind="err">{err}</Note>}
@@ -5775,6 +5829,7 @@ function GranularityToggle({ value, onChange }: { value: Granularity; onChange: 
 }
 
 function CostTrendChart({ metrics }: { metrics: ReportData["costMetrics"] }) {
+  const provider = useCourierProvider();
   const hasAny = metrics.trend.some((p) => p.avgCost !== null);
   return (
     <div style={{ background: C.bg, border: `1px solid ${C.border}`, borderRadius: "12px", overflow: "hidden", marginBottom: "18px" }}>
@@ -5782,7 +5837,7 @@ function CostTrendChart({ metrics }: { metrics: ReportData["costMetrics"] }) {
         <div>
           <div style={{ fontSize: "13px", fontWeight: 600, color: C.ink }}>Average Shipping Cost</div>
           <div style={{ fontSize: "11px", color: C.faint, marginTop: "2px" }}>
-            Real Shimozo wallet deductions (forward + RTO shipping charges) — same source as P&amp;L&apos;s Shimozo Wallet Deduction. Grouped by transaction date (the day the deduction posted), not ship/order date.
+            Real {provider} wallet deductions (forward + RTO shipping charges) — same source as P&amp;L&apos;s {provider} Wallet Deduction. Grouped by transaction date (the day the deduction posted), not ship/order date.
           </div>
         </div>
         <div style={{ textAlign: "right" }}>
@@ -5890,6 +5945,7 @@ function DeliveryTimeTrendChart({ metrics }: { metrics: ReportData["deliveryTime
 }
 
 function ReportTab() {
+  const provider = useCourierProvider();
   const today = todayIST();
   // 30d, not calendar "This Month" — on day 1-2 of a month, a
   // month-to-date default showed almost no data and looked broken (found
@@ -5923,7 +5979,7 @@ function ReportTab() {
   return (
     <>
       <div style={{ background: "#f1eeff", border: `1px solid #d6dbe6`, borderRadius: "8px", padding: "10px 14px", marginBottom: "14px", fontSize: "12px", color: "#7c3aed" }}>
-        Computed entirely from local data — grouped SQL aggregation over already-synced shipments, no live Shimozo calls. Date filter is on order date (when the order was placed).
+        Computed entirely from local data — grouped SQL aggregation over already-synced shipments, no live {provider} calls. Date filter is on order date (when the order was placed).
       </div>
 
       <div style={{ marginBottom: "18px" }}>
