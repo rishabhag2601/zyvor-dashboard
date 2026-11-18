@@ -337,7 +337,7 @@ export default function AiCallingPage() {
   };
 
   return (
-    <div style={{ padding: "28px", maxWidth: "1200px", margin: "0 auto" }}>
+    <div style={{ padding: "28px 32px", maxWidth: "1200px", margin: "0 auto" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "12px", marginBottom: "8px" }}>
         <div>
           <h1 style={{ fontSize: "24px", fontWeight: 800, color: C.ink, margin: 0 }}>AI Calling</h1>

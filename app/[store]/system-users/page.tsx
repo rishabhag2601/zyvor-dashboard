@@ -198,7 +198,7 @@ export default function SystemUsersPage() {
   }
 
   return (
-    <div style={{ padding: "24px 20px", maxWidth: "1100px", margin: "0 auto" }}>
+    <div style={{ padding: "28px 32px", maxWidth: "1100px", margin: "0 auto" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "18px", flexWrap: "wrap", gap: "10px" }}>
         <div>
           <h1 style={{ fontSize: "24px", fontWeight: 800, color: "#101a33", margin: 0 }}>System Users</h1>

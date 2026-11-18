@@ -61,7 +61,7 @@ function CustomerSupport() {
   );
 
   return (
-    <div style={{ maxWidth: "1280px", margin: "0 auto", padding: "16px", display: "flex", flexDirection: "column", gap: "12px" }}>
+    <div style={{ maxWidth: "1280px", margin: "0 auto", padding: "28px 32px", display: "flex", flexDirection: "column", gap: "16px" }}>
       <h1 style={{ fontSize: "20px", fontWeight: 800, color: "#101a33", margin: 0, fontFamily: "var(--font-display)" }}>Customer Support</h1>
       <div style={{ display: "flex", gap: "4px", borderBottom: "1px solid #e6e9f1" }}>
         {tabBtn("email", "Email")}

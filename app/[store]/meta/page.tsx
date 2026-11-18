@@ -663,7 +663,7 @@ export default function MetaPage() {
   }
 
   return (
-    <div style={{ padding: "24px 28px", maxWidth: "1400px", margin: "0 auto" }}>
+    <div style={{ padding: "28px 32px", maxWidth: "1400px", margin: "0 auto" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "24px", flexWrap: "wrap", gap: "12px" }}>
         <div>
           <h1 style={{ fontSize: "24px", fontWeight: 800, color: "#101a33", margin: 0 }}>Meta Ads Deep Dive</h1>

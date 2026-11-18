@@ -571,6 +571,8 @@ main.main-content h1 {
   letter-spacing: -0.02em !important;
   color: var(--ink) !important;
 }
+/* Titles that sit on a dark hero keep their light text (AI Agents). */
+main.main-content [class*="heroTitle"] h1 { color: #f4f5f7 !important; font-size: 24px !important; }
 main.main-content h2, main.main-content h3,
 main.main-content [style*="font-weight: 800"],
 main.main-content [style*="font-weight:800"],
@@ -596,8 +598,8 @@ main.main-content thead th {
   background: var(--surface-subtle) !important;
 }
 main.main-content thead td { background: var(--surface-subtle); }
-main.main-content table th:first-child, main.main-content table td:first-child { padding-left: 16px !important; }
-main.main-content table th:last-child, main.main-content table td:last-child { padding-right: 16px !important; }
+main.main-content table:not(.ui-pop-table) > * > tr > th:first-child, main.main-content table:not(.ui-pop-table) > * > tr > td:first-child { padding-left: 16px !important; }
+main.main-content table:not(.ui-pop-table) > * > tr > th:last-child, main.main-content table:not(.ui-pop-table) > * > tr > td:last-child { padding-right: 16px !important; }
 main.main-content tbody tr[style*="solid"] { border-bottom-color: var(--divider) !important; }
 main.main-content tbody tr:hover { background: rgba(196, 149, 63, 0.05); }
 main.main-content .recharts-tooltip-cursor { fill: rgba(28, 31, 36, 0.05); }

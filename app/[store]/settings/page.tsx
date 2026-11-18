@@ -327,7 +327,7 @@ export default function SettingsPage() {
   if (loading) return <div style={{ padding: "40px 28px", color: "#8a94aa" }}>Loading settings…</div>;
 
   return (
-    <div style={{ padding: "24px 28px", maxWidth: "1000px", margin: "0 auto" }}>
+    <div style={{ padding: "28px 32px", maxWidth: "1000px", margin: "0 auto" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "24px" }}>
         <div>
           <h1 style={{ fontSize: "24px", fontWeight: 800, color: "#101a33", margin: 0 }}>

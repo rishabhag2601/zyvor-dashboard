@@ -4,6 +4,7 @@ import { ComposedChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip, Respons
 import DateRangePicker from "@/app/components/DateRangePicker";
 import StatTile from "@/app/components/StatTile";
 import type { Diagnosis, DiagnosisDay, DiagnosisProduct, DiagnosisOrder, PaymentKind } from "@/lib/diagnosis";
+import { useCourierProvider } from "@/app/components/ui";
 
 // Diagnosis (2026-10-22): everything about one product, to decide whether to
 // keep pushing it. Data: /api/diagnosis (lib/diagnosis.ts has the rules).
@@ -190,11 +191,12 @@ function Verdict({ d }: { d: Diagnosis }) {
 // ── Profit statement ────────────────────────────────────────────────────────
 
 function Statement({ d }: { d: Diagnosis }) {
+  const provider = useCourierProvider();
   const t = d.totals, a = d.assumptions;
   const rows: { label: string; value: number; note?: string; strong?: boolean; sign?: -1 | 1 }[] = [
     { label: "Revenue (delivered orders)", value: t.revenue, note: `${t.delivered} orders`, sign: 1 },
     { label: "Product + packaging", value: -t.productCost, note: d.product.unitCost !== null ? `₹${d.product.unitCost} + ₹${d.product.packaging} per unit` : "no cost set in Settings" },
-    { label: "Shipping (Shipmozo passbook)", value: -t.shipping, note: t.avgShippingPerShipped !== null ? `avg ${full(t.avgShippingPerShipped)} per finished order` : undefined },
+    { label: `Shipping (${provider} passbook)`, value: -t.shipping, note: t.avgShippingPerShipped !== null ? `avg ${full(t.avgShippingPerShipped)} per finished order` : undefined },
     { label: `GST ${(a.gstRate * 100).toFixed(0)}%`, value: -t.gst },
     { label: `Transaction fee ${(a.txnFeeRate * 100).toFixed(1)}%`, value: -t.txnFee },
     { label: "Packaging lost on RTOs", value: -t.rtoPackaging, note: `₹${a.rtoPackaging} per RTO unit` },
@@ -536,6 +538,7 @@ function Orders({ orders }: { orders: DiagnosisOrder[] }) {
 // ── Page ────────────────────────────────────────────────────────────────────
 
 export default function DiagnosisPage() {
+  const provider = useCourierProvider();
   const [products, setProducts] = useState<DiagnosisProduct[]>([]);
   const [productsError, setProductsError] = useState<string | null>(null);
   const [key, setKey] = useState<string | null>(null);
@@ -588,7 +591,7 @@ export default function DiagnosisPage() {
   const couriers = useMemo(() => (data?.couriers ?? []).map((c) => ({ name: c.courier, total: c.shipped, delivered: c.delivered, rto: c.rto, rtoRate: c.rtoRate })), [data]);
 
   return (
-    <div style={{ padding: "24px 28px", maxWidth: "1400px", margin: "0 auto" }}>
+    <div style={{ padding: "28px 32px", maxWidth: "1400px", margin: "0 auto" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "18px", flexWrap: "wrap", gap: "12px" }}>
         <div>
           <h1 style={{ fontSize: "24px", fontWeight: 800, color: C.ink, margin: 0 }}>Diagnosis</h1>
@@ -645,7 +648,7 @@ export default function DiagnosisPage() {
           <Orders orders={data.orders} />
 
           <p style={{ fontSize: "11px", color: C.faint, margin: 0, lineHeight: 1.6 }}>
-            How it is counted: revenue is delivered orders at what the customer paid. RTO comes from the Shipmozo passbook (or the shipment status when not charged yet); the product returns to stock and only packaging is lost. Shipping is the actual passbook charge per order. Ad spend is the chosen Meta ad sets, without GST on ads, like the P&amp;L page. Orders with other products count this product&apos;s share. Rent, salaries and apps are not included.
+            How it is counted: revenue is delivered orders at what the customer paid. RTO comes from the {provider} passbook (or the shipment status when not charged yet); the product returns to stock and only packaging is lost. Shipping is the actual passbook charge per order. Ad spend is the chosen Meta ad sets, without GST on ads, like the P&amp;L page. Orders with other products count this product&apos;s share. Rent, salaries and apps are not included.
           </p>
         </div>
       )}

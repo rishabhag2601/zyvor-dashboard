@@ -312,7 +312,7 @@ export default function AnalyticsPage() {
   const bestDelivery = [...products].filter((p) => p.deliveryRate !== null && p.delivered + p.returned >= 5).sort((a, b) => (b.deliveryRate ?? 0) - (a.deliveryRate ?? 0))[0];
 
   return (
-    <div style={{ padding: "24px 28px", maxWidth: "1400px", margin: "0 auto" }}>
+    <div style={{ padding: "28px 32px", maxWidth: "1400px", margin: "0 auto" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "20px", flexWrap: "wrap", gap: "12px" }}>
         <div>
           <h1 style={{ fontSize: "24px", fontWeight: 800, color: C.ink, margin: 0 }}>Analytics</h1>

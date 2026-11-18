@@ -15,7 +15,7 @@ export default function PromptNotesPage() {
 
   return (
     <div>
-      <div style={{ padding: "28px 28px 0", maxWidth: "980px", margin: "0 auto" }}>
+      <div style={{ padding: "28px 32px 0", maxWidth: "980px", margin: "0 auto" }}>
         <h1 style={{ fontSize: "24px", fontWeight: 800, color: "#101a33", margin: 0 }}>Prompt Notes</h1>
         <p style={{ fontSize: "12px", color: "#8a94aa", marginTop: "4px", marginBottom: "20px" }}>
           Generate optimised prompts, and keep a daily work-notes journal.

@@ -12,6 +12,7 @@ import DateRangePicker from "@/app/components/DateRangePicker";
 import type { ShopifyOrder, SalesAnalytics } from "@/lib/shopify";
 import type { DailyRow } from "@/lib/data";
 import { dailyPnl, rtoByDateFromPassbook } from "@/lib/pnlDaily";
+import { useCourierProvider } from "@/app/components/ui";
 
 interface Shipment {
   id: number;
@@ -175,6 +176,7 @@ const ShipmentList = memo(function ShipmentList({ shipments, onDelete }: { shipm
 });
 
 export default function PnLPage() {
+  const provider = useCourierProvider();
   const params = useParams<{ store: string }>();
   const store = isStoreId(params.store) ? params.store : "towish";
   const [orders, setOrders] = useState<ShopifyOrder[]>([]);
@@ -564,7 +566,7 @@ export default function PnLPage() {
   }
 
   return (
-    <div style={{ padding: "24px 28px", maxWidth: "1200px", margin: "0 auto" }}>
+    <div style={{ padding: "28px 32px", maxWidth: "1200px", margin: "0 auto" }}>
       {/* Header + Range Filter */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "20px", flexWrap: "wrap", gap: "12px" }}>
         <div>
@@ -593,7 +595,7 @@ export default function PnLPage() {
         {walletBalance && (
           <div className="grid-stack-mobile" style={{ background: "#ffffff", border: "1px solid #e6e9f1", borderRadius: "12px", overflow: "hidden", display: "grid", gridTemplateColumns: "repeat(3, 1fr)" }}>
             {[
-              { label: "Shipmozo Wallet Balance", value: walletBalance.balance, color: "#101a33" },
+              { label: `${provider} Wallet Balance`, value: walletBalance.balance, color: "#101a33" },
               { label: "Total Credit (lifetime)", value: walletBalance.totalCredit, color: "#0f9960" },
               { label: "Total Debit (lifetime)", value: walletBalance.totalDebit, color: "#dc2f4a" },
             ].map(({ label, value, color }, i) => (
@@ -660,7 +662,7 @@ export default function PnLPage() {
           <PnLRow label="Gross Profit after COGS" value={grossProfitAfterCOGS} bold separator />
 
           <SectionHeader title="Variable Operating Costs" />
-          <PnLRow label="Shimozo Wallet Deduction" value={-shimozoWalletDeductionInRange} indent={1} muted />
+          <PnLRow label={`${provider} Wallet Deduction`} value={-shimozoWalletDeductionInRange} indent={1} muted />
           <PnLRow label="Contribution Margin" value={contributionMargin} bold separator />
 
           <SectionHeader title="Transaction Fees & Refunds" />
@@ -729,7 +731,7 @@ export default function PnLPage() {
               {rtoRevenueReversalWarnings.length} RTO order{rtoRevenueReversalWarnings.length > 1 ? "s" : ""} using fallback ₹{RTO_FALLBACK_SELLING_PRICE} selling price (no linked order / no saved price)
             </div>
             <div style={{ fontSize: "11px", color: "#4a5670", marginTop: "4px" }}>
-              No linked Order row or Order.totalPrice is null/0 (typically Shimozo Custom-channel orders with no Shopify order behind them) — RTO Revenue Reversal uses a flat ₹{RTO_FALLBACK_SELLING_PRICE} estimate for these instead of ₹0. Listed so any new case can be checked.
+              No linked Order row or Order.totalPrice is null/0 (typically {provider} Custom-channel orders with no Shopify order behind them) — RTO Revenue Reversal uses a flat ₹{RTO_FALLBACK_SELLING_PRICE} estimate for these instead of ₹0. Listed so any new case can be checked.
             </div>
             <div style={{ marginTop: "8px", display: "flex", flexDirection: "column", gap: "3px" }}>
               {rtoRevenueReversalWarnings.slice(0, 8).map((w, i) => (
@@ -845,7 +847,7 @@ export default function PnLPage() {
         <div style={{ background: "#ffffff", border: "1px solid #e6e9f1", borderRadius: "12px", overflow: "hidden" }}>
           <div style={{ padding: "14px 18px", borderBottom: "1px solid #e6e9f1", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
             <div>
-              <div style={{ fontSize: "14px", fontWeight: 600, color: "#101a33" }}>Delivery Status (Shipmozo)</div>
+              <div style={{ fontSize: "14px", fontWeight: 600, color: "#101a33" }}>Delivery Status ({provider})</div>
               <div style={{ fontSize: "11px", color: "#8a94aa", marginTop: "2px" }}>
                 {totalTracked > 0 ? `${totalTracked} shipments tracked` : "No shipments tracked yet — add order IDs below"}
               </div>
@@ -859,7 +861,7 @@ export default function PnLPage() {
                 fontSize: "12px", cursor: syncing || totalTracked === 0 ? "not-allowed" : "pointer",
               }}
             >
-              {syncing ? "Syncing…" : "Sync from Shipmozo"}
+              {syncing ? "Syncing…" : `Sync from ${provider}`}
             </button>
           </div>
 
@@ -896,7 +898,7 @@ export default function PnLPage() {
             <input
               value={newOrderId}
               onChange={(e) => setNewOrderId(e.target.value)}
-              placeholder="Shipmozo Order ID"
+              placeholder={`${provider} Order ID`}
               style={{ flex: 2, padding: "7px 12px", borderRadius: "6px", border: "1px solid #d6dbe6", background: "#ffffff", color: "#101a33", fontSize: "12px" }}
             />
             <input

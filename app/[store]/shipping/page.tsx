@@ -1687,16 +1687,18 @@ interface CourierCatalogItem {
 // overlay pattern as CustomerNameCell/CommentCell.
 function ItemsCell({ items }: { items: { title: string; quantity: number }[] }) {
   const [hover, setHover] = useState(false);
+  const anchorRef = useRef<HTMLDivElement>(null);
+  const pos = useAnchoredPosition(hover && items.length > 1, anchorRef);
   if (items.length === 0) return <span style={{ fontSize: "11px", color: C.faint }}>—</span>;
   const first = items[0];
   const more = items.length - 1;
   return (
-    <div style={{ position: "relative", display: "inline-block" }} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)} onClick={(e) => { e.stopPropagation(); setHover((h) => !h); }}>
-      <span style={{ fontSize: "11px", color: C.dim, cursor: items.length > 1 ? "help" : "default" }}>
+    <div ref={anchorRef} style={{ position: "relative", display: "inline-block" }} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)} onClick={(e) => { e.stopPropagation(); setHover((h) => !h); }}>
+      <span title={`${first.title} ×${first.quantity}${more > 0 ? ` (+${more} more)` : ""}`} style={{ fontSize: "12px", color: C.dim, cursor: items.length > 1 ? "help" : "default", display: "inline-block", maxWidth: "240px", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", verticalAlign: "middle" }}>
         {first.title} ×{first.quantity}{more > 0 ? ` (+${more} more)` : ""}
       </span>
       {hover && items.length > 1 && (
-        <div style={{ position: "absolute", left: 0, top: "100%", marginTop: "4px", zIndex: 30, background: "#ffffff", border: `1px solid ${C.border}`, borderRadius: "8px", padding: "10px 12px", minWidth: "200px", maxWidth: "280px", boxShadow: "0 8px 24px rgba(16, 24, 40, 0.12)", pointerEvents: "none" }}>
+        <div className="ui-pop" style={{ position: "absolute", left: 0, top: "100%", marginTop: "4px", zIndex: 40, padding: "10px 12px", minWidth: "200px", maxWidth: "280px", pointerEvents: "none", ...pos }}>
           <div style={{ display: "flex", flexDirection: "column", gap: "3px" }}>
             {items.map((li, i) => (
               <div key={i} style={{ fontSize: "11px", color: C.ink }}>{li.title} ×{li.quantity}</div>
