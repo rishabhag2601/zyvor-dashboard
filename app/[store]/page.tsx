@@ -372,6 +372,11 @@ export default function DailyCommandCenter() {
           {rangeOrders.length === 0 ? (
             <div style={{ padding: "32px", textAlign: "center", color: "#8a94aa", fontSize: "13px" }}>
               No orders for selected period
+              {orders[0] && (
+                <div style={{ marginTop: "6px", fontSize: "12px" }}>
+                  Last order: {orders[0].name} · {fmtDate(orders[0].createdAt, { day: "2-digit", month: "short" })} {toISTTime(orders[0].createdAt)}
+                </div>
+              )}
             </div>
           ) : (
             <div style={{ overflowX: "auto" }}>
@@ -472,38 +477,6 @@ export default function DailyCommandCenter() {
           </Section>
         </div>
 
-        {/* ── Recent orders (last 10 overall) ── */}
-        <Section title="Recent Orders" sub="Last 10 orders across all days">
-          <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse" }}>
-              <thead>
-                <tr>
-                  {["Order #", "Customer", "Date", "Items", "Amount", "Payment", "Shopify Status", "Shipping"].map((h) => (
-                    <th key={h} style={{ textAlign: "left", padding: "10px 14px", fontSize: "11px", fontWeight: 600, letterSpacing: "0.05em", textTransform: "uppercase", color: "#8a94aa", borderBottom: "1px solid #e6e9f1" }}>
-                      {h}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {orders.slice(0, 10).map((o) => (
-                  <tr key={o.id} style={{ borderBottom: "1px solid #e6e9f1" }}>
-                    <td style={{ padding: "11px 14px", fontSize: "13px", fontWeight: 600, color: "#4a54e1" }}>{o.name}</td>
-                    <td style={{ padding: "11px 14px", fontSize: "13px", color: "#101a33" }}>{o.customerName}</td>
-                    <td style={{ padding: "11px 14px", fontSize: "13px", color: "#4a5670", whiteSpace: "nowrap" }}>
-                      {fmtDate(o.createdAt, { day: "2-digit", month: "short" })}
-                    </td>
-                    <td style={{ padding: "11px 14px", fontSize: "13px", color: "#4a5670" }}>{o.lineItemCount}</td>
-                    <td style={{ padding: "11px 14px", fontSize: "13px", fontWeight: 600, color: "#101a33" }}>{inr(o.totalPrice)}</td>
-                    <td style={{ padding: "11px 14px" }}><PayBadge status={o.financialStatus} /></td>
-                    <td style={{ padding: "11px 14px" }}><FulfillBadge status={o.fulfillmentStatus} /></td>
-                    <td style={{ padding: "11px 14px" }}><ShipBadge status={o.shipmentStatus ?? null} /></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Section>
       </div>
     </div>
   );
