@@ -67,3 +67,54 @@ describe("tenant isolation", () => {
     expect(res.status).toBe(401);
   });
 });
+
+describe("Shopify OAuth for signup stores", () => {
+  beforeAll(async () => {
+    process.env.PLATFORM_SHOPIFY_CLIENT_ID = "test-client";
+    process.env.PLATFORM_SHOPIFY_CLIENT_SECRET = "test-app-secret";
+    await makeStore("oauth-store", "SETUP", { email: "owner@oauth.test", password: "oauth-password-1" });
+    await platformDb.store.update({ where: { id: "oauth-store" }, data: { shopifyDomain: "oauth-store.myshopify.com", emailVerifiedAt: new Date() } });
+  });
+  afterAll(() => {
+    delete process.env.PLATFORM_SHOPIFY_CLIENT_ID;
+    delete process.env.PLATFORM_SHOPIFY_CLIENT_SECRET;
+  });
+
+  it("builds an install URL for the store's own domain with a signed state", async () => {
+    const { shopifyInstallUrl } = await import("@/lib/integrations");
+    const { url, state } = await shopifyInstallUrl("oauth-store", "https://dash.test/api/onboarding/shopify/callback");
+    expect(url.startsWith("https://oauth-store.myshopify.com/admin/oauth/authorize?")).toBe(true);
+    expect(state.startsWith("oauth-store.")).toBe(true);
+  });
+
+  it("refuses a callback with a forged state, another store's session, or a bad Shopify signature", async () => {
+    const { shopifyInstallUrl, completeShopifyOAuth, verifyShopifyCallbackHmac } = await import("@/lib/integrations");
+    const { createHmac } = await import("node:crypto");
+    const { state } = await shopifyInstallUrl("oauth-store", "https://dash.test/cb");
+    const signed = (p: Record<string, string>) => {
+      const q = new URLSearchParams(p);
+      const msg = [...q.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k}=${v}`).join("&");
+      q.set("hmac", createHmac("sha256", "test-app-secret").update(msg).digest("hex"));
+      return q;
+    };
+    const good = signed({ code: "c", shop: "oauth-store.myshopify.com", state, timestamp: "1" });
+    expect(verifyShopifyCallbackHmac(good)).toBe(true);
+    const forged = state.replace(/^oauth-store\./, "zyvor.");
+    await expect(completeShopifyOAuth(signed({ code: "c", shop: "oauth-store.myshopify.com", state: forged }), forged, "zyvor", "t")).rejects.toThrow(/expired/);
+    await expect(completeShopifyOAuth(good, state, "other-store", "t")).rejects.toThrow(/Log in to this store/);
+    const tampered = new URLSearchParams(good);
+    tampered.set("shop", "evil.myshopify.com");
+    await expect(completeShopifyOAuth(tampered, state, "oauth-store", "t")).rejects.toThrow(/signature/);
+    await expect(completeShopifyOAuth(signed({ code: "c", shop: "evil.myshopify.com", state }), state, "oauth-store", "t")).rejects.toThrow(/You approved evil/);
+  });
+});
+
+describe("signup store sync", () => {
+  it("reports each SETUP/LIVE signup store and never the legacy stores", async () => {
+    const { syncSignupStores } = await import("@/lib/integrations");
+    const r = await syncSignupStores();
+    expect(r.map((s) => s.storeId)).not.toContain("zyvor");
+    const iso = r.find((s) => s.storeId === "iso-store")!;
+    expect(iso).toMatchObject({ shopify: "not_connected", meta: "not_connected" });
+  });
+});

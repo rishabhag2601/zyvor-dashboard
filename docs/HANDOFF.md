@@ -87,6 +87,8 @@ verbatim in `docs/claude-memory/` (snapshot of 2026-10-19; some facts there are 
 
 ## Open items as of 2026-10-19
 
+- **Self-serve onboarding is on branch `feat/self-serve-onboarding`, not merged or deployed (2026-11-19).** Waiting for the owner's review. Before deploy: set `PLATFORM_AUTH_SECRET`, `PLATFORM_ENCRYPTION_KEY`, `PLATFORM_ADMIN_EMAIL`, a mailer (`RESEND_API_KEY` or `MAILER_SMTP_*`), `PUBLIC_APP_URL`; run `npm run db:push:platform`; add the `store-sync-cron.mjs` crontab line. Open owner questions in the final report of that work (POC identities, mail provider, courier sync for signup stores).
+
 - **All AI agents are OFF since 2026-11-13 (owner).** Voice agent stopped in PM2, AI/scheduled calling, NDR auto-raise/follow-up, support auto-send and comment auto-hide/delete switched off, `ndr-auto-reply-cron.mjs` commented out. Undo steps in the 2026-11-13 `docs/CHANGELOG.md` entry. Don't turn any back on without the owner.
 - **Plivo ran out of balance on 2026-10-19.** The 11:00 IST scheduled-calling slot dialled 5 COD
   + 6 NDR orders, and later new COD orders, and every dial failed with

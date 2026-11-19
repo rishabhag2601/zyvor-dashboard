@@ -22,6 +22,7 @@ function initials(name: string) {
 export default function SetupChecklist({ store }: { store: string }) {
   const [view, setView] = useState<OnboardingView | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [shopifyOAuth, setShopifyOAuth] = useState(false);
   const [error, setError] = useState("");
   const [modal, setModal] = useState<"shopify" | "meta" | null>(null);
   const [resend, setResend] = useState<"" | "busy" | "sent" | string>("");
@@ -33,6 +34,7 @@ export default function SetupChecklist({ store }: { store: string }) {
         if (!r.ok) throw new Error(d.error ?? `HTTP ${r.status}`);
         setView(d.onboarding);
         setIsAdmin(d.role === "admin");
+        setShopifyOAuth(!!d.shopifyOAuth);
       })
       .catch((err: Error) => setError(`Could not load your setup checklist: ${err.message}`));
   }, []);
@@ -127,7 +129,7 @@ export default function SetupChecklist({ store }: { store: string }) {
         </Card>
       </div>
 
-      {modal === "shopify" && <ShopifyModal onClose={() => setModal(null)} onDone={load} />}
+      {modal === "shopify" && <ShopifyModal oauth={shopifyOAuth} onClose={() => setModal(null)} onDone={load} />}
       {modal === "meta" && <MetaModal onClose={() => setModal(null)} onDone={load} />}
     </div>
   );
@@ -154,7 +156,7 @@ function useConnect(url: string, onDone: () => void) {
   return { busy, error, result, submit };
 }
 
-function ShopifyModal({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+function ShopifyModal({ oauth, onClose, onDone }: { oauth: boolean; onClose: () => void; onDone: () => void }) {
   const [token, setToken] = useState("");
   const c = useConnect("/api/onboarding/shopify", onDone);
   return (
@@ -166,10 +168,18 @@ function ShopifyModal({ onClose, onDone }: { onClose: () => void; onDone: () => 
     >
       {c.error && <Note kind="err">{c.error}</Note>}
       {c.result ? <Note kind="ok">{c.result}</Note> : (
-        <label className="setup-field">
-          <span>Admin API access token</span>
-          <input type="password" autoComplete="off" placeholder="shpat_…" value={token} onChange={(e) => setToken(e.target.value)} />
-        </label>
+        <>
+          {oauth && (
+            <div style={{ marginBottom: 14 }}>
+              <a className="ui-btn ui-btn-primary" href="/api/onboarding/shopify/install">Connect with Shopify</a>
+              <div className="setup-muted" style={{ marginTop: 8 }}>Or paste a token from a custom app:</div>
+            </div>
+          )}
+          <label className="setup-field">
+            <span>Admin API access token</span>
+            <input type="password" autoComplete="off" placeholder="shpat_…" value={token} onChange={(e) => setToken(e.target.value)} />
+          </label>
+        </>
       )}
     </Modal>
   );

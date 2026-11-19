@@ -12,6 +12,7 @@ import { markStepDone } from "./onboarding";
 import { fetchShopifyOrders } from "./shopify";
 import { upsertMetaMetric, upsertShopifyMetric } from "./dailyMetric";
 import { toISTDate } from "./format";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { isLegacyStoreId } from "./stores";
 import { SUPPORTED_COURIER_PROVIDERS } from "./courierProvider";
 
@@ -195,4 +196,92 @@ export async function refreshAutoSteps(storeId: string): Promise<void> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const users = await (getDb(storeId) as any).zyvorUser.count();
   if (users > 1) await markStepDone(storeId, "invite_team", "auto");
+}
+
+// ── Shopify OAuth (public app of the platform) ──────────────────────────
+// PLATFORM_SHOPIFY_CLIENT_ID / _CLIENT_SECRET, redirect
+// <PUBLIC_APP_URL>/api/onboarding/shopify/callback. The state carries the
+// store id and an HMAC, so the callback can't be pointed at another store.
+
+const OAUTH_SCOPES = "read_orders,read_customers,read_analytics,read_products";
+
+export function shopifyOAuthConfigured(): boolean {
+  return !!(process.env.PLATFORM_SHOPIFY_CLIENT_ID && process.env.PLATFORM_SHOPIFY_CLIENT_SECRET);
+}
+
+function stateMac(storeId: string, nonce: string): string {
+  return createHmac("sha256", process.env.PLATFORM_SHOPIFY_CLIENT_SECRET!).update(`${storeId}.${nonce}`).digest("base64url");
+}
+
+export async function shopifyInstallUrl(storeId: string, redirectUri: string): Promise<{ url: string; state: string }> {
+  const store = await requireVerified(storeId);
+  if (!shopifyOAuthConfigured()) throw new IntegrationError("Shopify app login isn't set up yet; paste an access token instead", 501);
+  if (!store.shopifyDomain) throw new IntegrationError("No Shopify domain on this store");
+  const nonce = randomBytes(16).toString("base64url");
+  const state = `${storeId}.${nonce}.${stateMac(storeId, nonce)}`;
+  const url = `https://${store.shopifyDomain}/admin/oauth/authorize?${new URLSearchParams({ client_id: process.env.PLATFORM_SHOPIFY_CLIENT_ID!, scope: OAUTH_SCOPES, redirect_uri: redirectUri, state })}`;
+  return { url, state };
+}
+
+// Shopify signs the callback query with the app secret (hex HMAC-SHA256 of
+// the sorted params without `hmac`).
+export function verifyShopifyCallbackHmac(params: URLSearchParams): boolean {
+  const given = params.get("hmac");
+  if (!given || !process.env.PLATFORM_SHOPIFY_CLIENT_SECRET) return false;
+  const msg = [...params.entries()].filter(([k]) => k !== "hmac" && k !== "signature").sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k}=${v}`).join("&");
+  const want = createHmac("sha256", process.env.PLATFORM_SHOPIFY_CLIENT_SECRET).update(msg).digest("hex");
+  return given.length === want.length && timingSafeEqual(Buffer.from(given), Buffer.from(want));
+}
+
+export async function completeShopifyOAuth(params: URLSearchParams, cookieState: string | undefined, sessionStore: string, actor: string): Promise<{ storeId: string; imported: number | null }> {
+  if (!shopifyOAuthConfigured()) throw new IntegrationError("Shopify app login isn't set up", 501);
+  const state = params.get("state") ?? "";
+  const [storeId, nonce, mac] = state.split(".");
+  if (!state || state !== cookieState || !storeId || !nonce || mac !== stateMac(storeId, nonce)) throw new IntegrationError("This Shopify link has expired. Start again from your setup checklist.");
+  if (storeId !== sessionStore) throw new IntegrationError("Log in to this store first", 403);
+  if (!verifyShopifyCallbackHmac(params)) throw new IntegrationError("Shopify's signature didn't match", 400);
+  const store = await requireVerified(storeId);
+  const shop = params.get("shop");
+  if (!shop || shop !== store.shopifyDomain) throw new IntegrationError(`You approved ${shop}, but this store is ${store.shopifyDomain}`);
+  const code = params.get("code");
+  if (!code) throw new IntegrationError("Shopify sent no code");
+  const res = await fetch(`https://${shop}/admin/oauth/access_token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ client_id: process.env.PLATFORM_SHOPIFY_CLIENT_ID, client_secret: process.env.PLATFORM_SHOPIFY_CLIENT_SECRET, code }),
+  });
+  const body = (await res.json().catch(() => ({}))) as { access_token?: string };
+  if (!res.ok || !body.access_token) throw new IntegrationError(`Shopify refused the code (${res.status})`, 502);
+  await saveShopifyToken(storeId, body.access_token, actor, "oauth");
+  return { storeId, imported: await importShopifyOrders(storeId) };
+}
+
+// ── Periodic sync of signup stores (cron store-sync-cron.mjs) ───────────
+// Read-only towards Shopify and Meta, so SETUP stores sync too. PAUSED and
+// NEW stores are skipped. Each store's failure is reported, never hidden.
+
+export interface StoreSyncResult {
+  storeId: string;
+  shopify: number | null | "not_connected";
+  meta: number | null | "not_connected";
+  error?: string;
+}
+
+export async function syncSignupStores(): Promise<StoreSyncResult[]> {
+  const stores = await platformDb.store.findMany({ where: { legacy: false, status: { in: ["SETUP", "LIVE"] } }, select: { id: true } });
+  const out: StoreSyncResult[] = [];
+  for (const { id } of stores) {
+    if (isLegacyStoreId(id)) continue;
+    try {
+      const c = await connectionState(id);
+      out.push({
+        storeId: id,
+        shopify: c.shopify ? await importShopifyOrders(id) : "not_connected",
+        meta: c.meta ? await importMetaDaily(id, 7) : "not_connected",
+      });
+    } catch (err) {
+      out.push({ storeId: id, shopify: null, meta: null, error: (err as Error).message });
+    }
+  }
+  return out;
 }

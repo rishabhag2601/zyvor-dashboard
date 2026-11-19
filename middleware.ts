@@ -18,7 +18,7 @@ import { verifyPlatformToken, PLATFORM_COOKIE } from "@/lib/platformAuth";
 export const config = {
   runtime: "nodejs",
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|manifest.json|sw.js|offline.html|icons/|api/auth|api/ingest|api/whatsapp/webhook|api/webhooks/booking|api/internal/ndr-auto-reply-cron|api/internal/support-email-sync|api/internal/comments-sync|api/internal/ig-dm-sync|api/internal/auto-calling|api/internal/ndr-auto-raise|api/internal/ndr-ticket-followup|api/internal/shipmozo-auto-sync|api/internal/wa-process|api/voice-agent).*)",
+    "/((?!_next/static|_next/image|favicon.ico|manifest.json|sw.js|offline.html|icons/|api/auth|api/ingest|api/whatsapp/webhook|api/webhooks/booking|api/internal/ndr-auto-reply-cron|api/internal/support-email-sync|api/internal/comments-sync|api/internal/ig-dm-sync|api/internal/auto-calling|api/internal/ndr-auto-raise|api/internal/ndr-ticket-followup|api/internal/shipmozo-auto-sync|api/internal/wa-process|api/internal/store-sync|api/voice-agent).*)",
   ],
 };
 

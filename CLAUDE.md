@@ -45,6 +45,14 @@ Durable project context. Kept lean: current facts and rules only. History lives 
 - **Towish sync (2026-09-25):** the same `scripts/sync-zyvor.mjs` with `--brand towish`, every 5 min, own lock `logs/towish-db.lock`, log `logs/sync-towish.log`. It writes only `towish.db`, using `TOWISH_SHOPIFY_*`, `TOWISH_SHIPMOZO_*`, `TOWISH_WEBPAREX_*` and the `webparex-token-towish.json` cache. Towish's Shipmozo order IDs are `54797PD<order#>` (Setting `towish:shipmozo_order_prefix` in towish.db); Zyvor's are `55063GR<order#>`. Every Towish order counts as confirmed (`brand = 'towish'` in `isAutoConfirmed` / `IS_AUTO_CONFIRMED_SQL` / confirmed-shipments).
 - DB state on this box: `dev.db` (Towish/Shukham) fresh/empty. `zyvor.db` already has real backfilled data (orders, shipments, tracking events) from a manual backfill run post-migration — not from cron (cron isn't set up).
 
+## Signup stores (self-serve onboarding, 2026-11-19; plan `docs/multitenant-onboarding-plan.md`)
+
+- Store registry in `prisma/platform.db` (`prisma/platform.prisma`, `lib/storeRegistry.ts`). Signup stores get their own `prisma/stores/<slug>.db`; `getDb()` throws for an unknown id (never falls back to mainDb). Zyvor, Towish and Shukham are legacy rows, always LIVE with no platform DB read.
+- Status NEW → SETUP → LIVE (or PAUSED). **Anything that contacts customers or spends money must refuse a non-LIVE store:** add every new such route to `LIVE_ONLY_API_RULES` (`lib/zyvorAccess.ts`) and call `assertStoreLive()` (`lib/storeStatus.ts`) in the sender itself. Mark its button `data-live-only`.
+- Signup stores never get paid AI (`/api/chat`), `ai-calling`, `ai-agents`, `support`, `content` (`disabledModules()`); Zyvor-only engines stay hard-coded to Zyvor. Feature checks go through `storeHas()` (`lib/storeFeatures.ts`), not `=== "zyvor"`.
+- Their credentials are AES-256-GCM sealed (`lib/secretBox.ts`, `PLATFORM_ENCRYPTION_KEY`) in `{store}:` Setting rows; resolvers pass values through `revealSetting()`. Many brand tables default `brand` to `'towish'`, so code writing a signup store's rows must set `brand` explicitly.
+- Middleware refuses a signup store's `?brand=` / `?store=` naming another store. Platform console `/admin` uses its own `platform_session` (`lib/platformAuth.ts`); a POC sees only their stores.
+
 ## UI design system (reskin 2026-11-18, all stores)
 
 - Tokens live in `app/globals.css` `:root`: page `#eef0f3`, surface `#ffffff`, border `#dde0e5` / `#c8ccd3`, divider `#eceef1`, ink `#15171b` / `#3f4550`, muted `#5b616c`, brass accent `#c4953f` (soft `#fbf5e9`, text `#7a520f`), primary button `#1c1f24` with an inset brass bottom edge, semantic pill pairs (`--success`/`--success-bg` etc.). New code uses the tokens (`var(--ink)`) and the shared components, not hex values.
