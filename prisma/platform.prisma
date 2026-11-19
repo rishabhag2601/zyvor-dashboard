@@ -35,6 +35,7 @@ model Store {
   contactEmail       String?
   contactPhone       String?
   emailVerifiedAt    DateTime?
+  signupKey          String?   @unique // idempotency key sent by the signup form
   updatedAt          DateTime  @updatedAt
 
   poc   PlatformUser?    @relation(fields: [pocId], references: [id])
@@ -121,4 +122,10 @@ model RateHit {
   at  DateTime @default(now())
 
   @@index([key, at])
+}
+
+// Platform-wide switches, e.g. poc_assignment = "round_robin" | "manual".
+model PlatformSetting {
+  key   String @id
+  value String
 }

@@ -11,3 +11,4 @@ process.env.MAILER_OUTBOX_DIR = path.join(dir, "outbox");
 process.env.PUBLIC_APP_URL = "https://dash.test";
 delete process.env.RESEND_API_KEY;
 delete process.env.MAILER_SMTP_HOST;
+process.env.BCRYPT_ROUNDS = "4";

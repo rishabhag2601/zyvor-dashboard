@@ -89,7 +89,8 @@ export function zyvorSessionCookieOptions(): { httpOnly: true; secure: boolean; 
 }
 
 export async function hashPassword(password: string): Promise<string> {
-  return bcrypt.hash(password, 12);
+  // BCRYPT_ROUNDS exists for the test suite only (tests/setupEnv.mjs).
+  return bcrypt.hash(password, Number(process.env.BCRYPT_ROUNDS ?? 12));
 }
 
 export async function verifyPassword(password: string, hash: string): Promise<boolean> {

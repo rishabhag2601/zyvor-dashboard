@@ -132,13 +132,25 @@ class ResilientClient {
     }
   }
 
+  private timers: NodeJS.Timeout[] = [];
+
   private startTimers() {
-    setInterval(() => {
-      this.healthCheck().catch(() => {});
-    }, HEALTH_CHECK_INTERVAL_MS).unref();
-    setInterval(() => {
-      this.recycle("proactive-age-limit");
-    }, PROACTIVE_RECYCLE_INTERVAL_MS).unref();
+    this.timers.push(
+      setInterval(() => {
+        this.healthCheck().catch(() => {});
+      }, HEALTH_CHECK_INTERVAL_MS).unref(),
+      setInterval(() => {
+        this.recycle("proactive-age-limit");
+      }, PROACTIVE_RECYCLE_INTERVAL_MS).unref(),
+    );
+  }
+
+  // Stops the timers (a health check would re-create a deleted file) and
+  // closes the connection. Only for signup stores' clients (closeStoreDb).
+  async close(): Promise<void> {
+    for (const t of this.timers) clearInterval(t);
+    this.timers = [];
+    await this.client.$disconnect().catch(() => {});
   }
 }
 
@@ -373,6 +385,14 @@ export function getDb(brand: StoreId): PrismaClient {
   const client = new ResilientClient(brand, () => createPrismaClient(dbPath));
   storeClients.set(brand, client);
   return client.proxy;
+}
+
+// Drops a signup store's cached client (signup rollback deletes its file).
+export async function closeStoreDb(brand: StoreId): Promise<void> {
+  const c = storeClients.get(brand);
+  if (!c) return;
+  storeClients.delete(brand);
+  await c.close();
 }
 
 export { brandDbPath } from "./dbPaths";
