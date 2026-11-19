@@ -38,6 +38,9 @@ describe("signup provisioning", () => {
   it("validates on the server", async () => {
     expect(normalizeShopifyDomain("acme")).toBe("acme.myshopify.com");
     expect(normalizeShopifyDomain("acme.com")).toBe(null);
+    expect(normalizeShopifyDomain("https://admin.shopify.com/store/idzf0p-v2")).toBe("idzf0p-v2.myshopify.com");
+    expect(normalizeShopifyDomain("admin.shopify.com/store/acme/orders?x=1")).toBe("acme.myshopify.com");
+    expect(normalizeShopifyDomain("https://acme.myshopify.com/admin")).toBe("acme.myshopify.com");
     expect(slugBase("  Café Ünïcorn & Co!! ")).toBe("cafe-unicorn-co");
     for (const bad of [{ email: "nope" }, { phone: "123" }, { shopifyDomain: "acme.com" }, { password: "short" }, { ordersBand: "lots" }]) {
       const res = await signup(req("/api/auth/signup", { body: form(bad), headers: { "x-forwarded-for": "10.9.0.1" } }));

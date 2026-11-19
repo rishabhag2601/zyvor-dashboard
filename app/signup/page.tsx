@@ -47,7 +47,7 @@ export default function SignupPage() {
           <AuthField label="Brand name" required value={f.brandName} onChange={set("brandName")} />
           <AuthField label="Work email" type="email" required autoComplete="email" value={f.email} onChange={set("email")} />
           <AuthField label="Phone (WhatsApp)" type="tel" required autoComplete="tel" placeholder="98765 43210" value={f.phone} onChange={set("phone")} />
-          <AuthField label="Shopify store domain" required placeholder="your-store.myshopify.com" value={f.shopifyDomain} onChange={set("shopifyDomain")} />
+          <AuthField label="Shopify store domain" required placeholder="your-store.myshopify.com" hint="Your .myshopify.com address, or paste your Shopify admin URL. Not your custom domain." value={f.shopifyDomain} onChange={set("shopifyDomain")} />
           <AuthSelect label="Orders per month" value={f.ordersBand} onChange={(v) => setF({ ...f, ordersBand: v })} options={BANDS.map((b) => ({ value: b, label: b }))} />
           <AuthSelect label="Courier aggregator" value={f.courierProvider} onChange={(v) => setF({ ...f, courierProvider: v })} options={COURIERS} />
           <AuthField label="Password" type="password" required minLength={10} autoComplete="new-password" value={f.password} onChange={set("password")} hint="At least 10 characters" />

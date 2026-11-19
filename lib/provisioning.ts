@@ -55,7 +55,10 @@ export class SignupError extends Error {
 }
 
 export function normalizeShopifyDomain(raw: string): string | null {
-  const d = raw.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+  // People often paste the admin URL (admin.shopify.com/store/<handle>);
+  // the handle is the myshopify subdomain.
+  const admin = raw.trim().toLowerCase().match(/^(?:https?:\/\/)?admin\.shopify\.com\/store\/([a-z0-9][a-z0-9-]*)/);
+  const d = admin ? admin[1] : raw.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
   const full = d.includes(".") ? d : `${d}.myshopify.com`;
   return /^[a-z0-9][a-z0-9-]{1,60}\.myshopify\.com$/.test(full) ? full : null;
 }
@@ -76,7 +79,7 @@ export function validateSignup(raw: Record<string, unknown>): SignupInput {
   if (brandName.length < 2 || brandName.length > 60) throw new SignupError("Enter your brand name");
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 120) throw new SignupError("Enter a valid work email");
   if (!phone) throw new SignupError("Enter a valid WhatsApp number");
-  if (!shopifyDomain) throw new SignupError("Enter your Shopify store domain (your-store.myshopify.com)");
+  if (!shopifyDomain) throw new SignupError("Enter your .myshopify.com address (e.g. your-store.myshopify.com) or your Shopify admin URL, not your custom domain");
   if (!(ORDERS_BANDS as readonly string[]).includes(ordersBand)) throw new SignupError("Pick your orders per month");
   if (!COURIER_CHOICES.some((c) => c.value === courierProvider)) throw new SignupError("Pick your courier aggregator");
   if (password.length < 10 || password.length > 200) throw new SignupError("Password must be at least 10 characters");
