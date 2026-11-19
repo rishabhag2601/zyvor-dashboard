@@ -1,4 +1,4 @@
-import { STORES, type StoreId } from "../stores";
+import { type StoreId, requireStoreInfo } from "../stores";
 import type { Trigger, WaButton, WaVar } from "./types";
 
 // Default template definitions per trigger. These seed the per-store WaTemplate
@@ -149,13 +149,13 @@ const TRACK_URL: Partial<Record<StoreId, string>> = {
 };
 
 export function trackUrl(brand: StoreId): string {
-  return TRACK_URL[brand] ?? `https://${STORES[brand].domain}/account`;
+  return TRACK_URL[brand] ?? `https://${requireStoreInfo(brand).domain}/account`;
 }
 
 // Swap our {{brand}} / {{domain}} / {{track_url}} placeholders for the
 // store's values. Meta's own {{n}} variables are left alone.
 export function resolveBrandTokens(text: string, brand: StoreId): string {
-  const store = STORES[brand];
+  const store = requireStoreInfo(brand);
   return text
     .replaceAll("{{brand}}", store.name)
     .replaceAll("{{domain}}", store.domain)

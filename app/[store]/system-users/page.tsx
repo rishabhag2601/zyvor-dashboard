@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { ALL_MODULES, EMPLOYEE_ASSIGNABLE_MODULES, DEFAULT_EMPLOYEE_MODULES, type ModuleKey } from "@/lib/zyvorModules";
+import { storeHas } from "@/lib/storeFeatures";
 
 interface UserRow {
   id: number;
@@ -193,7 +194,7 @@ export default function SystemUsersPage() {
     alert("Password reset.");
   }
 
-  if (store !== "zyvor") {
+  if (!storeHas(store, "account-pages")) {
     return <div style={{ padding: "40px", color: "#8a94aa" }}>System Users is only available on the Zyvor dashboard.</div>;
   }
 

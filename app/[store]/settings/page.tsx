@@ -2,7 +2,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useParams } from "next/navigation";
 import { FIXED_MONTHLY_COSTS, DEFAULT_TARGETS } from "@/lib/constants";
-import { STORES, isStoreId } from "@/lib/stores";
+import { isStoreId, requireStoreInfo } from "@/lib/stores";
 import { inr } from "@/lib/format";
 import { DEFAULT_AI_CALL_COST, type ProductCostEntry } from "@/lib/costs";
 
@@ -95,7 +95,7 @@ const COST_COLS: { key: keyof ProductCostEntry; label: string }[] = [
 export default function SettingsPage() {
   const params = useParams<{ store: string }>();
   const store = isStoreId(params.store) ? params.store : "towish";
-  const storeInfo = STORES[store];
+  const storeInfo = requireStoreInfo(store);
   // Towish shows its legacy defaults for untouched fields; other stores start at 0.
   const legacyDefaults = store === "towish";
 

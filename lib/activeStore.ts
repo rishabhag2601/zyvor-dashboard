@@ -14,7 +14,8 @@
 // nothing legitimate depends on the default, so removing it has zero
 // migration cost and closes the one real cross-brand collision path.
 import { cookies } from "next/headers";
-import { STORE_COOKIE, isStoreId, type StoreId } from "./stores";
+import { STORE_COOKIE, isStoreId, isLegacyStoreId, type StoreId } from "./stores";
+import { loadStoreRegistry } from "./storeRegistry";
 
 export class MissingBrandContextError extends Error {
   constructor() {
@@ -25,6 +26,11 @@ export class MissingBrandContextError extends Error {
 
 export async function getActiveBrand(): Promise<StoreId> {
   const v = (await cookies()).get(STORE_COOKIE)?.value;
-  if (!isStoreId(v)) throw new MissingBrandContextError();
-  return v;
+  if (isLegacyStoreId(v)) return v;
+  // A signup store: must be in the platform DB's registry (not NEW).
+  if (typeof v === "string" && v) {
+    await loadStoreRegistry();
+    if (isStoreId(v)) return v;
+  }
+  throw new MissingBrandContextError();
 }

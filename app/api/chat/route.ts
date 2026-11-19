@@ -3,7 +3,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { getDb } from "@/lib/db";
 import { GST_RATE } from "@/lib/constants";
 import { getActiveBrand } from "@/lib/activeStore";
-import { STORES, type StoreId } from "@/lib/stores";
+import { type StoreId, requireStoreInfo } from "@/lib/stores";
 import { makeOrderCostCalc, getFixedCosts, type CostBreakdown } from "@/lib/costs";
 import { getBrandSettings, getBrandProductCosts } from "@/lib/settingsServer";
 import { callClaudeWeb, getAnthropicClient, CLAUDE_MODEL, USE_CLAUDE_WEB_BACKEND } from "@/lib/aiClient";
@@ -80,7 +80,7 @@ async function buildDBContext(brand: StoreId): Promise<string> {
 
   const shipSummary = shipmentStats.map((s) => `${s.status}: ${s._count.id}`).join(", ");
 
-  return `=== LIVE DB SNAPSHOT for ${STORES[brand].name} (${today}) ===
+  return `=== LIVE DB SNAPSHOT for ${requireStoreInfo(brand).name} (${today}) ===
 
 THIS MONTH P&L (${monthStart} → ${today}, day ${dayOfMonth}/${daysInMonth}):
   Gross Revenue (inc GST):  ₹${Math.round(grossRevenue).toLocaleString("en-IN")}
@@ -99,7 +99,7 @@ THIS MONTH P&L (${monthStart} → ${today}, day ${dayOfMonth}/${daysInMonth}):
 
 ORDERS: ${monthOrderCount} orders | ${totalUnits} units | CPP ₹${Math.round(cpp)} | ROAS ${roas.toFixed(2)}x
 
-FIXED COSTS BREAKDOWN (monthly, from ${STORES[brand].name} settings): Warehouse ₹${fixed.warehouseRent.toLocaleString("en-IN")} | Personal Rent ₹${fixed.personalRent.toLocaleString("en-IN")} | Platform ₹${fixed.goKwik.toLocaleString("en-IN")} | Electricity ₹${fixed.electricity.toLocaleString("en-IN")} | Food/Other ₹${fixed.foodOther.toLocaleString("en-IN")} | Maid ₹${fixed.maid.toLocaleString("en-IN")} = ₹${fixed.total.toLocaleString("en-IN")}/month
+FIXED COSTS BREAKDOWN (monthly, from ${requireStoreInfo(brand).name} settings): Warehouse ₹${fixed.warehouseRent.toLocaleString("en-IN")} | Personal Rent ₹${fixed.personalRent.toLocaleString("en-IN")} | Platform ₹${fixed.goKwik.toLocaleString("en-IN")} | Electricity ₹${fixed.electricity.toLocaleString("en-IN")} | Food/Other ₹${fixed.foodOther.toLocaleString("en-IN")} | Maid ₹${fixed.maid.toLocaleString("en-IN")} = ₹${fixed.total.toLocaleString("en-IN")}/month
 
 PRODUCT COST CONFIG: ${brandProductCosts.length > 0
   ? brandProductCosts.map((p) => `${p.title}: ₹${(p.product + p.transport + p.packaging + p.shipping + p.transactionFee).toFixed(0)}/unit`).join(" | ")
@@ -137,7 +137,7 @@ ANSWER RULES (CRITICAL — accuracy over helpfulness, follow exactly):
 - Never fabricate an AWB, amount, date, or status that isn't literally present in RESOLVED DATA or the snapshot.`;
 
 function systemPrompt(brand: StoreId): string {
-  const s = STORES[brand];
+  const s = requireStoreInfo(brand);
   const intro = `You are the dedicated AI business assistant for ${s.name} — a D2C brand (${s.tagline.toLowerCase()}) selling on Shopify (${s.domain}). You are embedded in their internal operations dashboard. All data you see is scoped to the ${s.name} store only.`;
   // Cost structure below is Towish-specific; for other stores rely on the DB snapshot.
   if (brand !== "towish") {

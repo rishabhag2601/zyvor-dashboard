@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getActiveBrand } from "@/lib/activeStore";
-import { STORES } from "@/lib/stores";
+import { requireStoreInfo } from "@/lib/stores";
 import { isShipmozoConfigured } from "../client";
 import { buildPickList, buildPickListWorkbook } from "../pick-list";
 
@@ -17,7 +17,7 @@ async function buildResponse(dateFrom: string | undefined, dateTo: string | unde
   if (!result.ok) {
     return NextResponse.json({ ok: false, error: result.error ?? "failed to build pick list" }, { status: 502 });
   }
-  const buffer = await buildPickListWorkbook(result, STORES[brand].name);
+  const buffer = await buildPickListWorkbook(result, requireStoreInfo(brand).name);
   return new NextResponse(new Uint8Array(buffer), {
     headers: {
       "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse, after } from "next/server";
 import crypto from "node:crypto";
-import { STORES, type StoreId } from "@/lib/stores";
+import { type StoreId, requireStoreInfo } from "@/lib/stores";
 import {
   brandFromShopDomain,
   buildCartVars,
@@ -164,7 +164,7 @@ async function handle(brand: StoreId, topic: string, payload: unknown): Promise<
       const auto = await getDb(brand).waAutomation.findUnique({ where: { brand_trigger: { brand, trigger: "abandoned_cart" } } });
       const cfg = JSON.parse(auto?.config || "{}");
       const code: string = cfg.steps?.[0]?.discountCode ?? cfg.discountCode ?? "";
-      const { bodyVars, buttonUrl } = buildCartVars(p, code, STORES[brand].domain);
+      const { bodyVars, buttonUrl } = buildCartVars(p, code, requireStoreInfo(brand).domain);
       await enqueueCartRecovery(brand, p.token, {
         phone, name: customerName(p.customer), email: p.email ?? undefined, bodyVars, buttonUrl,
       });

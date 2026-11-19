@@ -11,6 +11,7 @@ import { PieChart, Pie, Cell, Tooltip as RTooltip, Legend, ResponsiveContainer, 
 import { isAiConfirmed, isAiCancelled, isAiPendingReview, formatAiCallLabel, AI_CONFIRMED_PARTIAL } from "@/lib/voiceAgent/aiCallingShared";
 import { paymentTypeLabel } from "@/lib/paymentType";
 import { Button, Modal, Menu, MenuItem, MenuSep, Note as UiNote, Pill, Tabs, toneForColor, useAnchoredPosition, useCourierProvider, type PillTone } from "@/app/components/ui";
+import { storeHas } from "@/lib/storeFeatures";
 
 /* ─────────────────────────── shared bits ─────────────────────────── */
 
@@ -4194,7 +4195,7 @@ function NdrTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
   // AI re-delivery calls (Zyvor only): live state from polling overrides the
   // list's aiCall until the next list refresh.
   const routeParams = useParams<{ store?: string }>();
-  const aiCallingAvailable = routeParams?.store === "zyvor";
+  const aiCallingAvailable = storeHas(routeParams?.store, "ai-calling");
   const [aiOverride, setAiOverride] = useState<Record<string, NdrAiCallInfo>>({});
   const [aiBusy, setAiBusy] = useState<Record<string, boolean>>({});
   const [aiErr, setAiErr] = useState<Record<string, string>>({});

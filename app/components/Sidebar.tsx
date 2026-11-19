@@ -2,10 +2,11 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { STORES, getClientStore, type StoreId } from "@/lib/stores";
+import { addStore, getClientStore, isStoreId, type StoreId, type StoreInfo, requireStoreInfo } from "@/lib/stores";
 import { isTrackHost } from "@/lib/isTrackHost";
 import { isTowishTrackHost } from "@/lib/isTowishTrackHost";
 import type { ModuleKey } from "@/lib/zyvorModules";
+import { storeHas } from "@/lib/storeFeatures";
 
 const NAV: { href: string; label: string; module: ModuleKey; icon: React.ReactNode }[] = [
   {
@@ -238,7 +239,8 @@ function initialsOf(email: string | null | undefined): string {
   return (parts.length > 1 ? parts[0][0] + parts[1][0] : local.slice(0, 2)).toUpperCase();
 }
 
-export default function Sidebar() {
+export default function Sidebar({ currentStore }: { currentStore?: StoreInfo | null }) {
+  if (currentStore && typeof window !== "undefined") addStore(currentStore);
   const pathname = usePathname();
   const router = useRouter();
   const [cookieStore, setCookieStore] = useState<StoreId | null>(null);
@@ -254,9 +256,9 @@ export default function Sidebar() {
     setCookieStore(getClientStore());
   }, [pathname]);
 
-  // Per-user stores (own logins + module permissions): Zyvor, and Towish since
-  // 2026-09-25. Named isZyvorStore for history; true for either.
-  const isZyvorStore = pathname.split("/")[1] === "zyvor" || pathname.split("/")[1] === "towish";
+  // Per-user stores (own logins + module permissions): Zyvor, Towish since
+  // 2026-09-25, and every signup store. Named isZyvorStore for history.
+  const isZyvorStore = storeHas(pathname.split("/")[1], "per-user-auth");
   useEffect(() => {
     if (!isZyvorStore) { setZyvorAccess(null); return; }
     let cancelled = false;
@@ -299,8 +301,8 @@ export default function Sidebar() {
 
   // The URL segment is the source of truth; the cookie covers first paint.
   const seg1 = pathname.split("/")[1];
-  const store: StoreId = (seg1 in STORES ? (seg1 as StoreId) : null) ?? cookieStore ?? "towish";
-  const s = STORES[store];
+  const store: StoreId = (isStoreId(seg1) ? seg1 : null) ?? cookieStore ?? "towish";
+  const s = requireStoreInfo(store);
   const base = `/${store}`;
   const rest = pathname.slice(base.length) || "/";
 
@@ -316,7 +318,7 @@ export default function Sidebar() {
           ...(zyvorAccess.modules.includes("ai-calling") && zyvorAccess.aiCallingEnabled
             ? [{ href: "/ai-calling", module: "ai-calling" as ModuleKey, label: "AI Calling", icon: AI_CALLING_ICON }]
             : []),
-          ...(store === "zyvor" && zyvorAccess.modules.includes("ai-agents")
+          ...(storeHas(store, "ai-agents") && zyvorAccess.modules.includes("ai-agents")
             ? [{ href: "/ai-agents", module: "ai-agents" as ModuleKey, label: "AI Agents", icon: AI_AGENTS_ICON }]
             : []),
           { href: "/my-account", module: "today" as ModuleKey, label: "My Account", icon: ACCOUNT_ICON },

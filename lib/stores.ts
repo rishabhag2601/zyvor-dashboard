@@ -1,9 +1,22 @@
-// Store registry — the single source of truth for every store on the platform.
-// Client-safe: no secrets, no node imports (middleware + client components import this).
-// To onboard a new store: add an entry here, add its env vars
-// ({ID}_SHOPIFY_STORE etc.), and run scripts/migrate-multistore-brand.mjs if needed.
+// Store registry. Client-safe: no secrets, no node imports (middleware +
+// client components import this).
+//
+// Since 2026-11 the registry lives in the platform DB (`Store` table,
+// lib/storeRegistry.ts loads it server-side, StoreProvider hands it to client
+// components). The three original stores below stay hard-coded as the
+// fallback, so anything that imports STORES keeps working with no DB at all.
+// New stores come from self-serve signup, never from editing this file.
 
-export type StoreId = "towish" | "shukham" | "zyvor";
+// The three original stores. Code that is still bound to one of them by name
+// (legacy credentials, Zyvor-only engines) compares against these literals.
+export type LegacyStoreId = "towish" | "shukham" | "zyvor";
+export const LEGACY_STORE_IDS: readonly LegacyStoreId[] = ["towish", "shukham", "zyvor"];
+export function isLegacyStoreId(v: unknown): v is LegacyStoreId {
+  return v === "towish" || v === "shukham" || v === "zyvor";
+}
+
+// Any store id: a legacy one or a signup store's slug.
+export type StoreId = string;
 
 export const STORE_COOKIE = "active_store";
 
@@ -16,9 +29,13 @@ export interface StoreInfo {
   initial: string; // logo letter — fallback when no logo image is set
   logo?: string;   // path under public/ to a real logo image, overrides initial when set
   hasMetaAds: boolean;
+  status?: StoreStatus; // from the platform DB; the static entries are LIVE
+  courierProvider?: string;
 }
 
-export const STORES: Record<StoreId, StoreInfo> = {
+export type StoreStatus = "NEW" | "SETUP" | "LIVE" | "PAUSED";
+
+export const STORES: Record<LegacyStoreId, StoreInfo> = {
   towish: {
     id: "towish",
     name: "ToWish",
@@ -49,10 +66,38 @@ export const STORES: Record<StoreId, StoreInfo> = {
   },
 };
 
-export const STORE_IDS = Object.keys(STORES) as StoreId[];
+export const STORE_IDS = Object.keys(STORES) as LegacyStoreId[];
+
+// Signup stores known to this JS context. Filled by registerStores(): on the
+// server from the platform DB (lib/storeRegistry.ts), in the browser from the
+// store layout (StoreProvider). Legacy stores are always known.
+const registered = new Map<string, StoreInfo>();
+
+export function registerStores(list: StoreInfo[]): void {
+  registered.clear();
+  for (const s of list) if (!isLegacyStoreId(s.id)) registered.set(s.id, s);
+}
+
+// Browser only: make one store (the current page's) known without dropping
+// others. Called by StoreProvider.
+export function addStore(info: StoreInfo): void {
+  if (!isLegacyStoreId(info.id)) registered.set(info.id, info);
+}
 
 export function isStoreId(v: unknown): v is StoreId {
-  return typeof v === "string" && v in STORES;
+  return typeof v === "string" && (isLegacyStoreId(v) || registered.has(v));
+}
+
+// Display info for a known store, or null.
+export function storeInfo(id: string | null | undefined): StoreInfo | null {
+  if (!id) return null;
+  if (isLegacyStoreId(id)) return STORES[id];
+  return registered.get(id) ?? null;
+}
+
+// Every known store: the legacy ones first, then signup stores.
+export function allStores(): StoreInfo[] {
+  return [...STORE_IDS.map((id) => STORES[id]), ...registered.values()];
 }
 
 // Read the active store from document.cookie (client components only).
@@ -61,4 +106,12 @@ export function getClientStore(): StoreId | null {
   const m = document.cookie.match(new RegExp(`(?:^|;\\s*)${STORE_COOKIE}=([^;]+)`));
   const v = m?.[1];
   return isStoreId(v) ? v : null;
+}
+
+// Display info for a store the caller has already validated (isStoreId /
+// getActiveBrand). Throws for an unknown id rather than inventing a name.
+export function requireStoreInfo(id: string): StoreInfo {
+  const s = storeInfo(id);
+  if (!s) throw new Error(`Unknown store "${id}"`);
+  return s;
 }

@@ -1,0 +1,81 @@
+// Platform database (prisma/platform.db): the store registry, platform users
+// (admins and onboarding POCs), onboarding progress and the audit log. Kept
+// apart from every brand's business DB (zyvor.db, towish.db, dev.db and
+// prisma/stores/<id>.db) so no brand file ever holds another client's data.
+// Own generated client: lib/generated/platform (npm run db:generate:platform).
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../lib/generated/platform"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model Store {
+  id                 String    @id // URL slug, e.g. "zyvor"
+  name               String
+  domain             String?
+  shopifyDomain      String?
+  logoUrl            String?
+  accentColor        String?
+  tagline            String?
+  status             String    @default("NEW") // NEW | SETUP | LIVE | PAUSED
+  courierProvider    String    @default("shipmozo") // shipmozo | shiprocket | ...
+  ordersPerMonthBand String?
+  legacy             Boolean   @default(false) // one of the three original stores (own DB paths, own auth)
+  createdAt          DateTime  @default(now())
+  liveAt             DateTime?
+  pocId              Int?
+  onboardingCallAt   DateTime?
+  internalNotes      String?
+  updatedAt          DateTime  @updatedAt
+
+  poc   PlatformUser?    @relation(fields: [pocId], references: [id])
+  steps OnboardingStep[]
+
+  @@index([status])
+  @@index([pocId])
+}
+
+model OnboardingStep {
+  id      Int       @id @default(autoincrement())
+  storeId String
+  key     String
+  done    Boolean   @default(false)
+  doneAt  DateTime?
+  doneBy  String? // "auto", "client:<email>", "platform:<email>"
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@unique([storeId, key])
+}
+
+model PlatformUser {
+  id           Int      @id @default(autoincrement())
+  email        String   @unique
+  name         String
+  role         String // platform_admin | poc
+  status       String   @default("active") // active | disabled
+  passwordHash String?
+  phone        String?
+  photoUrl     String?
+  bookingUrl   String? // POC's Cal.com / Calendly link
+  lastAssignedAt DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  stores Store[]
+}
+
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  at        DateTime @default(now())
+  actor     String // "system", "platform:<email>", "client:<email>"
+  storeId   String?
+  action    String // e.g. "store.created", "poc.assigned", "store.live"
+  detail    String? // JSON
+
+  @@index([storeId, at])
+}

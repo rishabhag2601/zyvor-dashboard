@@ -4,10 +4,13 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "npm run db:generate:platform && next build",
     "start": "NODE_OPTIONS=--max-http-header-size=65536 next start",
     "lint": "eslint",
-    "db:push:all": "prisma db push && DATABASE_PATH=prisma/zyvor.db prisma db push && DATABASE_PATH=prisma/towish.db prisma db push"
+    "db:push:all": "prisma db push && DATABASE_PATH=prisma/zyvor.db prisma db push && DATABASE_PATH=prisma/towish.db prisma db push && npm run db:push:platform",
+    "db:generate:platform": "prisma generate --config prisma/platform.config.ts",
+    "db:push:platform": "prisma db push --config prisma/platform.config.ts",
+    "test": "${VITEST_BIN:-$HOME/.cache/onboarding-tools/node_modules/.bin/vitest} run --config tests/vitest.config.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.104.1",

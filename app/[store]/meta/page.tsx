@@ -13,6 +13,7 @@ import type { AdvisorAnalysis, AdHealthEntry } from "@/lib/metaAdvisor";
 import StatTile from "@/app/components/StatTile";
 import XConversionsPanel from "@/app/components/XConversionsPanel";
 import { useParams } from "next/navigation";
+import { storeHas } from "@/lib/storeFeatures";
 
 function cppColor(cpp: number): string {
   if (cpp <= 0) return "#8a94aa";
@@ -860,7 +861,7 @@ export default function MetaPage() {
         <CreativePerformanceSection startDate={startDate} endDate={endDate} />
 
         {/* X (Twitter) Conversions API log, Zyvor only */}
-        {params?.store === "zyvor" && <XConversionsPanel />}
+        {storeHas(params?.store, "x-conversions") && <XConversionsPanel />}
       </div>
     </div>
   );

@@ -19,7 +19,7 @@
 //     pages — that failure mode doesn't exist here.
 import { createHash } from "crypto";
 import { PDFDocument, PDFArray, PDFDict, PDFName, PDFRawStream, decodePDFRawStream, type PDFPage } from "pdf-lib";
-import { STORES, type StoreId } from "../../../lib/stores";
+import { type StoreId, requireStoreInfo } from "../../../lib/stores";
 import { getDb } from "../../../lib/db";
 import { THERMAL_PAGE_WIDTH_PT, THERMAL_PAGE_HEIGHT_PT } from "../../../lib/labelSize";
 import { WEBPAREX_BASE, WEBPAREX_PRIORITY, getWebparexToken, webparexFetch, defaultDateRange, floorDateFrom } from "./webparex-client";
@@ -614,7 +614,7 @@ export async function generateGroupedThermalPdf({
       const pickList = await buildPickListGrouped({ store, orderSequence });
       if (pickList.ok) {
         // Courier counts cover only orders whose label is in this PDF.
-        await renderPickListPdfPages(finalDoc, pickList, STORES[store].name, countByCourier(succeededCouriers));
+        await renderPickListPdfPages(finalDoc, pickList, requireStoreInfo(store).name, countByCourier(succeededCouriers));
       } else {
         console.error(`[print-labels] pick-list build failed, PDF will have labels only: ${pickList.error}`);
       }

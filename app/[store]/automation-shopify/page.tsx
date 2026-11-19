@@ -5,7 +5,7 @@ import {
   SHUKHAM_THEMES, TOWISH_THEMES, ZYVOR_CATEGORIES, ZYVOR_THEMES,
   type PromptTheme, type TowishPromptTheme, type ZyvorCategory, type ZyvorGender, type ZyvorTheme,
 } from "@/lib/content-automation/themes";
-import { getClientStore } from "@/lib/stores";
+import { getClientStore, isLegacyStoreId } from "@/lib/stores";
 import VideoGeneration from "./VideoGeneration";
 
 // Module-level queue — only one card generates images at a time
@@ -138,7 +138,7 @@ function ProductCard({ onRemove, isMulti }: { onRemove: () => void; isMulti: boo
 
   useEffect(() => {
     const s = getClientStore();
-    if (s) {
+    if (s && isLegacyStoreId(s)) {
       setStoreLock(s);
       setBrand(s);
       loadCollections(s);

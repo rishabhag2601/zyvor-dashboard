@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
+import { storeHas } from "@/lib/storeFeatures";
 
 const inputStyle: React.CSSProperties = { width: "100%", background: "#f7f8fc", border: "1px solid #d6dbe6", borderRadius: "8px", padding: "10px 12px", color: "#101a33", fontSize: "14px", outline: "none", boxSizing: "border-box" };
 const btnPrimary: React.CSSProperties = { padding: "10px 18px", borderRadius: "8px", border: "none", background: "#4a54e1", color: "white", fontSize: "13px", fontWeight: 600, cursor: "pointer" };
@@ -18,7 +19,7 @@ export default function MyAccountPage() {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    if (store !== "zyvor") return;
+    if (!storeHas(store, "account-pages")) return;
     fetch("/api/zyvor-auth/me").then((r) => r.json()).then((d) => {
       if (d.email) { setEmail(d.email); setRole(d.role); }
     });
@@ -49,7 +50,7 @@ export default function MyAccountPage() {
     setMessage({ text: "Password updated.", kind: "ok" });
   }
 
-  if (store !== "zyvor") {
+  if (!storeHas(store, "account-pages")) {
     return <div style={{ padding: "40px", color: "#8a94aa" }}>My Account is only available on the Zyvor dashboard.</div>;
   }
 

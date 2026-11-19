@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "node:crypto";
 import { getDb } from "@/lib/db";
-import { isStoreId, STORES, type StoreId } from "@/lib/stores";
+import { isStoreId, type StoreId, requireStoreInfo } from "@/lib/stores";
 import { getFastrrWebhookSecret } from "@/lib/whatsapp/config";
 import { parseFastrrCart } from "@/lib/whatsapp/fastrr";
 import { enqueueCartRecovery } from "@/lib/whatsapp/process";
@@ -65,7 +65,7 @@ export async function POST(req: NextRequest) {
       name: cart.name || "there",
       email: cart.email,
       bodyVars: [cart.name || "there", itemSummary(cart.itemTitles), code],
-      buttonUrl: checkoutUrlSuffix(cart.checkoutUrl, STORES[brand].domain),
+      buttonUrl: checkoutUrlSuffix(cart.checkoutUrl, requireStoreInfo(brand).domain),
     });
     return done(r.reason ? `not queued: ${r.reason}` : `queued ${r.queued} step(s) for cart ${cart.cartId}`);
   } catch (e) {

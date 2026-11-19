@@ -2,6 +2,7 @@ import { PrismaClient } from "@prisma/client";
 import { PrismaLibSql } from "@prisma/adapter-libsql";
 import path from "node:path";
 import type { StoreId } from "./stores";
+import { brandDbPath, isProvisionedStoreDb } from "./dbPaths";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyPrismaClient = any;
@@ -147,6 +148,8 @@ declare global {
   // eslint-disable-next-line no-var
   var __prismaZyvor: ResilientClient | undefined;
   var __prismaTowish: ResilientClient | undefined;
+  // eslint-disable-next-line no-var
+  var __prismaStores: Map<string, ResilientClient> | undefined;
 }
 
 // WAL mode + busy_timeout — the fix for SQLITE_BUSY crashes when the app and
@@ -291,11 +294,20 @@ class GuardedPrismaLibSql extends PrismaLibSql {
 
 // Pragma application is the caller's job (ResilientClient's constructor/
 // recycle awaits it via `this.ready` before any query runs) — this just
-// builds the raw client, no fire-and-forget side effect.
-function createPrismaClient(dbPath: string): PrismaClient {
+// builds the raw client, no fire-and-forget side effect. `Client` is the
+// generated client class: the brand schema's PrismaClient by default, the
+// platform schema's for lib/platformDb.ts.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function createPrismaClient(dbPath: string, Client: any = PrismaClient): PrismaClient {
   const adapter = new GuardedPrismaLibSql({ url: `file:${dbPath}` }, path.basename(dbPath, ".db"));
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return new PrismaClient({ adapter } as any);
+  return new Client({ adapter } as any);
+}
+
+// Same self-healing wrapper the brand DBs use, for another generated client
+// (lib/platformDb.ts). Caller caches the result on globalThis.
+export function openResilientClient<T>(label: string, factory: () => T): T {
+  return new ResilientClient(label, factory as unknown as () => PrismaClient).proxy as unknown as T;
 }
 
 function createMainResilientClient(): ResilientClient {
@@ -333,13 +345,34 @@ export const mainDb: PrismaClient = mainResilient.proxy;
 const zyvorDb: PrismaClient = zyvorResilient.proxy;
 const towishDb: PrismaClient = towishResilient.proxy;
 
+// Stores created by self-serve signup (2026-11) each get prisma/stores/<id>.db,
+// opened on first use and cached for the life of the process.
+const storeClients: Map<string, ResilientClient> =
+  globalThis.__prismaStores ?? (globalThis.__prismaStores = new Map());
+
+export class UnknownStoreDbError extends Error {
+  constructor(store: string) {
+    super(`No database for store "${store}". Refusing to fall back to another brand's DB.`);
+    this.name = "UnknownStoreDbError";
+  }
+}
+
 // Zyvor's and Towish's business data (orders, shipments, costs, metrics, ...)
 // each live in their own DB file for hard isolation — see
 // prisma/split-zyvor-db.js and prisma/split-towish-db.js. Shukham stays in dev.db.
+// Any other store must have its own provisioned file; an unknown id throws
+// (it used to fall through to mainDb, i.e. Shukham's data).
 export function getDb(brand: StoreId): PrismaClient {
   if (brand === "zyvor") return zyvorDb;
   if (brand === "towish") return towishDb;
-  return mainDb;
+  if (brand === "shukham") return mainDb;
+  const cached = storeClients.get(brand);
+  if (cached) return cached.proxy;
+  if (!isProvisionedStoreDb(brand)) throw new UnknownStoreDbError(brand);
+  const dbPath = brandDbPath(brand);
+  const client = new ResilientClient(brand, () => createPrismaClient(dbPath));
+  storeClients.set(brand, client);
+  return client.proxy;
 }
 
 export { brandDbPath } from "./dbPaths";

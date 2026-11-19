@@ -6,6 +6,7 @@ import AdComments from "./AdComments";
 import ActionPending from "./ActionPending";
 import AgentLearning from "./AgentLearning";
 import IgInbox from "./IgInbox";
+import { storeHas } from "@/lib/storeFeatures";
 
 type Tab = "email" | "dms" | "comments" | "actions" | "learning";
 const TABS: Tab[] = ["email", "dms", "comments", "actions", "learning"];
@@ -65,12 +66,12 @@ function CustomerSupport() {
       <h1 style={{ fontSize: "20px", fontWeight: 800, color: "#101a33", margin: 0, fontFamily: "var(--font-display)" }}>Customer Support</h1>
       <div style={{ display: "flex", gap: "4px", borderBottom: "1px solid #e6e9f1" }}>
         {tabBtn("email", "Email")}
-        {params.store === "zyvor" && tabBtn("dms", "Instagram DMs")}
+        {storeHas(params.store, "ig-dms") && tabBtn("dms", "Instagram DMs")}
         {canComments && tabBtn("comments", "Social Comments")}
         {tabBtn("actions", openActions ? `Action Pending (${openActions})` : "Action Pending")}
-        {params.store === "zyvor" && tabBtn("learning", "Agent Learning")}
+        {storeHas(params.store, "support-learning") && tabBtn("learning", "Agent Learning")}
       </div>
-      {tab === "dms" && params.store === "zyvor" ? <IgInbox /> : tab === "comments" && canComments ? <AdComments /> : tab === "actions" ? <ActionPending onCount={setOpenActions} /> : tab === "learning" ? <AgentLearning /> : <EmailInbox />}
+      {tab === "dms" && storeHas(params.store, "ig-dms") ? <IgInbox /> : tab === "comments" && canComments ? <AdComments /> : tab === "actions" ? <ActionPending onCount={setOpenActions} /> : tab === "learning" ? <AgentLearning /> : <EmailInbox />}
     </div>
   );
 }

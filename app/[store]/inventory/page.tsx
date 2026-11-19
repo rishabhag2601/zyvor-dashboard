@@ -1,7 +1,8 @@
 "use client";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useParams } from "next/navigation";
-import { STORES, isStoreId } from "@/lib/stores";
+import { isStoreId, requireStoreInfo } from "@/lib/stores";
+import { storeHas } from "@/lib/storeFeatures";
 
 interface InventoryRow {
   productId: string;
@@ -39,7 +40,7 @@ function Section({ title, sub, children }: { title: string; sub?: string; childr
 export default function InventoryPage() {
   const params = useParams<{ store: string }>();
   const store = isStoreId(params.store) ? params.store : "towish";
-  const storeInfo = STORES[store];
+  const storeInfo = requireStoreInfo(store);
 
   const [products, setProducts] = useState<InventoryRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -84,7 +85,7 @@ export default function InventoryPage() {
   }, []);
 
   useEffect(() => {
-    if (store !== "zyvor") return;
+    if (!storeHas(store, "inventory-alerts")) return;
     fetchProducts();
     fetchRecipients();
   }, [store, fetchProducts, fetchRecipients]);
@@ -197,7 +198,7 @@ export default function InventoryPage() {
     setRecipients((rs) => rs.filter((r) => r.id !== id));
   }
 
-  if (store !== "zyvor") {
+  if (!storeHas(store, "inventory-alerts")) {
     return (
       <div style={{ padding: "40px 28px", color: "#8a94aa" }}>
         Inventory module is available for Zyvor only.
