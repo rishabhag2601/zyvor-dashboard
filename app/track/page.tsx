@@ -1,5 +1,6 @@
 "use client";
 import { useState, useEffect } from "react";
+import ShipMantraLogo from "@/app/components/brand/ShipMantraLogo";
 import { Assistant } from "next/font/google";
 
 const STOREFRONT = "https://zyvor.fashion";
@@ -318,6 +319,10 @@ export default function TrackPage() {
         </a>{" "}
         · Zyvor
       </div>
+      <a href="https://shipmantra.in" target="_blank" rel="noopener noreferrer" style={{ marginTop: 14, display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11, color: FG_FAINT, textDecoration: "none" }}>
+        <ShipMantraLogo variant="mark" theme="dark" size={12} title="" />
+        Powered by ShipMantra
+      </a>
     </div>
   );
 }
