@@ -675,3 +675,39 @@ body:has(main.main-content) [style*="linear-gradient(135deg,#4a54e1"] {
 @media (max-width: 700px) {
   main.main-content > div[style*="padding"] { padding-left: 16px !important; padding-right: 16px !important; }
 }
+
+/* Go-live guard (2026-11, app/components/StoreProvider.tsx): SETUP / PAUSED
+   banner, the notice shown when a live-only action is tried, and live-only
+   buttons that stay visible but disabled. */
+.setup-mode-banner {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  flex-wrap: wrap;
+  background: var(--warning-bg);
+  color: var(--warning);
+  border-bottom: 1px solid var(--accent-line);
+  padding: 9px 24px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.setup-mode-banner b { letter-spacing: 0.06em; font-size: 12px; }
+.live-only-notice {
+  display: none;
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1000;
+  background: var(--primary-btn);
+  color: var(--surface);
+  box-shadow: var(--shadow-pop), inset 0 -2px 0 var(--accent);
+  border-radius: 10px;
+  padding: 10px 16px;
+  font-size: 13px;
+  font-weight: 600;
+}
+[data-store-setup] [data-live-only] {
+  opacity: 0.5;
+  cursor: not-allowed !important;
+}

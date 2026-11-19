@@ -5,6 +5,7 @@ import { getSender } from "./sender";
 import { normalizePhone } from "./phone";
 import { isMarketing, resolveBrandTokens, TEMPLATE_BY_KEY } from "./templates";
 import type { SendResult, TemplateComponents, Trigger } from "./types";
+import { isStoreLive } from "../storeStatus";
 
 export interface SendTemplateArgs {
   brand: StoreId;
@@ -38,6 +39,8 @@ export async function renderPreview(brand: StoreId, templateKey: string, bodyVar
 // records a WaMessage row either way. Returns the send result.
 export async function sendTemplate(args: SendTemplateArgs): Promise<SendResult> {
   const { brand, templateKey } = args;
+  // Go-live guard: nothing goes to a customer before the store is LIVE.
+  if (!(await isStoreLive(brand))) return { ok: false, error: "store not live" };
   const db = getDb(brand);
   const phone = normalizePhone(args.to);
   const bodyVars = args.bodyVars ?? [];

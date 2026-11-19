@@ -20,6 +20,7 @@ import { getDb } from "@/lib/db";
 import type { StoreId } from "@/lib/stores";
 import { isShipmozoConfigured } from "./client";
 import { resolveShimozoInternalId } from "./order-management";
+import { isStoreLive, STORE_NOT_LIVE_MESSAGE } from "@/lib/storeStatus";
 
 const WEBPAREX_CANCEL_ENDPOINT = "/customer/order/cancelling";
 
@@ -69,6 +70,10 @@ export async function cancelShipmentForBrand(
   shipmentId: number,
   cancelChannelOrder: boolean
 ): Promise<CancelShipmentResult> {
+  // Go-live guard: no real cancel for a store that isn't LIVE.
+  if (!(await isStoreLive(brand))) {
+    return { httpStatus: 403, body: { ok: false, error: STORE_NOT_LIVE_MESSAGE, status: "STORE_NOT_LIVE" } };
+  }
   const db = getDb(brand);
   if (!(await isShipmozoConfigured(brand))) {
     return { httpStatus: 503, body: { ok: false, error: "not_configured" } };

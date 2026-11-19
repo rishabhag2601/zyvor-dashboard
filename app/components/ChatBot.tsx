@@ -3,6 +3,9 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { usePathname } from "next/navigation";
 import { isTrackHost } from "@/lib/isTrackHost";
 import { isTowishTrackHost } from "@/lib/isTowishTrackHost";
+import { storeHas } from "@/lib/storeFeatures";
+import { isStoreId } from "@/lib/stores";
+import { isChromelessPath } from "@/lib/chromeless";
 
 interface Msg {
   id: number;
@@ -148,7 +151,10 @@ export default function ChatBot() {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
   };
 
-  if (pathname === "/login" || pathname === "/select-store" || pathname === "/track" || pathname === "/towish-track" || pathname === "/zyvor-login" || pathname === "/towish-login" || isTrackHost() || isTowishTrackHost()) return null;
+  // Signup stores don't get the paid-API assistant (middleware refuses /api/chat too).
+  const seg1 = pathname.split("/")[1];
+  if (seg1 && isStoreId(seg1) && !storeHas(seg1, "chatbot")) return null;
+  if (isChromelessPath(pathname) || pathname === "/select-store" || pathname === "/track" || pathname === "/towish-track" || pathname === "/zyvor-login" || pathname === "/towish-login" || isTrackHost() || isTowishTrackHost()) return null;
 
   return (
     <>

@@ -4,6 +4,7 @@ import { sendTemplate } from "./send";
 import { resolveSegment, type Audience, type SegmentDef } from "./segments";
 import { TEMPLATE_BY_KEY } from "./templates";
 import type { Trigger } from "./types";
+import { assertStoreLive } from "../storeStatus";
 
 // Resolve a template's body variables for one contact: customer_name comes from
 // the contact, everything else from the campaign's saved vars (falling back to
@@ -21,6 +22,7 @@ function varsForContact(templateKey: string, campaignVars: Record<string, string
 // sendTemplate; the segment already excludes opted-out contacts. Live sends are
 // lightly throttled to stay within WhatsApp tier limits; mock is instant.
 export async function sendCampaign(brand: StoreId, campaignId: number): Promise<{ sent: number; failed: number }> {
+  await assertStoreLive(brand, "whatsapp_send");
   const db = getDb(brand);
   const c = await db.waCampaign.findUnique({ where: { id: campaignId } });
   if (!c || c.brand !== brand) throw new Error("campaign not found");

@@ -6,6 +6,7 @@
 import { readFileSync, writeFileSync, renameSync } from "node:fs";
 import path from "node:path";
 import { cookies } from "next/headers";
+import { isLegacyStoreId } from "../../../lib/stores";
 import { createLimiter, noteRateLimitHeaders, PRIORITY } from "../../../lib/rateLimiter";
 
 // Per-brand panel accounts (2026-09-25). Zyvor uses the original unprefixed
@@ -20,11 +21,17 @@ const PANEL_CREDS: Record<PanelBrand, { user?: string; pass?: string; token?: st
 };
 
 async function requestPanelBrand(): Promise<PanelBrand> {
+  let store: string | undefined;
   try {
-    return (await cookies()).get("active_store")?.value === "towish" ? "towish" : "zyvor";
+    store = (await cookies()).get("active_store")?.value;
   } catch {
     return "zyvor"; // outside a request (scripts, background work)
   }
+  if (store === "towish") return "towish";
+  // A store created by signup has no panel account here. Refuse instead of
+  // falling through to Zyvor's login (and Zyvor's courier wallet).
+  if (store && !isLegacyStoreId(store)) throw new Error(`No Shipmozo panel account is configured for store "${store}"`);
+  return "zyvor";
 }
 
 // Which brand minted each token handed out, so webparexFetch's 401 self-heal

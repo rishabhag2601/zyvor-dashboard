@@ -6,6 +6,7 @@
 // Base URL must have NO trailing slash (per docs — a trailing slash triggers CORS errors).
 import type { StoreId } from "../../../lib/stores";
 import { createLimiter, noteRateLimitHeaders, PRIORITY } from "../../../lib/rateLimiter";
+import { assertStoreLive, type LiveCapability } from "../../../lib/storeStatus";
 
 export const BASE = "https://shipping-api.com/app/api/v1";
 
@@ -93,7 +94,21 @@ export async function smGet<T = unknown>(path: string, brand: StoreId = "towish"
   }
 }
 
+// v1 POSTs that book, cancel or schedule (wallet spend / courier action).
+// The rest (rate-calculator, pincode-serviceability, warehouses) only read or
+// set up, and stay open for a store in SETUP.
+const LIVE_ONLY_V1_POSTS: Record<string, LiveCapability> = {
+  "/push-order": "courier_booking",
+  "/push-return-order": "courier_booking",
+  "/assign-courier": "courier_booking",
+  "/auto-assign-order": "courier_booking",
+  "/schedule-pickup": "pickup",
+  "/cancel-order": "order_cancel",
+};
+
 export async function smPost<T = unknown>(path: string, body: object, brand: StoreId = "towish", priority: number = V1_PRIORITY.NORMAL): Promise<SmResponse<T>> {
+  const capability = LIVE_ONLY_V1_POSTS[path];
+  if (capability) await assertStoreLive(brand, capability);
   const res = await v1Fetch(`${BASE}${path}`, {
     method: "POST",
     headers: await headers(brand),

@@ -17,12 +17,13 @@ export type StoreFeature =
   | "ig-dms"
   | "support-learning"
   | "x-conversions"
-  | "inventory-alerts";
+  | "inventory-alerts"
+  | "chatbot"; // dashboard assistant on the paid Anthropic API
 
 const LEGACY_FEATURES: Record<LegacyStoreId, ReadonlySet<StoreFeature>> = {
-  zyvor: new Set<StoreFeature>(["per-user-auth", "account-pages", "ai-calling", "ai-agents", "ig-dms", "support-learning", "x-conversions", "inventory-alerts"]),
-  towish: new Set<StoreFeature>(["per-user-auth"]),
-  shukham: new Set<StoreFeature>(),
+  zyvor: new Set<StoreFeature>(["per-user-auth", "account-pages", "ai-calling", "ai-agents", "ig-dms", "support-learning", "x-conversions", "inventory-alerts", "chatbot"]),
+  towish: new Set<StoreFeature>(["per-user-auth", "chatbot"]),
+  shukham: new Set<StoreFeature>(["chatbot"]),
 };
 
 const SIGNUP_STORE_FEATURES: ReadonlySet<StoreFeature> = new Set<StoreFeature>(["per-user-auth", "account-pages"]);

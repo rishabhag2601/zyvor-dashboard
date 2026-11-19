@@ -626,7 +626,7 @@ function Settings({ onMode }: { onMode: (m: "live" | "mock") => void }) {
         </div>
         <input placeholder="Phone e.g. 9876543210" value={testTo} onChange={(e) => setTestTo(e.target.value)} style={{ ...input, width: "100%", marginBottom: "10px" }} />
         <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
-          <button onClick={sendTest} disabled={!testTo} style={btn(!!testTo)}>Send test</button>
+          <button data-live-only onClick={sendTest} disabled={!testTo} style={btn(!!testTo)}>Send test</button>
           {testMsg && <span style={{ fontSize: "12px", color: "#4a5670" }}>{testMsg}</span>}
         </div>
       </div>
@@ -710,7 +710,7 @@ function Campaigns() {
         ))}
         <div style={{ display: "flex", gap: "8px", marginTop: "4px" }}>
           <button onClick={() => create(false)} disabled={busy || !name || !tpl} style={btn(!busy && !!name && !!tpl)}>Save draft</button>
-          <button onClick={() => create(true)} disabled={busy || !name || !tpl || !audCount} style={btn(!busy && !!name && !!tpl && !!audCount)}>Send to {audCount}</button>
+          <button data-live-only onClick={() => create(true)} disabled={busy || !name || !tpl || !audCount} style={btn(!busy && !!name && !!tpl && !!audCount)}>Send to {audCount}</button>
         </div>
       </div>
 

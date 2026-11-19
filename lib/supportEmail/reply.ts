@@ -12,6 +12,7 @@ import type { StoreId } from "../stores";
 import { SENT, imapClient, mailboxConfig, notConfiguredMessage, smtpOptions } from "./config";
 import { openActionForDraft } from "../supportAgents/cases";
 import { recordSentReply } from "../supportAgents/learning";
+import { isStoreLive } from "../storeStatus";
 
 export function replySubject(subject: string): string {
   const s = subject.trim();
@@ -44,6 +45,7 @@ export async function sendDraft(
   edits: { subject: string; body: string; toAddress: string; cc: string[] },
   actor: string
 ): Promise<SendOutcome> {
+  if (!(await isStoreLive(brand))) return { ok: false, error: "Available after your store goes live" };
   const cfg = mailboxConfig(brand);
   if (!cfg) return { ok: false, error: notConfiguredMessage(brand) };
   const db = getDb(brand);

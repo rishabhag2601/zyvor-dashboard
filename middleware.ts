@@ -2,7 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { verifySessionToken, COOKIE_NAME, LEGACY_COOKIE_NAME, LEGACY_COOKIE_UNTIL } from "@/lib/auth";
 import { STORE_COOKIE, isStoreId } from "@/lib/stores";
 import { verifyZyvorSessionToken, sessionCookieName, isAuthBrand, ADMIN_ONLY_MODULES, parseModules, type ModuleKey, type AuthBrand } from "@/lib/zyvorAuth";
-import { resolvePageModule, resolveApiRule, PAGE_MODULE_MAP, disabledModules } from "@/lib/zyvorAccess";
+import { resolvePageModule, resolveApiRule, resolveLiveOnlyRule, PAGE_MODULE_MAP, disabledModules } from "@/lib/zyvorAccess";
+import { isStoreLive, storeNotLiveResponse } from "@/lib/storeStatus";
+import { getStoreStatus } from "@/lib/storeRegistry";
+import { isLegacyStoreId } from "@/lib/stores";
 import { getDb } from "@/lib/db";
 import { loadStoreRegistry } from "@/lib/storeRegistry";
 
@@ -14,7 +17,7 @@ import { loadStoreRegistry } from "@/lib/storeRegistry";
 export const config = {
   runtime: "nodejs",
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|manifest.json|sw.js|offline.html|icons/|api/auth|api/ingest|api/whatsapp/webhook|api/internal/ndr-auto-reply-cron|api/internal/support-email-sync|api/internal/comments-sync|api/internal/ig-dm-sync|api/internal/auto-calling|api/internal/ndr-auto-raise|api/internal/ndr-ticket-followup|api/internal/shipmozo-auto-sync|api/internal/wa-process|api/voice-agent).*)",
+    "/((?!_next/static|_next/image|favicon.ico|manifest.json|sw.js|offline.html|icons/|api/auth|api/ingest|api/whatsapp/webhook|api/webhooks/booking|api/internal/ndr-auto-reply-cron|api/internal/support-email-sync|api/internal/comments-sync|api/internal/ig-dm-sync|api/internal/auto-calling|api/internal/ndr-auto-raise|api/internal/ndr-ticket-followup|api/internal/shipmozo-auto-sync|api/internal/wa-process|api/voice-agent).*)",
   ],
 };
 
@@ -111,8 +114,19 @@ async function handleBrandRequest(req: NextRequest, pathname: string, cookieStor
   if (isApi) {
     const rule = resolveApiRule(pathname);
     if (!rule) return NextResponse.json({ error: "Not found" }, { status: 404 }); // fail closed on unmapped paths
+    // The dashboard chatbot runs on the paid Anthropic API: not offered to
+    // signup stores (owner decision pending on paid AI for client stores).
+    if (!isLegacyStoreId(brand) && (pathname === "/api/chat" || pathname.startsWith("/api/chat/"))) {
+      return NextResponse.json({ error: "Not available for this store" }, { status: 403 });
+    }
     if (rule.anyAuthenticated) return syncStore(NextResponse.next());
     if (!rule.modules.some(hasModule)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    // Go-live guard: a signup store that isn't LIVE can't reach the routes
+    // that contact customers or spend money. Legacy stores skip this.
+    if (!isLegacyStoreId(brand)) {
+      const live = resolveLiveOnlyRule(pathname, req.method);
+      if (live && !(await isStoreLive(brand))) return storeNotLiveResponse(brand, live.capability, await getStoreStatus(brand));
+    }
     return syncStore(NextResponse.next());
   }
 

@@ -127,3 +127,72 @@ export function resolveApiRule(pathname: string): ApiRule | null {
   }
   return null;
 }
+
+// ── Go-live guard (2026-11, see lib/storeStatus.ts) ─────────────────────
+// API routes that contact customers or spend money. For a store that is not
+// LIVE, middleware answers these with 403 { code: "STORE_NOT_LIVE" } before
+// the route runs; the browser-side guard (StoreProvider) uses the same list
+// to stop the request and say why. `methods` defaults to every method except
+// GET. The senders behind them also call assertStoreLive() themselves.
+// A new money- or customer-facing route must be added here.
+export interface LiveOnlyRule {
+  prefix: string;
+  capability: string;
+  methods?: string[];
+}
+
+export const LIVE_ONLY_API_RULES: LiveOnlyRule[] = [
+  { prefix: "/api/ai-calling", capability: "ai_call" },
+  { prefix: "/api/shipmozo/ndr/ai-call", capability: "ai_call" },
+  { prefix: "/api/shipmozo/assign-courier", capability: "courier_booking" },
+  { prefix: "/api/shipmozo/auto-assign-order", capability: "courier_booking" },
+  { prefix: "/api/shipmozo/push-order", capability: "courier_booking" },
+  { prefix: "/api/shipmozo/push-return-order", capability: "courier_booking" },
+  { prefix: "/api/shipmozo/order-management/bulk-assign-courier", capability: "courier_booking" },
+  { prefix: "/api/shipmozo/order-management/manifest", capability: "pickup" },
+  { prefix: "/api/shipmozo/order-management/manifest-bulk", capability: "pickup" },
+  { prefix: "/api/shipmozo/schedule-pickup", capability: "pickup" },
+  { prefix: "/api/shipmozo/cancel-order", capability: "order_cancel" },
+  { prefix: "/api/shipmozo/shipments/cancel", capability: "order_cancel" },
+  { prefix: "/api/shipmozo/ndr/reattempt", capability: "courier_booking" },
+  { prefix: "/api/shipmozo/ndr/rto", capability: "courier_booking" },
+  { prefix: "/api/shipmozo/ndr/ticket", capability: "courier_booking" },
+  { prefix: "/api/shipmozo/ndr/auto-reply/run", capability: "automation" },
+  { prefix: "/api/bigship/shipments", capability: "courier_booking" },
+  { prefix: "/api/whatsapp/test-send", capability: "whatsapp_send" },
+  { prefix: "/api/whatsapp/campaigns/send", capability: "whatsapp_send" },
+  { prefix: "/api/support/email/drafts", capability: "customer_email", methods: ["POST"] },
+  { prefix: "/api/support/ig-dm", capability: "social_reply", methods: ["POST"] },
+  { prefix: "/api/ad-comments", capability: "social_reply", methods: ["POST", "DELETE"] },
+  { prefix: "/api/ai-agents", capability: "ai_agent" },
+  { prefix: "/api/inventory", capability: "shopify_write", methods: ["PUT", "POST", "DELETE"] },
+];
+
+// Paths under a live-only prefix that only read or only change our own
+// records, so they stay open in SETUP.
+const LIVE_ONLY_EXCEPTIONS: { prefix: string; methods?: string[] }[] = [
+  { prefix: "/api/ad-comments/sync" }, // pulls comments from Meta
+  { prefix: "/api/ad-comments/settings" },
+  { prefix: "/api/ad-comments/learning" },
+  { prefix: "/api/support/ig-dm/sync" },
+  { prefix: "/api/support/ig-dm/learning" },
+  { prefix: "/api/ai-calling/settings" },
+];
+
+const prefixMatch = (pathname: string, prefix: string) => pathname === prefix || pathname.startsWith(`${prefix}/`);
+
+// Per-item actions that never leave our DB (or only translate for staff).
+const LIVE_ONLY_EXCEPTION_SUFFIXES = ["/dismiss", "/translate", "/override", "/history"];
+
+export function resolveLiveOnlyRule(pathname: string, method: string): LiveOnlyRule | null {
+  const m = method.toUpperCase();
+  if (LIVE_ONLY_EXCEPTION_SUFFIXES.some((s) => pathname.endsWith(s))) return null;
+  for (const ex of LIVE_ONLY_EXCEPTIONS) {
+    if (prefixMatch(pathname, ex.prefix) && (!ex.methods || ex.methods.includes(m))) return null;
+  }
+  for (const r of LIVE_ONLY_API_RULES) {
+    if (!prefixMatch(pathname, r.prefix)) continue;
+    if (r.methods ? r.methods.includes(m) : m !== "GET" && m !== "HEAD") return r;
+  }
+  return null;
+}

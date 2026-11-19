@@ -3,6 +3,7 @@ import type { StoreId } from "../stores";
 import { normalizePhone } from "./phone";
 import { sendTemplate } from "./send";
 import type { Trigger } from "./types";
+import { isStoreLive } from "../storeStatus";
 
 // The send-ready snapshot captured at enqueue time so the processor never has
 // to re-parse a Shopify payload (and delayed sends survive payload changes).
@@ -125,6 +126,13 @@ export async function processEvent(brand: StoreId, id: number): Promise<void> {
   const ev = await db.waEvent.findUnique({ where: { id } });
   if (!ev || ev.status !== "pending") return;
   await db.waEvent.update({ where: { id }, data: { status: "processing", attempts: { increment: 1 } } });
+
+  // Go-live guard: drop (not hold) events of a store that isn't LIVE, so
+  // going live never fires a backlog of stale messages.
+  if (!(await isStoreLive(brand))) {
+    await db.waEvent.update({ where: { id }, data: { status: "skipped", lastError: "store not live" } });
+    return;
+  }
 
   const trigger = ev.type as Trigger;
   const data: EventData = JSON.parse(ev.payload);

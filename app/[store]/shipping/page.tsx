@@ -1538,7 +1538,7 @@ function ShipmentsTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }
                             </MenuItem>
                           )}
                           {s.orderId && !s.pickupScheduled && s.status !== "cancelled" && (
-                            <MenuItem onClick={() => { setOpenMenu(null); schedule(s); }}>
+                            <MenuItem data-live-only onClick={() => { setOpenMenu(null); schedule(s); }}>
                               Schedule Pickup
                             </MenuItem>
                           )}
@@ -2632,7 +2632,7 @@ function CreateOrderTab() {
           <Field label="Height (cm) *" value={f.height} onChange={(e) => set("height", e.target.value)} />
         </div>
         <div style={{ marginTop: "14px", display: "flex", alignItems: "center", gap: "12px" }}>
-          <button onClick={submit} disabled={busy || !f.order_id} style={btn(!busy && !!f.order_id)}>{busy ? "Pushing…" : `Push Order to ${provider}`}</button>
+          <button data-live-only onClick={submit} disabled={busy || !f.order_id} style={btn(!busy && !!f.order_id)}>{busy ? "Pushing…" : `Push Order to ${provider}`}</button>
         </div>
         {msg && <Note kind={msg.kind}>{msg.text}</Note>}
       </Card>
@@ -3061,7 +3061,7 @@ function RTOTab({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
           <Field label="Comment" value={f.reason_comment} onChange={(e) => set("reason_comment", e.target.value)} />
         </div>
         <div style={{ marginTop: "14px" }}>
-          <button onClick={submit} disabled={busy || !f.order_id || !f.return_reason_id} style={btn(!busy && !!f.order_id && !!f.return_reason_id)}>{busy ? "Pushing…" : "Push Return Order"}</button>
+          <button data-live-only onClick={submit} disabled={busy || !f.order_id || !f.return_reason_id} style={btn(!busy && !!f.order_id && !!f.return_reason_id)}>{busy ? "Pushing…" : "Push Return Order"}</button>
         </div>
         {msg && <Note kind={msg.kind}>{msg.text}</Note>}
       </Card>
@@ -3848,7 +3848,7 @@ function TicketChatModal({ ticketId, orderLabel, onClose, title = "Reattempt Tic
                 <span style={{ fontSize: "10px", color: sendErr ? "#dc2f4a" : justSent ? "#0f9960" : C.faint }}>
                   {sendErr ? sendErr : justSent ? "Sent ✓" : ticketClosed ? "Ticket is closed — can't send a new comment." : "Enter to send, Shift+Enter for a new line"}
                 </span>
-                <button onClick={send} disabled={!canSend} style={btn(canSend)}>{sending ? "Sending…" : "Send"}</button>
+                <button data-live-only onClick={send} disabled={!canSend} style={btn(canSend)}>{sending ? "Sending…" : "Send"}</button>
               </div>
             </div>
           );
@@ -4107,7 +4107,7 @@ function AutoReplyRulesModal({ onClose }: { onClose: () => void }) {
             <input type="checkbox" checked={enabled} disabled={savingEnabled} onChange={(e) => saveEnabled(e.target.checked)} />
             Auto-reply enabled {enabled ? "" : "(paused — nothing will auto-send or auto-flag until re-enabled)"}
           </label>
-          <button onClick={runNow} disabled={running} style={btn(!running)}>{running ? "Running…" : "Run Now"}</button>
+          <button data-live-only onClick={runNow} disabled={running} style={btn(!running)}>{running ? "Running…" : "Run Now"}</button>
         </div>
         {runResult && <Note kind={runResult.startsWith("Run failed") ? "err" : "ok"}>{runResult}</Note>}
 
@@ -5152,7 +5152,7 @@ Pickup-pending list is pulled live from the panel and reconciled into our DB on 
               ? (progress ? `Fetching labels… (${progress.done}/${progress.total})` : "Starting…")
               : printFilter === "not_printed" ? `Generate Labels (Not Printed) (${selectedRows.length})` : `Generate Labels (${selectedRows.length})`}
           </button>
-          <button onClick={generateManifestBulk} disabled={manifestBulkBusy || nothingSelected} style={btn(!manifestBulkBusy && !nothingSelected)}>
+          <button data-live-only onClick={generateManifestBulk} disabled={manifestBulkBusy || nothingSelected} style={btn(!manifestBulkBusy && !nothingSelected)}>
             {manifestBulkBusy ? "Generating…" : `Generate Manifest (${selectedRows.length})`}
           </button>
         </div>
@@ -5532,7 +5532,7 @@ function OrderManagementSection({
                           <>
                             <div onClick={() => setOpenMenuId(null)} style={{ position: "fixed", inset: 0, zIndex: 40 }} />
                             <div style={{ position: "absolute", right: 0, top: "100%", marginTop: "4px", zIndex: 41, background: "#ffffff", border: `1px solid ${C.border}`, borderRadius: "8px", boxShadow: "0 4px 16px rgba(0,0,0,0.12)", minWidth: "180px", overflow: "hidden" }}>
-                              <button style={menuBtnStyle} onClick={() => doManifest(row)}>Generate Manifest</button>
+                              <button data-live-only style={menuBtnStyle} onClick={() => doManifest(row)}>Generate Manifest</button>
                               <button style={menuBtnStyle} onClick={() => doLabel(row)}>Label</button>
                               <button style={menuBtnStyle} onClick={() => openInvoice(row)}>Invoice</button>
                               <button style={menuBtnStyle} onClick={() => openTags(row)}>Add Order Tags</button>
@@ -5540,8 +5540,8 @@ function OrderManagementSection({
                                 <button style={menuBtnStyle} onClick={() => doClearPrintState(row)}>Mark as Not Printed</button>
                               )}
                               <div style={{ borderTop: `1px solid ${C.border}` }} />
-                              <button style={{ ...menuBtnStyle, color: "#b45309" }} onClick={() => doCancel(row, false)}>Cancel Shipment</button>
-                              <button style={{ ...menuBtnStyle, color: "#dc2f4a" }} onClick={() => doCancel(row, true)}>Cancel Order</button>
+                              <button data-live-only style={{ ...menuBtnStyle, color: "#b45309" }} onClick={() => doCancel(row, false)}>Cancel Shipment</button>
+                              <button data-live-only style={{ ...menuBtnStyle, color: "#dc2f4a" }} onClick={() => doCancel(row, true)}>Cancel Order</button>
                             </div>
                           </>
                         )}
