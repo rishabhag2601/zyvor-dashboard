@@ -171,6 +171,8 @@ function ShopifyModal({ oauth, onClose, onDone }: { oauth: boolean; onClose: () 
         <>
           {oauth && (
             <div style={{ marginBottom: 14 }}>
+              {/* An API route that redirects to Shopify, not a page: a full navigation is intended. */}
+              {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
               <a className="ui-btn ui-btn-primary" href="/api/onboarding/shopify/install">Connect with Shopify</a>
               <div className="setup-muted" style={{ marginTop: 8 }}>Or paste a token from a custom app:</div>
             </div>

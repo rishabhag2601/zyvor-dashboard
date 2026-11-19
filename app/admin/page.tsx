@@ -28,16 +28,14 @@ function Onboarding() {
   const [stores, setStores] = useState<AdminStoreRow[] | null>(null);
   const [team, setTeam] = useState<{ id: number; name: string; status: string }[]>([]);
   const [stage, setStage] = useState<Stage | "all">("all");
-  const [open, setOpen] = useState<string | null>(null);
+  // The POC's new-store email links to /admin?store=<id> (client-only: this
+  // renders after the session check).
+  const [open, setOpen] = useState<string | null>(() => new URLSearchParams(window.location.search).get("store"));
+  const [now] = useState(() => Date.now());
   const [error, setError] = useState("");
 
   const load = useCallback(() => {
     api<{ stores: AdminStoreRow[] }>("/api/admin/stores").then((d) => setStores(d.stores)).catch((e: Error) => setError(e.message));
-  }, []);
-  useEffect(() => {
-    // The POC's new-store email links to /admin?store=<id>.
-    const linked = new URLSearchParams(window.location.search).get("store");
-    if (linked) setOpen(linked);
   }, []);
   useEffect(() => {
     load();
@@ -47,8 +45,7 @@ function Onboarding() {
   const signup = useMemo(() => (stores ?? []).filter((s) => !s.legacy), [stores]);
   const openStores = signup.filter((s) => s.stage !== "live");
   const shown = openStores.filter((s) => stage === "all" ? s.stage !== "paused" : s.stage === stage);
-  const now = Date.now();
-  const month = new Date().toISOString().slice(0, 7);
+  const month = new Date(now).toISOString().slice(0, 7);
 
   async function reassign(storeId: string, pocId: string) {
     try {
