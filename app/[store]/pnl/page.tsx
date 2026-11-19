@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, useMemo, useCallback, memo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { useParams } from "next/navigation";
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine, ResponsiveContainer, Cell,
@@ -81,99 +81,6 @@ function SectionHeader({ title }: { title: string }) {
   );
 }
 
-function statusLabel(status: string) {
-  switch (status) {
-    case "delivered": return "Delivered";
-    case "rto": return "RTO";
-    case "in_transit": return "In Transit";
-    case "out_for_delivery": return "Out for Delivery";
-    case "picked_up": return "Picked Up";
-    case "cancelled": return "Cancelled";
-    case "pending": return "Pending";
-    default: return status.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
-  }
-}
-
-function statusColor(status: string) {
-  switch (status) {
-    case "delivered": return "#0f9960";
-    case "rto": return "#dc2f4a";
-    case "in_transit": return "#b45309";
-    case "out_for_delivery": return "#4a54e1";
-    case "cancelled": return "#8a94aa";
-    default: return "#4a5670";
-  }
-}
-
-// Shipment list, memoized and capped. The list holds every shipment ever
-// synced (2,000+ and growing) and does not depend on the date range, so
-// rendering it in full on every range change froze the page for seconds: it
-// added ~29k DOM nodes, and each Recharts label measurement then forced a
-// layout of all of them. Now it re-renders only when shipments change, and
-// shows the first SHIPMENT_LIST_INITIAL rows until "Show all" is clicked.
-const SHIPMENT_LIST_INITIAL = 100;
-const ShipmentList = memo(function ShipmentList({ shipments, onDelete }: { shipments: Shipment[]; onDelete: (id: number) => void }) {
-  const [showAll, setShowAll] = useState(false);
-  if (shipments.length === 0) return null;
-  const visible = showAll ? shipments : shipments.slice(0, SHIPMENT_LIST_INITIAL);
-  return (
-    <>
-      <div style={{ overflowX: "auto", maxHeight: "280px", overflowY: "auto" }}>
-        <table style={{ width: "100%", borderCollapse: "collapse" }}>
-          <thead style={{ position: "sticky", top: 0, background: "#ffffff", zIndex: 10 }}>
-            <tr>
-              {["Shopify Order", "Order ID", "AWB", "Courier", "Ship Cost", "Status", "Last Synced", ""].map((h) => (
-                <th key={h} style={{ textAlign: "left", padding: "10px 14px", fontSize: "11px", fontWeight: 600, letterSpacing: "0.05em", textTransform: "uppercase", color: "#8a94aa", borderBottom: "1px solid #e6e9f1", whiteSpace: "nowrap" }}>
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {visible.map((s) => (
-              <tr key={s.id} style={{ borderBottom: "1px solid #e6e9f1" }}>
-                <td style={{ padding: "10px 14px", fontSize: "13px", color: "#101a33" }}>{s.shopifyOrderName ?? "—"}</td>
-                <td style={{ padding: "10px 14px", fontSize: "12px", color: "#4a5670", fontFamily: "monospace" }}>{s.trackingId}</td>
-                <td style={{ padding: "10px 14px", fontSize: "12px", color: "#4a5670", fontFamily: "monospace" }}>{s.awbNumber ?? "—"}</td>
-                <td style={{ padding: "10px 14px", fontSize: "12px", color: "#4a5670" }}>{s.courier ?? "—"}</td>
-                <td style={{ padding: "10px 14px", fontSize: "12px", color: s.shippingCost ? "#101a33" : "#8a94aa" }}>
-                  {s.shippingCost ? inr(s.shippingCost) : "—"}
-                </td>
-                <td style={{ padding: "10px 14px" }}>
-                  <span style={{ padding: "2px 8px", borderRadius: "4px", fontSize: "11px", fontWeight: 600, background: statusColor(s.status) + "22", color: statusColor(s.status) }}>
-                    {statusLabel(s.status)}
-                  </span>
-                </td>
-                <td style={{ padding: "10px 14px", fontSize: "11px", color: "#8a94aa", whiteSpace: "nowrap" }}>
-                  {s.lastSynced ? new Date(s.lastSynced).toLocaleDateString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "Never"}
-                </td>
-                <td style={{ padding: "10px 14px" }}>
-                  <button
-                    onClick={() => onDelete(s.id)}
-                    style={{ padding: "3px 8px", borderRadius: "4px", border: "1px solid #d6dbe6", background: "transparent", color: "#8a94aa", fontSize: "11px", cursor: "pointer" }}
-                  >
-                    Remove
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {!showAll && shipments.length > SHIPMENT_LIST_INITIAL && (
-        <div style={{ padding: "10px 18px", borderTop: "1px solid #e6e9f1", fontSize: "12px", color: "#4a5670" }}>
-          Showing {SHIPMENT_LIST_INITIAL} of {shipments.length} shipments.{" "}
-          <button
-            onClick={() => setShowAll(true)}
-            style={{ padding: 0, border: "none", background: "transparent", color: "#4a54e1", fontSize: "12px", fontWeight: 600, cursor: "pointer" }}
-          >
-            Show all
-          </button>
-        </div>
-      )}
-    </>
-  );
-});
 
 export default function PnLPage() {
   const provider = useCourierProvider();
@@ -198,9 +105,6 @@ export default function PnLPage() {
   // Answered AI calls per IST day; null = the count could not be loaded.
   const [aiCallsByDate, setAiCallsByDate] = useState<Record<string, number> | null>({});
   const [loading, setLoading] = useState(true);
-  const [syncing, setSyncing] = useState(false);
-  const [newOrderId, setNewOrderId] = useState("");
-  const [newOrderName, setNewOrderName] = useState("");
 
   const today = todayIST();
   const [startDate, setStartDate] = useState(today.slice(0, 7) + "-01");
@@ -208,10 +112,6 @@ export default function PnLPage() {
   const handleRangeChange = useCallback((s: string, e: string) => {
     setStartDate(s);
     setEndDate(e);
-  }, []);
-
-  const loadShipments = useCallback(() => {
-    return fetch("/api/shipmozo/shipments/all").then((r) => r.json()).then((d) => setShipments(d.shipments ?? []));
   }, []);
 
   const fetchData = useCallback(async (since?: string, until?: string) => {
@@ -278,30 +178,6 @@ export default function PnLPage() {
     return () => { cancelled = true; };
   }, [startDate, endDate, earliestOrderDate]);
 
-  const handleSync = useCallback(async () => {
-    setSyncing(true);
-    await fetch("/api/shipmozo/shipments/sync", { method: "POST" });
-    await loadShipments();
-    setSyncing(false);
-  }, [loadShipments]);
-
-  const handleAddShipment = useCallback(async () => {
-    if (!newOrderId.trim()) return;
-    await fetch("/api/shipmozo/shipments", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ orderId: newOrderId.trim(), shopifyOrderName: newOrderName.trim() || null }),
-    });
-    setNewOrderId("");
-    setNewOrderName("");
-    await loadShipments();
-  }, [newOrderId, newOrderName, loadShipments]);
-
-  const handleDeleteShipment = useCallback(async (id: number) => {
-    await fetch(`/api/shipmozo/shipments?id=${id}`, { method: "DELETE" });
-    await loadShipments();
-  }, [loadShipments]);
-
   // Per-store cost engine: product costs from Settings → Product Costs,
   // fixed costs from per-store settings (towish falls back to legacy constants).
   const calcOrderCosts = useMemo(() => makeOrderCostCalc(store, productCosts), [store, productCosts]);
@@ -328,49 +204,24 @@ export default function PnLPage() {
   const orderByName = allOrdersByName;
 
   // ── Wallet ledger (real webparex passbook) — event-dated ──────────────────
-  // FORWARD_SHIPPING/RTO_SHIPPING/CANCEL_REFUND are bucketed both by IST date
-  // (for the headline P&L lines, which filter on txnDate — event-dated by
-  // design) and by orderId (for the daily/table drill-downs below). The RTO
-  // Deductions section reads walletTx directly (narration-matched), not this
+  // CANCEL_REFUND is bucketed by IST date for the headline P&L lines, which
+  // filter on txnDate (event-dated by design). The RTO Deductions section reads walletTx directly (narration-matched), not this
   // bucketing — see that useMemo for why.
   // (RTO shipping by date now lives in lib/pnlDaily.ts, which the daily
   // chart and table use.)
-  const {
-    cancelRefundByDate, walletShippingByOrderId,
-  } = useMemo(() => {
+  const { cancelRefundByDate } = useMemo(() => {
     const refundByDate: Record<string, number> = {};
-    const fwdByOrderId: Record<string, number> = {};
     for (const t of walletTx) {
-      const date = toISTDate(t.txnDate);
-      const amt = Math.abs(t.amount);
-      if (t.category === "FORWARD_SHIPPING") {
-        if (t.orderId) fwdByOrderId[t.orderId] = (fwdByOrderId[t.orderId] ?? 0) + amt;
-      } else if (t.category === "CANCEL_REFUND") {
-        refundByDate[date] = (refundByDate[date] ?? 0) + amt;
+      if (t.category === "CANCEL_REFUND") {
+        const date = toISTDate(t.txnDate);
+        refundByDate[date] = (refundByDate[date] ?? 0) + Math.abs(t.amount);
       }
     }
-    return {
-      cancelRefundByDate: refundByDate,
-      walletShippingByOrderId: fwdByOrderId,
-    };
+    return { cancelRefundByDate: refundByDate };
   }, [walletTx]);
 
   const sumByDateInRange = (byDate: Record<string, number>) =>
     Object.entries(byDate).filter(([date]) => date >= startDate && date <= endDate).reduce((s, [, v]) => s + v, 0);
-
-  // Per-order actual forward-shipping cost, keyed by Shopify order name — for
-  // the daily/table/product-breakdown drill-downs, which are order-dated (not
-  // event-dated like the headline lines). Falls back to the configured
-  // per-SKU shipping estimate when no wallet row matched that order yet.
-  const walletShippingByOrderName = useMemo(() => {
-    const m: Record<string, number> = {};
-    for (const s of shipments) {
-      if (s.shopifyOrderName && s.trackingId && walletShippingByOrderId[s.trackingId] !== undefined) {
-        m[s.shopifyOrderName] = walletShippingByOrderId[s.trackingId];
-      }
-    }
-    return m;
-  }, [shipments, walletShippingByOrderId]);
 
   // RTO order names — COD refused, no revenue collected
   const rtoOrderNames = useMemo(() => new Set(
@@ -382,18 +233,6 @@ export default function PnLPage() {
   // Revenue-side RTO set stays order-dated (an order's revenue is exposure at
   // creation time, independent of when the return event later lands).
   const rtoOrdersInRange = filteredOrders.filter((o) => rtoOrderNames.has(o.name));
-
-  // Shipment delivery stats (all time, not date-filtered)
-  const deliveredCount = shipments.filter((s) => s.status === "delivered").length;
-  const rtoCount = shipments.filter((s) => s.status === "rto").length;
-  const inTransitCount = shipments.filter((s) => !["delivered", "rto", "cancelled", "pending"].includes(s.status)).length;
-  const totalTracked = shipments.length;
-  const deliveryRate = totalTracked > 0 ? (deliveredCount / totalTracked) * 100 : null;
-  const rtoRate = totalTracked > 0 ? (rtoCount / totalTracked) * 100 : null;
-  const shipmentsWithCost = shipments.filter((s) => s.shippingCost !== null && s.shippingCost! > 0);
-  const avgShippingCost = shipmentsWithCost.length > 0
-    ? shipmentsWithCost.reduce((sum, s) => sum + s.shippingCost!, 0) / shipmentsWithCost.length
-    : null;
 
   // Order counts for display only — Shopify's own aggregate (below) is the
   // dollar source of truth once available; these ad-hoc local sums are the
@@ -843,139 +682,6 @@ export default function PnLPage() {
           </div>
         </div>
 
-        {/* ── Delivery Metrics ── */}
-        <div style={{ background: "#ffffff", border: "1px solid #e6e9f1", borderRadius: "12px", overflow: "hidden" }}>
-          <div style={{ padding: "14px 18px", borderBottom: "1px solid #e6e9f1", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-            <div>
-              <div style={{ fontSize: "14px", fontWeight: 600, color: "#101a33" }}>Delivery Status ({provider})</div>
-              <div style={{ fontSize: "11px", color: "#8a94aa", marginTop: "2px" }}>
-                {totalTracked > 0 ? `${totalTracked} shipments tracked` : "No shipments tracked yet — add order IDs below"}
-              </div>
-            </div>
-            <button
-              onClick={handleSync}
-              disabled={syncing || totalTracked === 0}
-              style={{
-                padding: "7px 14px", borderRadius: "8px", border: "1px solid #d6dbe6",
-                background: syncing ? "#ffffff" : "#e6e9f1", color: syncing ? "#8a94aa" : "#101a33",
-                fontSize: "12px", cursor: syncing || totalTracked === 0 ? "not-allowed" : "pointer",
-              }}
-            >
-              {syncing ? "Syncing…" : `Sync from ${provider}`}
-            </button>
-          </div>
-
-          {totalTracked > 0 && (
-            <div className="grid-stack-mobile" style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "0", borderBottom: "1px solid #e6e9f1" }}>
-              {[
-                { label: "Delivered", value: deliveredCount, color: "#0f9960", rate: deliveryRate, sub: null },
-                { label: "RTO", value: rtoCount, color: "#dc2f4a", rate: rtoRate, sub: null },
-                { label: "In Transit", value: inTransitCount, color: "#b45309", rate: null, sub: null },
-                { label: "Avg Ship Cost", value: avgShippingCost !== null ? inr(avgShippingCost) : "—", color: avgShippingCost !== null ? "#101a33" : "#8a94aa", rate: null, sub: `${shipmentsWithCost.length} orders` },
-              ].map(({ label, value, color, rate, sub }, i) => (
-                <div key={label} style={{
-                  padding: "18px 20px",
-                  borderRight: i < 3 ? "1px solid #e6e9f1" : undefined,
-                }}>
-                  <div style={{ fontSize: "11px", color: "#8a94aa", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.06em" }}>{label}</div>
-                  <div style={{ fontSize: "24px", fontWeight: 800, color, marginTop: "6px" }}>{value}</div>
-                  {rate !== null && (
-                    <div style={{ fontSize: "11px", color: "#8a94aa", marginTop: "3px" }}>{pct(rate)} of total</div>
-                  )}
-                  {sub !== null && (
-                    <div style={{ fontSize: "11px", color: "#8a94aa", marginTop: "3px" }}>{sub}</div>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Shipment list */}
-          <ShipmentList shipments={shipments} onDelete={handleDeleteShipment} />
-
-          {/* Add new shipment */}
-          <div style={{ padding: "14px 18px", borderTop: "1px solid #e6e9f1", display: "flex", gap: "8px", alignItems: "center" }}>
-            <input
-              value={newOrderId}
-              onChange={(e) => setNewOrderId(e.target.value)}
-              placeholder={`${provider} Order ID`}
-              style={{ flex: 2, padding: "7px 12px", borderRadius: "6px", border: "1px solid #d6dbe6", background: "#ffffff", color: "#101a33", fontSize: "12px" }}
-            />
-            <input
-              value={newOrderName}
-              onChange={(e) => setNewOrderName(e.target.value)}
-              placeholder="Shopify Order # (optional, e.g. #1001)"
-              style={{ flex: 1, padding: "7px 12px", borderRadius: "6px", border: "1px solid #d6dbe6", background: "#ffffff", color: "#101a33", fontSize: "12px" }}
-            />
-            <button
-              onClick={handleAddShipment}
-              disabled={!newOrderId.trim()}
-              style={{
-                padding: "7px 16px", borderRadius: "6px", border: "none",
-                background: newOrderId.trim() ? "#4a54e1" : "#d6dbe6",
-                color: newOrderId.trim() ? "#ffffff" : "#8a94aa",
-                fontSize: "12px", fontWeight: 600, cursor: newOrderId.trim() ? "pointer" : "not-allowed",
-              }}
-            >
-              Add
-            </button>
-          </div>
-        </div>
-
-        {/* ── Product breakdown ── */}
-        <div style={{ background: "#ffffff", border: "1px solid #e6e9f1", borderRadius: "12px", overflow: "hidden" }}>
-          <div style={{ padding: "14px 18px", borderBottom: "1px solid #e6e9f1" }}>
-            <div style={{ fontSize: "14px", fontWeight: 600, color: "#101a33" }}>Product Type Breakdown</div>
-          </div>
-          <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse" }}>
-              <thead>
-                <tr>
-                  {["Product Type", "Units", "Revenue", "Var. Cost", "Contribution", "Margin"].map((h) => (
-                    <th key={h} style={{ textAlign: "left", padding: "10px 14px", fontSize: "11px", fontWeight: 600, letterSpacing: "0.05em", textTransform: "uppercase", color: "#8a94aa", borderBottom: "1px solid #e6e9f1" }}>
-                      {h}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {Array.from(
-                  // Group active orders by their first line item's product title
-                  activeOrders.reduce((m, o) => {
-                    const name = o.lineItems?.[0]?.title ?? "Other";
-                    if (!m.has(name)) m.set(name, []);
-                    m.get(name)!.push(o);
-                    return m;
-                  }, new Map<string, ShopifyOrder[]>())
-                ).map(([name, typeOrders]) => {
-                  const units = typeOrders.reduce((s, o) => s + o.lineItemCount, 0);
-                  const revenue = typeOrders.reduce((s, o) => s + o.totalPrice, 0);
-                  const varCost = typeOrders.reduce((s, o) => {
-                    const c = calcOrderCosts(o);
-                    const actualShipping = walletShippingByOrderName[o.name] ?? c.shipping;
-                    return s + c.productCost + c.transport + c.packaging + actualShipping + o.totalPrice * TXN_FEE_RATE;
-                  }, 0);
-                  const contribution = revenue - varCost;
-                  const margin = revenue > 0 ? (contribution / revenue) * 100 : 0;
-                  return (
-                    <tr key={name} style={{ borderBottom: "1px solid #e6e9f1" }}>
-                      <td style={{ padding: "12px 14px", fontSize: "13px", fontWeight: 600, color: "#101a33" }}>{name}</td>
-                      <td style={{ padding: "12px 14px", fontSize: "13px", color: "#4a5670" }}>{units}</td>
-                      <td style={{ padding: "12px 14px", fontSize: "13px", fontWeight: 600, color: "#101a33" }}>{inr(revenue)}</td>
-                      <td style={{ padding: "12px 14px", fontSize: "13px", color: "#dc2f4a" }}>-{inr(varCost)}</td>
-                      <td style={{ padding: "12px 14px", fontSize: "13px", fontWeight: 600, color: contribution >= 0 ? "#0f9960" : "#dc2f4a" }}>
-                        {inr(contribution)}
-                      </td>
-                      <td style={{ padding: "12px 14px", fontSize: "13px", color: margin >= 30 ? "#0f9960" : margin >= 20 ? "#b45309" : "#dc2f4a" }}>
-                        {pct(margin)}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
       </div>
     </div>
   );

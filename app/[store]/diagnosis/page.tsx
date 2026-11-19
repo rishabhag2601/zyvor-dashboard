@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ComposedChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend, ReferenceLine } from "recharts";
 import DateRangePicker from "@/app/components/DateRangePicker";
 import StatTile from "@/app/components/StatTile";
-import type { Diagnosis, DiagnosisDay, DiagnosisProduct, DiagnosisOrder, PaymentKind } from "@/lib/diagnosis";
+import type { Diagnosis, DiagnosisDay, DiagnosisProduct, PaymentKind } from "@/lib/diagnosis";
 import { useCourierProvider } from "@/app/components/ui";
 
 // Diagnosis (2026-10-22): everything about one product, to decide whether to
@@ -487,54 +487,6 @@ function Breakdown({ title, rows, nameKey }: { title: string; rows: { name: stri
   );
 }
 
-// ── Orders ──────────────────────────────────────────────────────────────────
-
-const OUTCOME_LABEL: Record<string, { text: string; color: string }> = {
-  delivered: { text: "Delivered", color: C.good }, rto: { text: "RTO", color: C.bad }, cancelled: { text: "Cancelled", color: C.warn },
-  not_shipped: { text: "Not shipped", color: C.faint }, in_transit: { text: "In transit", color: C.revenue }, ndr: { text: "NDR", color: C.warn },
-};
-
-function Orders({ orders }: { orders: DiagnosisOrder[] }) {
-  const [f, setF] = useState<"all" | "delivered" | "rto" | "cancelled" | "open">("all");
-  const [n, setN] = useState(50);
-  const list = orders.filter((o) => f === "all" || o.outcome === f);
-  return (
-    <div style={{ ...card, padding: "16px 20px" }}>
-      <SectionTitle
-        title="Orders"
-        sub="Profit before ads, per order"
-        right={<Segmented value={f} onChange={(v) => { setF(v); setN(50); }} options={[{ id: "all", label: "All" }, { id: "delivered", label: "Delivered" }, { id: "rto", label: "RTO" }, { id: "cancelled", label: "Cancelled" }, { id: "open", label: "Open" }]} />}
-      />
-      <div style={{ overflowX: "auto" }}>
-        <table style={{ width: "100%", borderCollapse: "collapse", minWidth: "760px" }}>
-          <thead><tr>{["Order", "Date", "Payment", "Outcome", "Units", "Value", "Shipping", "AI calls", "Profit before ads", "State", "Courier"].map((h, i) => <th key={h} style={{ ...th, textAlign: i < 4 || i > 8 ? "left" : "right" }}>{h}</th>)}</tr></thead>
-          <tbody>
-            {list.slice(0, n).map((o) => {
-              const l = OUTCOME_LABEL[o.stage ?? o.outcome];
-              return (
-                <tr key={o.name}>
-                  <td style={{ ...td, textAlign: "left", fontWeight: 600 }}>{o.name}</td>
-                  <td style={{ ...td, textAlign: "left", color: C.dim }}>{fmtDay(o.date)}</td>
-                  <td style={{ ...td, textAlign: "left" }}>{PAYMENT_LABEL[o.paymentType]}</td>
-                  <td style={{ ...td, textAlign: "left", color: l.color, fontWeight: 600 }}>{l.text}</td>
-                  <td style={td}>{o.units}</td>
-                  <td style={td}>{full(o.value)}</td>
-                  <td style={td}>{full(o.shipping)}</td>
-                  <td style={td}>{o.aiCalls || "—"}</td>
-                  <td style={{ ...td, fontWeight: 600, color: o.profitBeforeAds >= 0 ? C.good : C.bad }}>{full(o.profitBeforeAds)}</td>
-                  <td style={{ ...td, textAlign: "left", color: C.dim }}>{o.state ?? "—"}</td>
-                  <td style={{ ...td, textAlign: "left", color: C.dim }}>{o.courier ?? "—"}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-      {list.length > n && <button onClick={() => setN(n + 100)} style={{ marginTop: "10px", border: `1px solid ${C.border}`, background: "#ffffff", color: C.ink, borderRadius: "10px", padding: "7px 12px", fontSize: "12px", fontWeight: 600, cursor: "pointer" }}>Show more ({list.length - n} left)</button>}
-    </div>
-  );
-}
-
 // ── Page ────────────────────────────────────────────────────────────────────
 
 export default function DiagnosisPage() {
@@ -645,7 +597,6 @@ export default function DiagnosisPage() {
             <Breakdown title="RTO by courier" rows={couriers} nameKey="Courier" />
           </div>
 
-          <Orders orders={data.orders} />
 
           <p style={{ fontSize: "11px", color: C.faint, margin: 0, lineHeight: 1.6 }}>
             How it is counted: revenue is delivered orders at what the customer paid. RTO comes from the {provider} passbook (or the shipment status when not charged yet); the product returns to stock and only packaging is lost. Shipping is the actual passbook charge per order. Ad spend is the chosen Meta ad sets, without GST on ads, like the P&amp;L page. Orders with other products count this product&apos;s share. Rent, salaries and apps are not included.
