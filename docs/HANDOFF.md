@@ -87,6 +87,8 @@ verbatim in `docs/claude-memory/` (snapshot of 2026-10-19; some facts there are 
 
 ## Open items as of 2026-10-19
 
+- **Shipmantra is live on `app.shipmantra.in` as a separate PM2 app (`shipmantra`, port 3001, worktree `/root/zyvor-onboarding`) since 2026-11-19.** Still open: a mailer for `@shipmantra.in` (Resend or Brevo, plus SPF/DKIM in GoDaddy; the current SPF is `-all` for GoDaddy only), onboarding managers on the console Team page, and merging the branch to `main` once the owner has tried it.
+
 - **All AI agents are OFF since 2026-11-13 (owner).** Voice agent stopped in PM2, AI/scheduled calling, NDR auto-raise/follow-up, support auto-send and comment auto-hide/delete switched off, `ndr-auto-reply-cron.mjs` commented out. Undo steps in the 2026-11-13 `docs/CHANGELOG.md` entry. Don't turn any back on without the owner.
 - **Plivo ran out of balance on 2026-10-19.** The 11:00 IST scheduled-calling slot dialled 5 COD
   + 6 NDR orders, and later new COD orders, and every dial failed with
