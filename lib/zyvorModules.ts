@@ -16,7 +16,7 @@ export const ALL_MODULES: { key: ModuleKey; label: string }[] = [
   { key: "inventory", label: "Inventory" },
   { key: "expenses", label: "Expenses" },
   { key: "content", label: "Content" },
-  { key: "prompt", label: "Prompt Notes" },
+  { key: "prompt", label: "Notes" },
   { key: "whatsapp", label: "WhatsApp" },
   { key: "ai-calling", label: "AI Calling" },
   { key: "ai-agents", label: "AI Agents" },

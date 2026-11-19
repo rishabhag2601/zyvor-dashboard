@@ -111,7 +111,6 @@ export const API_RULES: ApiRule[] = [
   // matcher excludes that whole prefix from session auth for the Sarvam
   // secret-gated tool routes; this one must stay session-gated).
   { prefix: "/api/pending-shares", modules: ["whatsapp"] },
-  { prefix: "/api/prompt", modules: ["prompt"] },
   { prefix: "/api/worknotes", modules: ["prompt"] },
   { prefix: "/content-automation/api", modules: ["content"] },
 ];
