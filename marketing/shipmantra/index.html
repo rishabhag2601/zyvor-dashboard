@@ -131,6 +131,39 @@
   .a-ndr { background: var(--info-soft); color: var(--info); }
   .a-sup { background: var(--ok-soft); color: var(--ok); }
   .a-soc { background: rgba(190,140,255,.13); color: #c7a3ff; }
+
+  /* Animated console: agent strip, live feed, simulated clock */
+  .console-head .clock { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--night-muted); font-variant-numeric: tabular-nums; }
+  .console-head .clock svg { width: 13px; height: 13px; color: var(--accent-2); }
+  .console-head .clock + .live { margin-left: 10px; }
+  .crew { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; padding: 10px; border-bottom: 1px solid var(--night-line); }
+  .crew .glide { position: absolute; top: 10px; left: 10px; height: calc(100% - 20px); border-radius: 10px; background: rgba(255,255,255,.06); box-shadow: inset 0 0 0 1px rgba(217,176,102,.35), 0 0 24px rgba(217,176,102,.12); transition: transform .55s cubic-bezier(.5,0,.2,1), width .55s; pointer-events: none; }
+  .crew .mate { position: relative; display: flex; align-items: center; gap: 9px; padding: 8px 10px; min-width: 0; }
+  .crew .mate .av { position: relative; flex-shrink: 0; width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; }
+  .crew .mate .av svg { width: 15px; height: 15px; }
+  .crew .mate .av::after { content: ""; position: absolute; inset: -3px; border-radius: 11px; border: 2px solid transparent; border-top-color: currentColor; opacity: 0; }
+  .crew .mate.busy .av::after { opacity: 1; animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .crew .mate b { display: block; font-size: 12.5px; font-weight: 600; color: #e6e8ec; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .crew .mate small { display: block; font-size: 11px; color: #6f7784; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color .3s; }
+  .crew .mate.busy small { color: var(--accent-2); }
+  .feed { height: 330px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 82%, transparent); mask-image: linear-gradient(#000 82%, transparent); }
+  .ev { transition: background .4s; }
+  .ev.enter { animation: evIn .5s cubic-bezier(.2,.7,.2,1); }
+  @keyframes evIn { from { opacity: 0; transform: translateY(-14px); } to { opacity: 1; transform: none; } }
+  .ev.work { background: linear-gradient(90deg, transparent, rgba(217,176,102,.07), transparent) 0 0 / 200% 100%; animation: evIn .5s cubic-bezier(.2,.7,.2,1), scan 1.4s linear infinite; }
+  @keyframes scan { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+  .ev .bar { height: 3px; border-radius: 3px; background: rgba(255,255,255,.07); margin-top: 7px; overflow: hidden; }
+  .ev .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), var(--accent-2)); animation: fill var(--dur, 1.8s) linear forwards; }
+  @keyframes fill { to { width: 100%; } }
+  .ev .typing { display: inline-flex; gap: 3px; margin-left: 6px; vertical-align: 2px; }
+  .ev .typing i { width: 4px; height: 4px; border-radius: 50%; background: var(--accent-2); animation: blink 1s infinite; }
+  .ev .typing i:nth-child(2) { animation-delay: .15s; } .ev .typing i:nth-child(3) { animation-delay: .3s; }
+  @keyframes blink { 0%,100% { opacity: .25 } 50% { opacity: 1 } }
+  .console-kpis .v { transition: color .3s; }
+  .console-kpis .v.bump { color: var(--accent-2); }
+  @media (max-width: 560px) { .crew { grid-template-columns: repeat(2, minmax(0, 1fr)); } .crew .glide { display: none; } .crew .mate.busy { background: rgba(255,255,255,.06); border-radius: 10px; } .feed { height: 360px; } .console-head .clock span { display: none; } }
+  @media (prefers-reduced-motion: reduce) { .ev.enter, .ev.work, .crew .mate.busy .av::after, .ev .typing i { animation: none; } .ev .bar i { animation: none; width: 60%; } .crew .glide { transition: none; } }
   .console-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 18px; border-top: 1px solid var(--night-line); background: rgba(255,255,255,.02); font-size: 12.5px; color: var(--night-muted); }
   .console-foot b { color: var(--warn); font-weight: 600; }
   @media (max-width: 560px) { .console-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .console-kpis > div:nth-child(3) { border-left: 0; } .console-kpis > div:nth-child(n+3) { border-top: 1px solid var(--night-line); } .ev { grid-template-columns: 30px minmax(0, 1fr); } .ev .when { display: none; } }
@@ -346,19 +379,21 @@
         </div>
       </div>
 
-      <figure class="console" style="margin:0" aria-label="Illustration of the Shipmantra agent console. Sample activity, names changed.">
+      <figure class="console" id="console" style="margin:0" aria-label="Animated illustration of Shipmantra's AI agents at work. Sample activity, names changed.">
         <div class="console-head">
           <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
-          <b>Agent activity · Today</b>
+          <b>Agent activity</b>
+          <span class="clock" aria-hidden="true"><svg id="clock-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><span id="clock">02:10 AM IST</span></span>
           <span class="live">Live</span>
         </div>
-        <div class="console-kpis">
-          <div><div class="k">COD calls</div><div class="v num">186</div></div>
-          <div><div class="k">NDRs worked</div><div class="v num">41</div></div>
-          <div><div class="k">Replies sent</div><div class="v num">73</div></div>
-          <div><div class="k">Needs you</div><div class="v gold num">3</div></div>
+        <div class="crew" aria-hidden="true"><span class="glide" id="glide"></span><div class="mate" data-agent="cod"><span class="av a-cod"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg></span><div><b>COD agent</b><small>Waiting</small></div></div><div class="mate" data-agent="ndr"><span class="av a-ndr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="3" width="15" height="13"/><path d="M16 8h4l3 3v5h-7V8z"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg></span><div><b>NDR agent</b><small>Waiting</small></div></div><div class="mate" data-agent="sup"><span class="av a-sup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4z"/><path d="m22 6-10 7L2 6"/></svg></span><div><b>Support agent</b><small>Waiting</small></div></div><div class="mate" data-agent="soc"><span class="av a-soc"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.5 8.5 0 0 1-3.8-.9L3 21l1.9-5.2a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 8.5-8.5 8.4 8.4 0 0 1 8.5 8z"/></svg></span><div><b>Social agent</b><small>Waiting</small></div></div></div>
+        <div class="console-kpis" aria-hidden="true">
+          <div><div class="k">COD calls</div><div class="v num" data-kpi="cod">186</div></div>
+          <div><div class="k">NDRs worked</div><div class="v num" data-kpi="ndr">41</div></div>
+          <div><div class="k">Replies sent</div><div class="v num" data-kpi="reply">73</div></div>
+          <div><div class="k">Needs you</div><div class="v gold num" data-kpi="hold">3</div></div>
         </div>
-        <div class="feed" aria-hidden="true">
+        <div class="feed" id="feed" aria-hidden="true">
           <div class="ev">
             <span class="av a-cod"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg></span>
             <div><div class="t"><b>COD agent</b> confirmed order #4821 in Hindi <span class="tag t-ok">Confirmed</span></div><div class="s">Pune · ₹1,299 · 48 s call · transcript double-checked</div></div>
@@ -385,7 +420,7 @@
             <span class="when">31 min</span>
           </div>
         </div>
-        <div class="console-foot"><span>Sample activity, names and numbers changed</span><span><b>3</b> of 300 tasks need a person</span></div>
+        <div class="console-foot"><span>Sample activity, names and numbers changed</span><span><b id="held">3</b> of <span id="total" class="num">303</span> tasks need a person</span></div>
       </figure>
     </div>
   </div>
@@ -704,5 +739,118 @@
   </div>
 </footer>
 
+<script>
+// Hero console animation: illustrative, client-side only. Agents pick up
+// tasks one after another, the clock runs fast through day and night.
+(function () {
+  var feed = document.getElementById("feed");
+  if (!feed || !window.matchMedia || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  var ICONS = {};
+  document.querySelectorAll(".crew .mate").forEach(function (m) { ICONS[m.dataset.agent] = m.querySelector(".av").innerHTML; });
+  var WARN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>';
+  var MOON = '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>';
+  var SUN = '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>';
+  var CITIES = ["Pune", "Jaipur", "Lucknow", "Kochi", "Indore", "Patna", "Surat", "Guwahati", "Nagpur", "Mysuru", "Ranchi", "Bhopal"];
+  var LANGS = ["Hindi", "Hindi", "Hinglish", "English", "Hindi"];
+  var DAYS = ["Saturday morning", "tomorrow evening", "Monday 11 AM", "Sunday afternoon"];
+  var order = 4822;
+  function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
+  function amt() { return "₹" + (799 + Math.floor(Math.random() * 18) * 100).toLocaleString("en-IN"); }
+  var TASKS = [
+    { agent: "cod", w: 4, kpi: "cod", make: function (n) { var lang = pick(LANGS); return {
+      doing: "Calling customer for order #" + n, busy: "Calling…",
+      done: "<b>COD agent</b> confirmed order #" + n + " in " + lang, tag: ["t-ok", "Confirmed"],
+      sub: pick(CITIES) + " · " + amt() + " · " + (30 + Math.floor(Math.random() * 50)) + " s call · transcript double-checked" }; } },
+    { agent: "ndr", w: 2, kpi: "ndr", make: function (n) { return {
+      doing: "Calling about failed delivery #" + n, busy: "Rescuing NDR…",
+      done: "<b>NDR agent</b> got a re-delivery date for #" + n, tag: ["t-info", "Re-attempt raised"],
+      sub: "Customer picked " + pick(DAYS) + " · courier ticket updated" }; } },
+    { agent: "sup", w: 2, kpi: "reply", make: function (n) { var q = pick([["\"where is my order?\"", "Matched order, courier and expected date"], ["an exchange request", "Size exchange approved under your policy"], ["a delivery-date question", "Tracking checked live with the courier"]]); return {
+      doing: "Reading email, looking up order #" + n, busy: "Writing reply…",
+      done: "<b>Support agent</b> answered " + q[0], tag: ["t-ok", "Sent"],
+      sub: q[1] + " · all checks passed" }; } },
+    { agent: "soc", w: 2, kpi: "reply", make: function () { var c = pick([["sent price and link in a DM", "Instagram comment \"kitne ka hai?\" · reply in Hinglish"], ["replied to a size question", "Facebook ad comment · size chart shared"], ["removed a spam comment", "Promo spam on an ad · second check agreed"]]); return {
+      doing: "Reading new comments on your ads", busy: "Replying…",
+      done: "<b>Social agent</b> " + c[0], tag: ["t-ok", c[0].indexOf("removed") === 0 ? "Removed" : "Replied"],
+      sub: c[1] }; } },
+    { agent: "sup", w: 1, kpi: "hold", hold: true, make: function (n) { var h = pick([["damaged-item refund request", "Photo doesn't match the product · draft reply ready"], ["customer disputes RTO charge", "Needs your decision · order history attached"], ["wholesale enquiry for 200 pieces", "Outside the agent's rules · contact details saved"]]); return {
+      doing: "Checking request on order #" + n, busy: "Checking…",
+      done: "<b>Held for you:</b> " + h[0], tag: ["t-warn", "Review"], sub: h[1] }; } }
+  ];
+  var bag = [];
+  TASKS.forEach(function (t) { for (var i = 0; i < t.w; i++) bag.push(t); });
+
+  var mates = {}, glide = document.getElementById("glide");
+  document.querySelectorAll(".crew .mate").forEach(function (m) { mates[m.dataset.agent] = m; });
+  function moveGlide(el) {
+    if (!glide) return;
+    glide.style.width = el.offsetWidth + "px";
+    glide.style.transform = "translate(" + (el.offsetLeft - 10) + "px," + (el.offsetTop - 10) + "px)";
+  }
+  moveGlide(mates.cod);
+  window.addEventListener("resize", function () { var b = document.querySelector(".crew .mate.busy") || mates.cod; moveGlide(b); });
+
+  // Simulated clock: 7 minutes per task, so a full day passes in a few minutes.
+  var mins = 2 * 60 + 10, clock = document.getElementById("clock"), clockIc = document.getElementById("clock-ic");
+  function tick(step) {
+    mins = (mins + step) % 1440;
+    var h = Math.floor(mins / 60), m = mins % 60, h12 = h % 12 || 12;
+    clock.textContent = (h12 < 10 ? "0" : "") + h12 + ":" + (m < 10 ? "0" : "") + m + (h < 12 ? " AM" : " PM") + " IST";
+    clockIc.innerHTML = h >= 6 && h < 19 ? SUN : MOON;
+  }
+  tick(0);
+
+  var kpis = {};
+  document.querySelectorAll("[data-kpi]").forEach(function (k) { kpis[k.dataset.kpi] = k; });
+  var held = 3, total = 303;
+  function bump(key) {
+    var el = kpis[key]; el.textContent = Number(el.textContent) + 1;
+    el.classList.add("bump"); setTimeout(function () { el.classList.remove("bump"); }, 700);
+  }
+
+  function ageRows() {
+    feed.querySelectorAll(".ev").forEach(function (r) {
+      var w = r.querySelector(".when"); if (!w || r.classList.contains("work")) return;
+      var a = (Number(r.dataset.age || 0) + 7); r.dataset.age = a;
+      w.textContent = a < 60 ? a + " min" : Math.floor(a / 60) + " h";
+    });
+  }
+
+  // Seed the static rows' ages from their labels so they keep counting up.
+  feed.querySelectorAll(".ev .when").forEach(function (w) { w.parentNode.dataset.age = parseInt(w.textContent, 10) || 0; });
+  var last = null;
+  function run() {
+    if (document.hidden) { setTimeout(run, 1000); return; }
+    var t; do { t = pick(bag); } while (t.agent === last && Math.random() < 0.7);
+    last = t.agent;
+    var n = ++order, e = t.make(n), dur = 1600 + Math.floor(Math.random() * 1200);
+    Object.keys(mates).forEach(function (k) { mates[k].classList.remove("busy"); mates[k].querySelector("small").textContent = "Waiting"; });
+    var mate = mates[t.agent]; mate.classList.add("busy"); mate.querySelector("small").textContent = e.busy; moveGlide(mate);
+    tick(7); ageRows();
+
+    var row = document.createElement("div");
+    row.className = "ev enter work";
+    row.innerHTML = '<span class="av a-' + t.agent + '">' + ICONS[t.agent] + '</span><div><div class="t">' + e.doing + '<span class="typing"><i></i><i></i><i></i></span></div><div class="bar" style="--dur:' + dur + 'ms"><i></i></div></div><span class="when">now</span>';
+    feed.insertBefore(row, feed.firstChild);
+    var rows = feed.querySelectorAll(".ev");
+    for (var i = 6; i < rows.length; i++) rows[i].remove();
+
+    setTimeout(function () {
+      row.classList.remove("work", "enter");
+      var av = row.querySelector(".av");
+      if (t.hold) { av.className = "av"; av.style.cssText = "background:var(--warn-soft);color:var(--warn)"; av.innerHTML = WARN; }
+      row.children[1].innerHTML = '<div class="t">' + e.done + ' <span class="tag ' + e.tag[0] + '">' + e.tag[1] + '</span></div><div class="s">' + e.sub + '</div>';
+      row.dataset.age = 0;
+      bump(t.kpi); total++;
+      if (t.hold) held++;
+      document.getElementById("held").textContent = held;
+      document.getElementById("total").textContent = total;
+      mate.classList.remove("busy"); mate.querySelector("small").textContent = "Done";
+      setTimeout(run, 650 + Math.floor(Math.random() * 500));
+    }, dur);
+  }
+  setTimeout(run, 1200);
+})();
+</script>
 </body>
 </html>
