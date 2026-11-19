@@ -66,7 +66,7 @@ describe("platform console", () => {
     await expect(patchStore(pocA, "console-b", { internalNotes: "x" })).rejects.toThrow(AdminError);
     await expect(patchStore(pocA, "console-a", { pocId: pocB.id })).rejects.toThrow(/platform admin/);
     const all = (await listAdminStores(admin)).map((s) => s.id);
-    expect(all).toEqual(expect.arrayContaining(["console-a", "console-b", "zyvor", "towish", "shukham"]));
+    for (const id of ["console-a", "console-b", "zyvor", "towish", "shukham"]) expect(all).toContain(id);
   });
 
   it("refuses go-live until every required step is done, then goes LIVE and mails the client", async () => {
