@@ -230,6 +230,37 @@
   .brand .uses { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
   .brand .uses span { font-size: 12.5px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-text); }
 
+  /* Pricing */
+  .plans { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
+  @media (max-width: 1100px) { .plans { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 600px) { .plans { grid-template-columns: minmax(0, 1fr); } }
+  .plan { background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 28px 24px; display: flex; flex-direction: column; position: relative; }
+  .plan.pop { background: var(--night); color: var(--night-ink); border-color: var(--night); box-shadow: var(--shadow-lg); }
+  .plan .flag { position: absolute; top: -12px; left: 24px; font-size: 12px; font-weight: 700; color: #17130a; background: linear-gradient(180deg, var(--accent-2), var(--accent)); border-radius: 999px; padding: 4px 12px; }
+  .plan h3 { margin: 0; font-family: Archivo, sans-serif; font-weight: 800; font-size: 20px; }
+  .plan .for { font-size: 14px; color: var(--muted); margin: 6px 0 20px; min-height: 42px; line-height: 1.5; }
+  .plan.pop .for { color: var(--night-muted); }
+  .price { display: flex; align-items: baseline; gap: 6px; margin-bottom: 4px; }
+  .price b { font-family: Archivo, sans-serif; font-weight: 800; font-size: 40px; letter-spacing: -0.02em; line-height: 1; }
+  .price span { font-size: 14px; color: var(--muted); }
+  .plan.pop .price span { color: var(--night-muted); }
+  .plan .gst { font-size: 12.5px; color: var(--muted); margin-bottom: 22px; }
+  .plan.pop .gst { color: var(--night-muted); }
+  .plan .btn { width: 100%; margin-bottom: 22px; }
+  .plan .btn-outline { border-color: var(--border); background: var(--surface); color: var(--ink); }
+  .plan .btn-outline:hover { border-color: var(--accent); }
+  .plan .inc { font-size: 12.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: 10px; }
+  .plan.pop .inc { color: var(--night-muted); }
+  .plan ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 9px; }
+  .plan li { font-size: 14.5px; padding-left: 24px; position: relative; line-height: 1.45; color: var(--ink-2); }
+  .plan.pop li { color: #dfe2e7; }
+  .plan li::before { content: ""; position: absolute; left: 3px; top: 6px; width: 11px; height: 6px; border-left: 2px solid var(--accent); border-bottom: 2px solid var(--accent); transform: rotate(-45deg); }
+  .addon { margin-top: 20px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 20px; align-items: center; background: var(--surface); border: 1px dashed var(--accent); border-radius: 20px; padding: 22px 26px; }
+  .addon h3 { margin: 0 0 4px; font-family: Archivo, sans-serif; font-weight: 800; font-size: 19px; }
+  .addon p { margin: 0; color: var(--ink-2); font-size: 15px; }
+  @media (max-width: 760px) { .addon { grid-template-columns: minmax(0, 1fr); } }
+  .price-note { margin-top: 18px; font-size: 13.5px; color: var(--muted); }
+
   /* Steps */
   .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; counter-reset: step; }
   @media (max-width: 900px) { .steps { grid-template-columns: minmax(0, 1fr); } }
@@ -285,6 +316,7 @@
         <a href="#control">Human control</a>
         <a href="#platform">Platform</a>
         <a href="#brands">Brands</a>
+        <a href="#pricing">Pricing</a>
         <a href="#faq">FAQ</a>
       </nav>
       <div class="bar-cta">
@@ -529,6 +561,84 @@
     </div>
   </section>
 
+  <section id="pricing">
+    <div class="wrap">
+      <div class="sec-head center">
+        <p class="eyebrow">Pricing</p>
+        <h2 class="display">Start with clarity, add modules as you grow</h2>
+        <p>Every plan includes the one before it. Setup and your onboarding manager are free on every plan.</p>
+      </div>
+      <div class="plans">
+        <div class="plan">
+          <h3>Overview</h3>
+          <div class="for">Know your real numbers every morning</div>
+          <div class="price"><b>₹1,999</b><span>/ month</span></div>
+          <div class="gst">+ GST</div>
+          <a class="btn btn-outline" href="https://app.shipmantra.in/signup">Start free setup</a>
+          <div class="inc">Includes</div>
+          <ul>
+            <li>Today dashboard</li>
+            <li>True P&amp;L, daily</li>
+            <li>Sales and RTO analytics</li>
+            <li>Product diagnosis</li>
+            <li>Team logins and expenses</li>
+          </ul>
+        </div>
+        <div class="plan">
+          <h3>Orders</h3>
+          <div class="for">Run shipping, NDR and RTO from one place</div>
+          <div class="price"><b>₹2,999</b><span>/ month</span></div>
+          <div class="gst">+ GST</div>
+          <a class="btn btn-outline" href="https://app.shipmantra.in/signup">Start free setup</a>
+          <div class="inc">Everything in Overview, plus</div>
+          <ul>
+            <li>Bulk courier booking</li>
+            <li>Labels, pick lists and manifests</li>
+            <li>NDR and RTO tracking</li>
+            <li>Inventory</li>
+          </ul>
+        </div>
+        <div class="plan pop">
+          <span class="flag">Recommended</span>
+          <h3>Growth</h3>
+          <div class="for">Scale ads and retention on numbers you trust</div>
+          <div class="price"><b>₹5,999</b><span>/ month</span></div>
+          <div class="gst">+ GST</div>
+          <a class="btn btn-gold" href="https://app.shipmantra.in/signup">Start free setup</a>
+          <div class="inc">Everything in Orders, plus</div>
+          <ul>
+            <li>Meta Ads: spend, ROAS, creatives</li>
+            <li>Store automations</li>
+            <li>WhatsApp order updates and cart recovery</li>
+          </ul>
+        </div>
+        <div class="plan">
+          <h3>Customers</h3>
+          <div class="for">Let AI answer your customers everywhere</div>
+          <div class="price"><b>₹9,999</b><span>/ month</span></div>
+          <div class="gst">+ GST</div>
+          <a class="btn btn-outline" href="https://app.shipmantra.in/signup">Start free setup</a>
+          <div class="inc">Everything in Growth, plus</div>
+          <ul>
+            <li>AI support agent for your inbox</li>
+            <li>AI replies to ad comments</li>
+            <li>AI replies to Instagram DMs</li>
+            <li>Agent learning from your team's edits</li>
+          </ul>
+        </div>
+      </div>
+      <div class="addon">
+        <span class="agent-ic ic-gold" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg></span>
+        <div>
+          <h3>AI workforce add-on: COD and NDR calling agents</h3>
+          <p>Voice agents that confirm COD orders and rescue failed deliveries. Priced on your call volume; your onboarding manager quotes it on the call.</p>
+        </div>
+        <a class="btn btn-dark" href="https://app.shipmantra.in/signup">Talk to us</a>
+      </div>
+      <p class="price-note">Monthly plans. Courier charges, WhatsApp message fees and ad spend are paid directly to those providers.</p>
+    </div>
+  </section>
+
   <section id="how">
     <div class="wrap">
       <div class="sec-head">
@@ -558,7 +668,7 @@
         <details><summary>Which languages do the agents speak?</summary><p>Calls start in Hindi and follow the customer into English or Hinglish. Comment and DM replies are written in the language the customer used.</p></details>
         <details><summary>Which courier do I need?</summary><p>Shipmantra books shipments through a courier aggregator account in your name. Tell us which one you use at signup and we'll set it up on the call.</p></details>
         <details><summary>Is my data safe?</summary><p>Every store has its own separate database. Store, ads and courier credentials are stored encrypted, and only your team and your onboarding manager can see your store.</p></details>
-        <details><summary>What does it cost?</summary><p>Setup is free. Your onboarding manager walks you through pricing on the call, before anything goes live.</p></details>
+        <details><summary>What does it cost?</summary><p>Plans start at ₹1,999 a month for Overview and go up to ₹9,999 for the full Customers plan; each plan includes the one before it. Setup is free, and the COD and NDR calling agents are quoted on your call volume. You pay nothing before your store goes live.</p></details>
       </div>
     </div>
   </section>
@@ -586,6 +696,7 @@
       <a href="#agents">AI agents</a>
       <a href="#platform">Platform</a>
       <a href="#brands">Brands</a>
+      <a href="#pricing">Pricing</a>
       <a href="#faq">FAQ</a>
       <a href="https://app.shipmantra.in/login">Log in</a>
       <a href="https://app.shipmantra.in/signup">Sign up</a>
