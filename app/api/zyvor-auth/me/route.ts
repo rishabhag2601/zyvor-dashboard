@@ -2,13 +2,18 @@ import { NextResponse } from "next/server";
 import { getZyvorSessionUser } from "@/lib/zyvorSession";
 import { parseModules, ALL_MODULES } from "@/lib/zyvorAuth";
 import { mainDb } from "@/lib/db";
+import { disabledModules } from "@/lib/zyvorAccess";
+import { isLegacyAuthBrand } from "@/lib/zyvorAuth";
 
 export async function GET() {
   const user = await getZyvorSessionUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const isAdmin = user.role === "admin";
-  const modules = isAdmin ? ALL_MODULES.map((m) => m.key) : parseModules(user.modules);
+  const allowed = isAdmin ? ALL_MODULES.map((m) => m.key) : parseModules(user.modules);
+  // Signup stores: drop the modules the store doesn't have (middleware
+  // refuses them anyway). Zyvor and Towish keep their list as before.
+  const modules = isLegacyAuthBrand(user.brand) ? allowed : allowed.filter((m) => !disabledModules(user.brand).has(m));
 
   // Feature flag for the AI Calling module (Zyvor-only) — lets an admin
   // switch the whole module off store-wide even for admins who have it in

@@ -7,6 +7,7 @@ import { isTrackHost } from "@/lib/isTrackHost";
 import { isTowishTrackHost } from "@/lib/isTowishTrackHost";
 import type { ModuleKey } from "@/lib/zyvorModules";
 import { storeHas } from "@/lib/storeFeatures";
+import { isChromelessPath } from "@/lib/chromeless";
 
 const NAV: { href: string; label: string; module: ModuleKey; icon: React.ReactNode }[] = [
   {
@@ -297,7 +298,7 @@ export default function Sidebar({ currentStore }: { currentStore?: StoreInfo | n
     router.push("/login");
   }
 
-  if (pathname === "/login" || pathname === "/select-store" || pathname === "/track" || pathname === "/towish-track" || pathname === "/zyvor-login" || pathname === "/towish-login" || isTrackHost() || isTowishTrackHost()) return null;
+  if (isChromelessPath(pathname) || pathname === "/select-store" || pathname === "/track" || pathname === "/towish-track" || pathname === "/zyvor-login" || pathname === "/towish-login" || isTrackHost() || isTowishTrackHost()) return null;
 
   // The URL segment is the source of truth; the cookie covers first paint.
   const seg1 = pathname.split("/")[1];

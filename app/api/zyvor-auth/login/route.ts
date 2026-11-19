@@ -10,6 +10,7 @@ import {
   recordLoginFailure,
   clearLoginFailures,
 } from "@/lib/zyvorAuth";
+import { loadStoreRegistry } from "@/lib/storeRegistry";
 
 function clientIp(req: NextRequest): string {
   const xff = req.headers.get("x-forwarded-for");
@@ -21,7 +22,9 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}));
   const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
   const password = typeof body.password === "string" ? body.password : "";
-  // Which brand's user system (Zyvor or Towish, 2026-09-25); login page sends it.
+  // Which brand's user system (Zyvor or Towish, 2026-09-25, or a signup
+  // store); login page sends it.
+  await loadStoreRegistry();
   const brand = isAuthBrand(body.brand) ? body.brand : "zyvor";
 
   if (!email || !password) {

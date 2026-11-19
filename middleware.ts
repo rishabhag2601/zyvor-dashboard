@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { verifySessionToken, COOKIE_NAME } from "@/lib/auth";
+import { verifySessionToken, COOKIE_NAME, LEGACY_COOKIE_NAME, LEGACY_COOKIE_UNTIL } from "@/lib/auth";
 import { STORE_COOKIE, isStoreId } from "@/lib/stores";
 import { verifyZyvorSessionToken, sessionCookieName, isAuthBrand, ADMIN_ONLY_MODULES, parseModules, type ModuleKey, type AuthBrand } from "@/lib/zyvorAuth";
-import { resolvePageModule, resolveApiRule, PAGE_MODULE_MAP } from "@/lib/zyvorAccess";
+import { resolvePageModule, resolveApiRule, PAGE_MODULE_MAP, disabledModules } from "@/lib/zyvorAccess";
 import { getDb } from "@/lib/db";
+import { loadStoreRegistry } from "@/lib/storeRegistry";
 
 // Runs the whole middleware on the Node.js runtime (not the default edge
 // sandbox) specifically so the Zyvor branch below can hit Prisma directly —
@@ -33,13 +34,12 @@ function withStoreCookie(res: NextResponse, store: string): NextResponse {
 // brand, own session verification, own live DB-backed module check on every
 // request, users read from that brand's own DB. Shukham never reaches this.
 
-// Modules a brand doesn't have at all — refused even for admins.
-// Towish: no AI calling (orders are prepaid / partly paid, all confirmed),
-// and so no AI agents page either (every agent is Zyvor-only).
-const BRAND_DISABLED_MODULES: Record<AuthBrand, ReadonlySet<ModuleKey>> = {
-  zyvor: new Set(),
-  towish: new Set<ModuleKey>(["ai-calling", "ai-agents"]),
-};
+function loginRedirect(req: NextRequest, brand: string): NextResponse {
+  const url = req.nextUrl.clone();
+  url.pathname = "/login";
+  url.search = `?store=${encodeURIComponent(brand)}`;
+  return NextResponse.redirect(url);
+}
 
 function firstAccessiblePath(brand: AuthBrand, isAdmin: boolean, modules: ModuleKey[]): string {
   if (isAdmin) return `/${brand}`;
@@ -55,8 +55,6 @@ async function handleBrandRequest(req: NextRequest, pathname: string, cookieStor
   // OTP request/verify happen BEFORE a session exists (that's the point),
   // same as password login.
   if (
-    pathname === "/zyvor-login" ||
-    pathname === "/towish-login" ||
     pathname === "/api/zyvor-auth/login" ||
     pathname === "/api/zyvor-auth/otp/request" ||
     pathname === "/api/zyvor-auth/otp/verify"
@@ -79,15 +77,12 @@ async function handleBrandRequest(req: NextRequest, pathname: string, cookieStor
   }
 
   const cookieName = sessionCookieName(brand);
-  const loginPath = `/${brand}-login`;
   const token = req.cookies.get(cookieName)?.value;
   const session = token ? await verifyZyvorSessionToken(token, brand) : null;
 
   if (!session) {
     if (isApi) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    const url = req.nextUrl.clone();
-    url.pathname = loginPath;
-    return NextResponse.redirect(url);
+    return loginRedirect(req, brand);
   }
 
   // Live lookup, not trust-the-token: an admin disabling a user or changing
@@ -97,9 +92,7 @@ async function handleBrandRequest(req: NextRequest, pathname: string, cookieStor
   const user = await (db as any).zyvorUser.findUnique({ where: { id: session.sub } });
   if (!user || user.status !== "active") {
     if (isApi) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    const url = req.nextUrl.clone();
-    url.pathname = loginPath;
-    const res = NextResponse.redirect(url);
+    const res = loginRedirect(req, brand);
     res.cookies.delete(cookieName);
     return res;
   }
@@ -107,7 +100,7 @@ async function handleBrandRequest(req: NextRequest, pathname: string, cookieStor
   const isAdmin = user.role === "admin";
   const modules = parseModules(user.modules);
   const hasModule = (m: ModuleKey): boolean => {
-    if (BRAND_DISABLED_MODULES[brand].has(m)) return false; // not part of this brand at all
+    if (disabledModules(brand).has(m)) return false; // not part of this brand at all
     if (isAdmin) return true; // admins bypass the stored list entirely, incl. settings/system-users
     if (ADMIN_ONLY_MODULES.has(m)) return false; // employees can never reach these no matter what's stored
     return modules.includes(m);
@@ -175,13 +168,32 @@ export async function middleware(req: NextRequest) {
     return NextResponse.rewrite(url);
   }
 
-  if (pathname === "/login") return NextResponse.next();
+  // Old per-brand login URLs (bookmarks, PWA start pages) → the unified page.
+  if (pathname === "/zyvor-login" || pathname === "/towish-login") {
+    return loginRedirect(req, pathname === "/zyvor-login" ? "zyvor" : "towish");
+  }
+
+  // Public auth pages (unified login, signup, email verification, password
+  // reset). Their APIs live under /api/auth, outside the matcher.
+  if (
+    pathname === "/login" ||
+    pathname === "/signup" ||
+    pathname === "/verify-email" ||
+    pathname === "/forgot-password" ||
+    pathname === "/reset-password"
+  ) {
+    return NextResponse.next();
+  }
+
+  // Signup stores live in the platform DB; isStoreId()/isAuthBrand() below
+  // only know them once the registry is loaded (cached 30 s).
+  await loadStoreRegistry();
 
   // The store picker and its cookie-setter API are public and store-agnostic
   // — must be exempted before the zyvor branch below, or switching away from
   // zyvor (or picking a store for the first time) would incorrectly demand a
   // zyvor session just to call this.
-  if (pathname === "/select-store" || pathname === "/api/store") {
+  if (pathname === "/select-store" || pathname === "/api/store" || pathname === "/api/store/mine") {
     return NextResponse.next();
   }
 
@@ -196,8 +208,6 @@ export async function middleware(req: NextRequest) {
   const cookieBrand: AuthBrand | null = isAuthBrand(cookieStore) ? cookieStore : null;
   const perUserBrand: AuthBrand | null =
     isAuthBrand(seg1) ? seg1 :
-    pathname === "/zyvor-login" ? "zyvor" :
-    pathname === "/towish-login" ? "towish" :
     (pathname.startsWith("/api/zyvor-auth") || pathname.startsWith("/api/zyvor-users")) ? (cookieBrand ?? "zyvor") :
     cookieBrand && (pathname.startsWith("/api/") || pathname.startsWith("/content-automation/api") || !isStoreId(seg1)) ? cookieBrand :
     null;
@@ -205,12 +215,16 @@ export async function middleware(req: NextRequest) {
     return handleBrandRequest(req, pathname, cookieStore, perUserBrand);
   }
 
-  const token = req.cookies.get(COOKIE_NAME)?.value;
+  // Shared-password session: Shukham only (every other store is per-user).
+  const token =
+    req.cookies.get(COOKIE_NAME)?.value ??
+    (Date.now() < LEGACY_COOKIE_UNTIL ? req.cookies.get(LEGACY_COOKIE_NAME)?.value : undefined);
   if (!token || !(await verifySessionToken(token))) {
-    const url = req.nextUrl.clone();
     // No store chosen yet → start at the picker; otherwise go log in and land
     // back in the store they picked.
-    url.pathname = isStoreId(cookieStore) ? "/login" : "/select-store";
+    if (isStoreId(cookieStore)) return loginRedirect(req, "shukham");
+    const url = req.nextUrl.clone();
+    url.pathname = "/select-store";
     return NextResponse.redirect(url);
   }
 

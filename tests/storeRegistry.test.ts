@@ -12,7 +12,7 @@ describe("store registry", () => {
   });
 
   it("seeds the three legacy stores as LIVE", async () => {
-    const rows = await platformDb.store.findMany({ orderBy: { id: "asc" } });
+    const rows = await platformDb.store.findMany({ where: { legacy: true }, orderBy: { id: "asc" } });
     expect(rows.map((r) => [r.id, r.status, r.legacy])).toEqual([
       ["shukham", "LIVE", true],
       ["towish", "LIVE", true],
@@ -31,7 +31,10 @@ describe("store registry", () => {
     expect(storeInfo("acme-test")?.name).toBe("Acme");
     expect(getCourierProviderName("acme-test")).toBe("Shiprocket");
     expect(getCourierProviderName("zyvor")).toBe("Shipmozo");
-    expect((await listStores()).map((s) => s.id)).toEqual(["towish", "shukham", "zyvor", "acme-test"]);
+    const ids = (await listStores()).map((s) => s.id);
+    expect(ids.slice(0, 3)).toEqual(["towish", "shukham", "zyvor"]);
+    expect(ids).toContain("acme-test");
+    expect(ids).not.toContain("half-done");
   });
 
   it("treats legacy stores as LIVE even if their row says otherwise", async () => {

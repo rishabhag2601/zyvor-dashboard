@@ -7,10 +7,11 @@
     "build": "npm run db:generate:platform && next build",
     "start": "NODE_OPTIONS=--max-http-header-size=65536 next start",
     "lint": "eslint",
-    "db:push:all": "prisma db push && DATABASE_PATH=prisma/zyvor.db prisma db push && DATABASE_PATH=prisma/towish.db prisma db push && npm run db:push:platform",
+    "db:push:all": "prisma db push && DATABASE_PATH=prisma/zyvor.db prisma db push && DATABASE_PATH=prisma/towish.db prisma db push && npm run db:push:platform && node scripts/push-store-schemas.mjs",
     "db:generate:platform": "prisma generate --config prisma/platform.config.ts",
     "db:push:platform": "prisma db push --config prisma/platform.config.ts",
-    "test": "${VITEST_BIN:-$HOME/.cache/onboarding-tools/node_modules/.bin/vitest} run --config tests/vitest.config.mjs"
+    "test": "${VITEST_BIN:-$HOME/.cache/onboarding-tools/node_modules/.bin/vitest} run --config tests/vitest.config.mjs",
+    "db:store-schema": "node -e \"const h='-- Brand-DB schema as SQL, applied to a new store\\'s prisma/stores/<id>.db at\\n-- signup (lib/provisioning.ts). Generated from prisma/schema.prisma, do not edit:\\n--   npm run db:store-schema\\n-- tests/storeSchema.test.ts fails when this file is out of date.\\n';const s=require('child_process').execSync('npx prisma migrate diff --from-empty --to-schema prisma/schema.prisma --script',{stdio:['ignore','pipe','ignore']});require('fs').writeFileSync('prisma/store-schema.sql',h+s)\""
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.104.1",

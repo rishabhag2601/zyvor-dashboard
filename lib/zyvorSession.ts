@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { getDb } from "./db";
 import { verifyZyvorSessionToken, sessionCookieName, isAuthBrand, type AuthBrand } from "./zyvorAuth";
 import { STORE_COOKIE } from "./stores";
+import { loadStoreRegistry } from "./storeRegistry";
 
 export interface ZyvorAuthedUser {
   id: number;
@@ -17,6 +18,7 @@ export interface ZyvorAuthedUser {
 // (middleware keeps it in sync with the /{store} URL). Defaults to Zyvor.
 export async function currentAuthBrand(): Promise<AuthBrand> {
   const v = (await cookies()).get(STORE_COOKIE)?.value;
+  if (v && v !== "zyvor" && v !== "towish") await loadStoreRegistry(); // a signup store must be known
   return isAuthBrand(v) ? v : "zyvor";
 }
 

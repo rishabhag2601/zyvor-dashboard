@@ -1,10 +1,23 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { STORES, STORE_IDS, type StoreId } from "@/lib/stores";
+
+type PickerStore = { id: string; name: string; domain: string; tagline: string; color: string; initial: string };
 
 export default function SelectStorePage() {
   const [selecting, setSelecting] = useState<StoreId | null>(null);
   const [error, setError] = useState("");
+  // Which stores to offer comes from /api/store/mine: a signup store's user
+  // sees only their own stores. Until it answers, nothing is listed (so a
+  // client never sees the other stores flash by); if it fails, the three
+  // original stores, as before.
+  const [stores, setStores] = useState<PickerStore[] | null>(null);
+  useEffect(() => {
+    fetch("/api/store/mine")
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((d: { stores: PickerStore[] }) => setStores(d.stores))
+      .catch(() => setStores(STORE_IDS.map((id) => STORES[id])));
+  }, []);
 
   async function choose(id: StoreId) {
     setSelecting(id);
@@ -266,8 +279,8 @@ export default function SelectStorePage() {
         </div>
 
         <div className="ss-grid">
-          {STORE_IDS.map((id) => {
-            const s = STORES[id];
+          {(stores ?? []).map((s) => {
+            const id = s.id;
             const busy = selecting === id;
             const dim = selecting !== null && !busy;
             return (
@@ -301,7 +314,7 @@ export default function SelectStorePage() {
 
         {error && <div className="ss-error">{error}</div>}
 
-        <div className="ss-foot">3 stores · Towish Platform</div>
+        <div className="ss-foot">{stores ? `${stores.length} ${stores.length === 1 ? "store" : "stores"} · ` : ""}Towish Platform</div>
       </div>
     </div>
   );

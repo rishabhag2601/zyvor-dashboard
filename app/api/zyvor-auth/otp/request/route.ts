@@ -9,7 +9,7 @@ import {
   markOtpSent,
   isRateLimited,
   recordLoginFailure,
-  isAuthBrand,
+  isLegacyAuthBrand,
 } from "@/lib/zyvorAuth";
 
 function clientIp(req: NextRequest): string {
@@ -28,7 +28,8 @@ function clientIp(req: NextRequest): string {
 export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}));
   const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
-  const brand = isAuthBrand(body.brand) ? body.brand : "zyvor";
+  // OTP mail goes through Zyvor's own mailbox: Zyvor and Towish only.
+  const brand = isLegacyAuthBrand(body.brand) ? body.brand : "zyvor";
   const brandName = brand === "towish" ? "ToWish" : "Zyvor";
   if (!email) return NextResponse.json({ error: "Email is required" }, { status: 400 });
 

@@ -7,3 +7,7 @@ process.env.STORES_DATABASE_DIR = path.join(dir, "stores");
 process.env.DATABASE_PATH = path.join(dir, "dev.db");
 process.env.ZYVOR_DATABASE_PATH = path.join(dir, "zyvor.db");
 process.env.TOWISH_DATABASE_PATH = path.join(dir, "towish.db");
+process.env.MAILER_OUTBOX_DIR = path.join(dir, "outbox");
+process.env.PUBLIC_APP_URL = "https://dash.test";
+delete process.env.RESEND_API_KEY;
+delete process.env.MAILER_SMTP_HOST;

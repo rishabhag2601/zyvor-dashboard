@@ -1,5 +1,21 @@
 import type { ModuleKey } from "./zyvorModules";
 
+// Modules a brand doesn't have at all — refused even for admins.
+// Towish: no AI calling (orders are prepaid / partly paid, all confirmed),
+// and so no AI agents page either (every agent is Zyvor-only).
+// Signup stores (2026-11): everything wired to Zyvor's own accounts — the
+// voice agent, AI agents, the support mailbox and its AI agents, and the
+// Content module's paid image/AI backends (see lib/storeFeatures.ts).
+const BRAND_DISABLED_MODULES: Record<string, ReadonlySet<ModuleKey>> = {
+  zyvor: new Set(),
+  towish: new Set<ModuleKey>(["ai-calling", "ai-agents"]),
+};
+const SIGNUP_STORE_DISABLED_MODULES: ReadonlySet<ModuleKey> = new Set<ModuleKey>(["ai-calling", "ai-agents", "support", "content"]);
+
+export function disabledModules(brand: string): ReadonlySet<ModuleKey> {
+  return BRAND_DISABLED_MODULES[brand] ?? SIGNUP_STORE_DISABLED_MODULES;
+}
+
 // Maps a page path (relative to /zyvor, e.g. pathname.slice("/zyvor".length))
 // to the module key that gates it. "/my-account" is deliberately absent —
 // every authenticated user gets it regardless of role/modules, checked

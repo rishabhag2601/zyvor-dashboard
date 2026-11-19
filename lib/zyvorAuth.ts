@@ -1,6 +1,7 @@
 import { SignJWT, jwtVerify } from "jose";
 import bcrypt from "bcryptjs";
-import { randomInt } from "node:crypto";
+import { randomInt, createHmac } from "node:crypto";
+import { isStoreId, isLegacyStoreId } from "./stores";
 
 // Per-user auth — fully separate cookie/secret from lib/auth.ts's
 // shared-password session so the two can never be confused with (or
@@ -8,11 +9,21 @@ import { randomInt } from "node:crypto";
 // and Towish. Each has its own users (ZyvorUser table in that brand's DB), its
 // own session cookie and its own signing secret, and a token carries its
 // brand, so a Zyvor session can never open Towish or the other way round.
-// Shukham stays on the old shared-password system.
-export type AuthBrand = "zyvor" | "towish";
+// Shukham stays on the old shared-password system. Since 2026-11 every store
+// created by signup uses this system too (users in prisma/stores/<id>.db).
+export type AuthBrand = string;
 export const PER_USER_BRANDS: readonly AuthBrand[] = ["zyvor", "towish"];
-export function isAuthBrand(v: unknown): v is AuthBrand {
+
+// Zyvor or Towish: the two original per-user stores (own secrets, OTP login
+// through Zyvor's mailbox).
+export function isLegacyAuthBrand(v: unknown): v is "zyvor" | "towish" {
   return v === "zyvor" || v === "towish";
+}
+
+// Any per-user store. A signup store must be in the registry: server callers
+// run loadStoreRegistry() (lib/storeRegistry.ts) first.
+export function isAuthBrand(v: unknown): v is AuthBrand {
+  return isLegacyAuthBrand(v) || (typeof v === "string" && !isLegacyStoreId(v) && isStoreId(v));
 }
 
 export const ZYVOR_COOKIE_NAME = "zyvor_session";
@@ -24,8 +35,16 @@ const SESSION_TTL = "7d";
 const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 7;
 
 function getSecret(brand: AuthBrand): Uint8Array {
-  const secret = brand === "towish" ? process.env.TOWISH_AUTH_SECRET : process.env.ZYVOR_AUTH_SECRET;
-  return new TextEncoder().encode(secret ?? `dev-secret-change-me-${brand}`);
+  if (isLegacyAuthBrand(brand)) {
+    const secret = brand === "towish" ? process.env.TOWISH_AUTH_SECRET : process.env.ZYVOR_AUTH_SECRET;
+    return new TextEncoder().encode(secret ?? `dev-secret-change-me-${brand}`);
+  }
+  // Signup stores: one key per store, derived from PLATFORM_AUTH_SECRET, so a
+  // token of one store never verifies for another. No dev fallback in
+  // production.
+  const root = process.env.PLATFORM_AUTH_SECRET;
+  if (!root && process.env.NODE_ENV === "production") throw new Error("PLATFORM_AUTH_SECRET is not set");
+  return new Uint8Array(createHmac("sha256", root ?? "dev-platform-secret-change-me").update(`store-session:${brand}`).digest());
 }
 
 export interface ZyvorSessionPayload {

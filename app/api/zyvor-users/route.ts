@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getZyvorSessionUser } from "@/lib/zyvorSession";
+import { indexStoreUser } from "@/lib/storeUsers";
 import { hashPassword, defaultModulesForRole, serializeModules, parseModules, type ModuleKey } from "@/lib/zyvorAuth";
 
 // Middleware already blocks non-admins from ever reaching /api/zyvor-users,
@@ -73,5 +74,6 @@ export async function POST(req: NextRequest) {
     },
   });
 
+  await indexStoreUser(admin.brand, email); // so /login finds a signup store's new user
   return NextResponse.json({ id: user.id, email: user.email, role: user.role }, { status: 201 });
 }

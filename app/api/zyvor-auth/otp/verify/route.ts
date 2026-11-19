@@ -6,7 +6,7 @@ import {
   createZyvorSessionToken,
   zyvorSessionCookieOptions,
   sessionCookieName,
-  isAuthBrand,
+  isLegacyAuthBrand,
   isRateLimited,
   recordLoginFailure,
   clearLoginFailures,
@@ -23,7 +23,8 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}));
   const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
   const code = typeof body.code === "string" ? body.code.trim() : "";
-  const brand = isAuthBrand(body.brand) ? body.brand : "zyvor";
+  // OTP mail goes through Zyvor's own mailbox: Zyvor and Towish only.
+  const brand = isLegacyAuthBrand(body.brand) ? body.brand : "zyvor";
   if (!email || !code) return NextResponse.json({ error: "Email and code are required" }, { status: 400 });
 
   const ip = clientIp(req);

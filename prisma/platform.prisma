@@ -30,6 +30,11 @@ model Store {
   pocId              Int?
   onboardingCallAt   DateTime?
   internalNotes      String?
+  // The person who signed up (the store's first admin).
+  contactName        String?
+  contactEmail       String?
+  contactPhone       String?
+  emailVerifiedAt    DateTime?
   updatedAt          DateTime  @updatedAt
 
   poc   PlatformUser?    @relation(fields: [pocId], references: [id])
@@ -78,4 +83,42 @@ model AuditLog {
   detail    String? // JSON
 
   @@index([storeId, at])
+}
+
+// Which signup stores an email has a login in, so /login can find them
+// without opening every store DB. Zyvor and Towish users are not indexed:
+// /login checks those two DBs directly. Kept in step by signup and by
+// /api/zyvor-users create/delete.
+model StoreUserIndex {
+  email     String
+  storeId   String
+  createdAt DateTime @default(now())
+
+  @@id([email, storeId])
+  @@index([storeId])
+}
+
+// One-time links: email verification and password reset. Only the SHA-256
+// of the token is stored.
+model AuthToken {
+  id        Int       @id @default(autoincrement())
+  tokenHash String    @unique
+  kind      String // verify_email | reset_password | platform_reset
+  email     String
+  storeId   String?
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([email, kind])
+}
+
+// Attempts for rate limits that must survive a restart (signup, login,
+// password reset). One row per attempt; old rows are pruned.
+model RateHit {
+  id  Int      @id @default(autoincrement())
+  key String
+  at  DateTime @default(now())
+
+  @@index([key, at])
 }

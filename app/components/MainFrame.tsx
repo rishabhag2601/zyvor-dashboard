@@ -2,6 +2,7 @@
 import { usePathname } from "next/navigation";
 import { isTrackHost } from "@/lib/isTrackHost";
 import { isTowishTrackHost } from "@/lib/isTowishTrackHost";
+import { isChromelessPath } from "@/lib/chromeless";
 
 // The public customer-facing tracking pages (/track for Zyvor at
 // track.zyvor.fashion, /towish-track for Towish at track.towish.in) render
@@ -18,6 +19,8 @@ export default function MainFrame({ children }: { children: React.ReactNode }) {
   // this one path is special-cased (not /login or /select-store, out of
   // scope here) to keep the blast radius to exactly the Zyvor login redesign.
   const isZyvorLogin = pathname === "/zyvor-login" || pathname === "/towish-login";
+  // Auth pages and the admin console draw their own full-page background.
+  if (isChromelessPath(pathname)) return <main style={{ flex: 1, width: "100%", minHeight: "100vh" }}>{children}</main>;
 
   if (isPublicTrack || isPublicTowishTrack || isZyvorLogin) {
     // body (app/layout.tsx) is display:flex — without flex:1/width, a flex

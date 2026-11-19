@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { getZyvorSessionUser } from "@/lib/zyvorSession";
 import { defaultModulesForRole, serializeModules, ADMIN_ONLY_MODULES, type ModuleKey } from "@/lib/zyvorAuth";
+import { unindexStoreUser } from "@/lib/storeUsers";
 
 async function requireAdmin() {
   const user = await getZyvorSessionUser();
@@ -78,5 +79,6 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   await (db as any).zyvorUser.delete({ where: { id } });
+  await unindexStoreUser(admin.brand, target.email);
   return NextResponse.json({ ok: true });
 }
