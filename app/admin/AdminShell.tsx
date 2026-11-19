@@ -2,6 +2,7 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import ShipMantraLogo from "@/app/components/brand/ShipMantraLogo";
 import { Note } from "@/app/components/ui";
 
 // Frame of the platform console: top bar with section links and the signed-in
@@ -46,7 +47,10 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
   return (
     <div className="admin-page">
       <header className="admin-bar">
-        <div className="admin-brand">Platform console</div>
+        <div className="admin-brand">
+          <ShipMantraLogo theme="dark" size={28} />
+          <span className="admin-brand-tag">Console</span>
+        </div>
         <nav className="admin-nav">
           {links.map((l) => (
             <Link key={l.href} href={l.href} className={path === l.href ? "active" : undefined}>{l.label}</Link>

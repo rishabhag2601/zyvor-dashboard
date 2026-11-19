@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import ShipMantraLogo from "./brand/ShipMantraLogo";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { addStore, getClientStore, isStoreId, type StoreId, type StoreInfo, requireStoreInfo } from "@/lib/stores";
@@ -475,6 +476,15 @@ export default function Sidebar({ currentStore }: { currentStore?: StoreInfo | n
             </svg>
           </button>
         </div>
+        <a
+          href="https://shipmantra.in"
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "6px", padding: "0 12px 12px", fontSize: "11px", color: "#8f949e", textDecoration: "none" }}
+        >
+          <ShipMantraLogo variant="mark" theme="dark" size={14} title="" />
+          Powered by ShipMantra
+        </a>
       </aside>
 
       {/* Mobile bottom nav — same sidebar tokens, so a Zyvor user switching

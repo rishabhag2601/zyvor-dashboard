@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import ShipMantraLogo from "@/app/components/brand/ShipMantraLogo";
 import { STORES, STORE_IDS, type StoreId } from "@/lib/stores";
 
 type PickerStore = { id: string; name: string; domain: string; tagline: string; color: string; initial: string };
@@ -84,26 +85,6 @@ export default function SelectStorePage() {
           text-align: center;
           margin-bottom: 44px;
           animation: ss-up 0.5s ease both;
-        }
-        .ss-badge {
-          display: inline-flex;
-          align-items: center;
-          gap: 7px;
-          font-size: 11px;
-          font-weight: 600;
-          letter-spacing: 0.14em;
-          text-transform: uppercase;
-          color: #52607a;
-          border: 1px solid #f3f4f8;
-          background: rgba(79, 70, 229,0.02);
-          border-radius: 999px;
-          padding: 6px 14px;
-          margin-bottom: 18px;
-        }
-        .ss-badge-dot {
-          width: 6px; height: 6px; border-radius: 50%;
-          background: #4f46e5;
-          box-shadow: 0 0 8px #4f46e5;
         }
         .ss-title {
           font-size: 34px;
@@ -270,7 +251,7 @@ export default function SelectStorePage() {
 
       <div className="ss-wrap">
         <div className="ss-head">
-          <div className="ss-badge"><span className="ss-badge-dot" />Store Dashboard</div>
+          <div style={{ display: "flex", justifyContent: "center", marginBottom: "22px" }}><ShipMantraLogo size={36} /></div>
           <h1 className="ss-title">Choose your store</h1>
           <p className="ss-sub">
             Orders, ads, P&amp;L and content tools — everything is scoped to the store you pick.
@@ -314,7 +295,7 @@ export default function SelectStorePage() {
 
         {error && <div className="ss-error">{error}</div>}
 
-        <div className="ss-foot">{stores ? `${stores.length} ${stores.length === 1 ? "store" : "stores"} · ` : ""}Towish Platform</div>
+        <div className="ss-foot">{stores ? `${stores.length} ${stores.length === 1 ? "store" : "stores"} · ` : ""}ShipMantra</div>
       </div>
     </div>
   );

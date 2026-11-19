@@ -1,18 +1,18 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
+import ShipMantraLogo from "./brand/ShipMantraLogo";
 
 // Frame + form parts shared by the public auth pages (unified login, signup,
 // verify email, password reset). Light card on the page background, design
 // tokens from globals.css.
 export function AuthShell({ title, subtitle, children, wide }: { title: string; subtitle?: string; children: React.ReactNode; wide?: boolean }) {
   return (
-    <div style={{ minHeight: "100vh", background: "var(--bg-page)", display: "flex", alignItems: "center", justifyContent: "center", padding: "32px 16px" }}>
+    <div style={{ minHeight: "100vh", background: "var(--bg-page)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "32px 16px" }}>
+      <a href="https://shipmantra.in" style={{ display: "block", marginBottom: "24px" }}>
+        <ShipMantraLogo size={36} />
+      </a>
       <div style={{ width: "100%", maxWidth: wide ? "560px" : "400px", background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "14px", padding: "32px 28px", boxSizing: "border-box" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "22px" }}>
-          <div style={{ width: "30px", height: "30px", borderRadius: "8px", background: "var(--primary-btn)", borderBottom: "2px solid var(--accent)", color: "var(--surface)", fontWeight: 800, display: "flex", alignItems: "center", justifyContent: "center", fontSize: "14px" }}>D</div>
-          <div style={{ fontSize: "13px", fontWeight: 600, color: "var(--muted)" }}>Store Dashboard</div>
-        </div>
         <h1 style={{ fontFamily: "var(--font-forged), var(--font-sans)", fontSize: "24px", fontWeight: 800, color: "var(--ink)", margin: "0 0 4px" }}>{title}</h1>
         {subtitle && <p style={{ fontSize: "13px", color: "var(--muted)", margin: "0 0 22px", lineHeight: 1.5 }}>{subtitle}</p>}
         {children}

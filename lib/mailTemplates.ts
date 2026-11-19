@@ -2,10 +2,15 @@
 // returns subject, html and text. Values are escaped.
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
+// Absolute URL: mail clients can't resolve relative paths. Served by the
+// static shipmantra.in site (and by the app's public/brand as a fallback).
+const LOGO_URL = "https://shipmantra.in/brand/shipmantra-logo-dark@2x.png";
+
 function layout(title: string, body: string): string {
   return `<!doctype html><html><body style="margin:0;background:#eef0f3;font-family:Inter,Arial,sans-serif;color:#15171b">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:32px 12px"><tr><td align="center">
-<table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid #dde0e5;border-radius:14px">
+<table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid #dde0e5;border-radius:14px;overflow:hidden">
+<tr><td style="background:#17191D;padding:18px 32px"><img src="${LOGO_URL}" width="160" alt="ShipMantra" style="display:block;border:0;width:160px;height:auto"></td></tr>
 <tr><td style="padding:28px 32px 8px;font-size:20px;font-weight:800">${esc(title)}</td></tr>
 <tr><td style="padding:8px 32px 28px;font-size:14px;line-height:1.6;color:#3f4550">${body}</td></tr>
 </table></td></tr></table></body></html>`;

@@ -747,7 +747,9 @@ body:has(main.main-content) [style*="linear-gradient(135deg,#4a54e1"] {
 /* Platform console (/admin): outside .main-content, uses the tokens directly. */
 .admin-page { min-height: 100vh; background: var(--bg-page); color: var(--ink); font-family: var(--font-sans), sans-serif; }
 .admin-bar { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; padding: 12px 24px; background: #1c1f24; color: #fff; box-shadow: inset 0 -2px 0 var(--accent); }
-.admin-brand { font: 800 16px/1 var(--font-forged), var(--font-sans), sans-serif; letter-spacing: 0.01em; }
+.admin-brand { display: flex; align-items: center; gap: 10px; }
+.admin-brand svg { display: block; }
+.admin-brand-tag { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #9aa0aa; border: 1px solid #3a3f47; border-radius: 999px; padding: 3px 8px; }
 .admin-nav { display: flex; gap: 4px; flex: 1; flex-wrap: wrap; }
 .admin-nav a { color: #c8ccd3; text-decoration: none; font-size: 14px; padding: 6px 10px; border-radius: 8px; }
 .admin-nav a.active, .admin-nav a:hover { color: #fff; background: rgba(255, 255, 255, 0.08); }

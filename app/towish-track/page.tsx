@@ -1,5 +1,6 @@
 "use client";
 import { useState, useEffect } from "react";
+import ShipMantraLogo from "@/app/components/brand/ShipMantraLogo";
 import { Assistant } from "next/font/google";
 
 // Standalone sibling of app/track/page.tsx (Zyvor's) — own theme, own copy,
@@ -311,6 +312,10 @@ export default function TowishTrackPage() {
         </a>{" "}
         · ToWish
       </div>
+      <a href="https://shipmantra.in" target="_blank" rel="noopener noreferrer" style={{ marginTop: 14, display: "inline-flex", alignItems: "center", gap: 6, fontSize: 11, color: FG_FAINT, textDecoration: "none" }}>
+        <ShipMantraLogo variant="mark" theme="light" size={12} title="" />
+        Powered by ShipMantra
+      </a>
     </div>
   );
 }
