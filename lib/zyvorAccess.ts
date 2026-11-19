@@ -60,6 +60,8 @@ export const API_RULES: ApiRule[] = [
   // this table is even consulted; /me, /logout, /change-password just need
   // *a* valid session, not a specific module.
   { prefix: "/api/zyvor-auth", anyAuthenticated: true },
+  // Setup checklist of a signup store (connect routes check admin themselves).
+  { prefix: "/api/onboarding", anyAuthenticated: true },
 
   // Admin-only surfaces.
   { prefix: "/api/zyvor-users", modules: ["system-users"] },

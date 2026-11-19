@@ -1,0 +1,204 @@
+"use client";
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { Button, Card, Modal, Note, Pill } from "@/app/components/ui";
+import type { OnboardingView } from "@/lib/onboardingView";
+
+// Setup checklist on a signup store's Today page while it isn't LIVE
+// (app/[store]/page.tsx). Steps the app can see tick themselves
+// (lib/integrations.ts refreshAutoSteps); the rest are ticked by the POC in
+// the admin console.
+const OWNER_LABEL = { you: "You", call: "On the call", together: "Together" } as const;
+const OWNER_TONE = { you: "info", call: "violet", together: "indigo" } as const;
+
+function fmtCall(iso: string): string {
+  return new Date(iso).toLocaleString("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }) + " IST";
+}
+
+function initials(name: string) {
+  return name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("");
+}
+
+export default function SetupChecklist({ store }: { store: string }) {
+  const [view, setView] = useState<OnboardingView | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [error, setError] = useState("");
+  const [modal, setModal] = useState<"shopify" | "meta" | null>(null);
+  const [resend, setResend] = useState<"" | "busy" | "sent" | string>("");
+
+  const load = useCallback(() => {
+    fetch("/api/onboarding")
+      .then(async (r) => {
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error ?? `HTTP ${r.status}`);
+        setView(d.onboarding);
+        setIsAdmin(d.role === "admin");
+      })
+      .catch((err: Error) => setError(`Could not load your setup checklist: ${err.message}`));
+  }, []);
+  useEffect(load, [load]);
+
+  if (error) return <Note kind="err">{error}</Note>;
+  if (!view) return null;
+
+  const current = view.steps.find((s) => !s.done && s.key !== "go_live")?.key;
+  const pct = Math.round((view.done / view.total) * 100);
+
+  async function resendMail() {
+    setResend("busy");
+    const r = await fetch("/api/auth/resend-verification", { method: "POST" });
+    const d = await r.json().catch(() => ({}));
+    setResend(r.ok ? "sent" : d.error ?? "Could not send the email");
+  }
+
+  const action = (key: string) => {
+    if (!isAdmin) return null;
+    if (key === "verify_email" && !view.emailVerified)
+      return <Button size="sm" onClick={resendMail} disabled={resend === "busy" || resend === "sent"}>{resend === "sent" ? "Sent" : "Resend email"}</Button>;
+    if (key === "connect_shopify") return <Button size="sm" variant="primary" disabled={!view.emailVerified} title={view.emailVerified ? undefined : "Confirm your email first"} onClick={() => setModal("shopify")}>{view.connections.shopify ? "Reconnect" : "Connect"}</Button>;
+    if (key === "connect_meta") return <Button size="sm" variant="primary" disabled={!view.emailVerified} title={view.emailVerified ? undefined : "Confirm your email first"} onClick={() => setModal("meta")}>{view.connections.meta ? "Reconnect" : "Connect"}</Button>;
+    if (key === "invite_team") return <Link href={`/${store}/system-users`} className="ui-btn ui-btn-secondary sm">Invite</Link>;
+    if (key === "book_call" && view.poc?.bookingUrl)
+      return <a href={view.poc.bookingUrl} target="_blank" rel="noreferrer" className="ui-btn ui-btn-secondary sm">{view.call.at ? "Reschedule" : "Book"}</a>;
+    return null;
+  };
+
+  return (
+    <div className="setup-checklist">
+      {!view.emailVerified && (
+        <Note kind="warn">
+          Confirm your email ({resend && resend !== "busy" && resend !== "sent" ? resend : "check your inbox"}) to connect Shopify and Meta Ads.{" "}
+          {isAdmin && <button type="button" className="setup-link" onClick={resendMail} disabled={resend === "busy" || resend === "sent"}>{resend === "sent" ? "Sent again" : "Resend email"}</button>}
+        </Note>
+      )}
+      <div className="setup-grid">
+        <Card>
+          <div className="setup-welcome">Welcome{view.contactName ? `, ${view.contactName.split(" ")[0]}` : ""}. Let&apos;s get {view.name} live.</div>
+          <div className="setup-progress-row">
+            <div className="setup-progress" role="progressbar" aria-valuenow={view.done} aria-valuemin={0} aria-valuemax={view.total}>
+              <div style={{ width: `${pct}%` }} />
+            </div>
+            <span className="setup-progress-label">{view.done}/{view.total} done</span>
+          </div>
+          <ol className="setup-steps">
+            {view.steps.map((s, i) => {
+              const state = s.done ? "done" : s.key === current ? "current" : "todo";
+              return (
+                <li key={s.key} className={`setup-step setup-step-${state}`}>
+                  <span className="setup-step-mark" aria-hidden>{s.done ? "✓" : i + 1}</span>
+                  <span className="setup-step-label">
+                    {s.label}
+                    {s.key === "book_call" && view.call.at && <span className="setup-step-sub">{fmtCall(view.call.at)}</span>}
+                  </span>
+                  <Pill tone={OWNER_TONE[s.owner]}>{OWNER_LABEL[s.owner]}</Pill>
+                  <span className="setup-step-action">{!s.done && action(s.key)}</span>
+                </li>
+              );
+            })}
+          </ol>
+        </Card>
+
+        <Card title="Your onboarding manager">
+          {view.poc ? (
+            <div className="setup-poc">
+              <div className="setup-poc-head">
+                {view.poc.photoUrl ? <img src={view.poc.photoUrl} alt="" className="setup-avatar" /> : <span className="setup-avatar">{initials(view.poc.name)}</span>}
+                <div>
+                  <div className="setup-poc-name">{view.poc.name}</div>
+                  <div className="setup-muted">Replies within 4 working hours</div>
+                </div>
+              </div>
+              <div className="setup-call">
+                <div className="setup-muted">Onboarding call</div>
+                {view.call.at ? <div className="setup-call-at">{fmtCall(view.call.at)}</div> : <div className="setup-call-at setup-muted">Not booked yet</div>}
+                <div className="setup-buttons">
+                  {view.call.at && view.call.url && <a className="ui-btn ui-btn-primary sm" href={view.call.url} target="_blank" rel="noreferrer">Join</a>}
+                  {view.poc.bookingUrl && <a className="ui-btn ui-btn-secondary sm" href={view.poc.bookingUrl} target="_blank" rel="noreferrer">{view.call.at ? "Reschedule" : "Book a call"}</a>}
+                </div>
+              </div>
+              <div className="setup-buttons">
+                {view.poc.phone && <a className="ui-btn ui-btn-secondary sm" href={`https://wa.me/${view.poc.phone.replace(/\D/g, "")}`} target="_blank" rel="noreferrer">WhatsApp</a>}
+                <a className="ui-btn ui-btn-secondary sm" href={`mailto:${view.poc.email}`}>Email</a>
+              </div>
+            </div>
+          ) : (
+            <div className="setup-muted">We&apos;re assigning your onboarding manager. You&apos;ll get an email with their name and a link to book your call.</div>
+          )}
+        </Card>
+      </div>
+
+      {modal === "shopify" && <ShopifyModal onClose={() => setModal(null)} onDone={load} />}
+      {modal === "meta" && <MetaModal onClose={() => setModal(null)} onDone={load} />}
+    </div>
+  );
+}
+
+function useConnect(url: string, onDone: () => void) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [result, setResult] = useState("");
+  async function submit(body: unknown, ok: (d: Record<string, unknown>) => string) {
+    setBusy(true);
+    setError("");
+    try {
+      const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error ?? `HTTP ${r.status}`);
+      setResult(ok(d));
+      onDone();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+    setBusy(false);
+  }
+  return { busy, error, result, submit };
+}
+
+function ShopifyModal({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const [token, setToken] = useState("");
+  const c = useConnect("/api/onboarding/shopify", onDone);
+  return (
+    <Modal
+      title="Connect Shopify"
+      sub="Shopify admin → Settings → Apps and sales channels → Develop apps → create an app with read access to orders, customers, products and analytics → install it and copy the Admin API access token."
+      onClose={onClose}
+      footer={c.result ? <Button onClick={onClose}>Close</Button> : <Button variant="primary" disabled={c.busy || !token} onClick={() => c.submit({ token }, (d) => `Connected to ${d.shop}. ${d.imported == null ? "The order import failed; it will retry on the next sync." : `${d.imported} orders from the last 90 days imported.`}`)}>{c.busy ? "Checking…" : "Connect"}</Button>}
+    >
+      {c.error && <Note kind="err">{c.error}</Note>}
+      {c.result ? <Note kind="ok">{c.result}</Note> : (
+        <label className="setup-field">
+          <span>Admin API access token</span>
+          <input type="password" autoComplete="off" placeholder="shpat_…" value={token} onChange={(e) => setToken(e.target.value)} />
+        </label>
+      )}
+    </Modal>
+  );
+}
+
+function MetaModal({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+  const [token, setToken] = useState("");
+  const [account, setAccount] = useState("");
+  const c = useConnect("/api/onboarding/meta", onDone);
+  return (
+    <Modal
+      title="Connect Meta Ads"
+      sub="A system user access token with ads_read (Business settings → Users → System users → Generate token), and your ad account ID (the number after act_ in Ads Manager)."
+      onClose={onClose}
+      footer={c.result ? <Button onClick={onClose}>Close</Button> : <Button variant="primary" disabled={c.busy || !token || !account} onClick={() => c.submit({ token, adAccountId: account }, (d) => `Connected to ${d.account}. ${d.days == null ? "The spend import failed; it will retry on the next sync." : `${d.days} days of spend imported.`}`)}>{c.busy ? "Checking…" : "Connect"}</Button>}
+    >
+      {c.error && <Note kind="err">{c.error}</Note>}
+      {c.result ? <Note kind="ok">{c.result}</Note> : (
+        <>
+          <label className="setup-field">
+            <span>Access token</span>
+            <input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} />
+          </label>
+          <label className="setup-field">
+            <span>Ad account ID</span>
+            <input inputMode="numeric" placeholder="1234567890" value={account} onChange={(e) => setAccount(e.target.value)} />
+          </label>
+        </>
+      )}
+    </Modal>
+  );
+}

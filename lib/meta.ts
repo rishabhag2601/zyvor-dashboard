@@ -1,3 +1,4 @@
+import { revealSetting } from "./secretBox";
 // Each brand's Meta ads can live under a different Business Manager (Zyvor's
 // token has no access to Towish's ad account and vice versa) — resolve both
 // the token and the ad account per brand instead of one shared global pair.
@@ -16,8 +17,9 @@ async function resolveToken(brand: string): Promise<string | null> {
     const { mainDb: db } = await import("./db");
     const key = brand === "towish" ? "meta_access_token" : `${brand}:meta_access_token`;
     const row = await db.setting.findUnique({ where: { key } });
-    return row?.value ?? null;
-  } catch {
+    return revealSetting(row?.value);
+  } catch (err) {
+    if (err instanceof Error && /authenticate|PLATFORM_ENCRYPTION_KEY/.test(err.message)) throw err; // sealed value, wrong key
     return null;
   }
 }

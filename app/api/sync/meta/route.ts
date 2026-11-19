@@ -3,6 +3,8 @@ import { exec } from "child_process";
 import path from "path";
 import { upsertMetaMetric } from "@/lib/dailyMetric";
 import { getActiveBrand } from "@/lib/activeStore";
+import { isLegacyStoreId, isStoreId } from "@/lib/stores";
+import { importMetaDaily } from "@/lib/integrations";
 import { extractScriptError } from "@/lib/scriptError";
 
 const AUTH_SECRET = process.env.AUTH_SECRET ?? "dev-secret-change-me";
@@ -38,6 +40,13 @@ export async function GET(req: NextRequest) {
 
   try {
     let results: SyncResult[] = [];
+    // Signup stores: direct Graph API daily insights (lib/integrations.ts).
+    if (brand !== "all" && !isLegacyStoreId(brand)) {
+      if (!isStoreId(brand)) return NextResponse.json({ error: "Unknown store" }, { status: 400 });
+      const days = await importMetaDaily(brand, 30);
+      if (days == null) return NextResponse.json({ error: "Sync failed", detail: "Meta Ads not connected, or Meta refused the request (see server logs)" }, { status: 502 });
+      return NextResponse.json({ ok: true, synced: days, results: [{ brand, synced: days }] });
+    }
     if (brand === "zyvor") {
       results = await runScript(zyvorScript, []);
     } else if (brand === "all") {

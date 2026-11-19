@@ -34,6 +34,7 @@ function toInfo(r: StoreRow): StoreInfo {
     hasMetaAds: legacy?.hasMetaAds ?? true,
     status: r.status as StoreStatus,
     courierProvider: r.courierProvider,
+    shopifyDomain: r.shopifyDomain ?? undefined,
   };
 }
 

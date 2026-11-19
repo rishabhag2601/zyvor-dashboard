@@ -4,7 +4,8 @@ import { fetchShopifyOrders, isShopifyConfigured } from "@/lib/shopify";
 import { upsertShopifyMetric } from "@/lib/dailyMetric";
 import { toISTDate } from "@/lib/format";
 import { getActiveBrand } from "@/lib/activeStore";
-import type { StoreId } from "@/lib/stores";
+import { isLegacyStoreId, type StoreId } from "@/lib/stores";
+import { importMetaDaily } from "@/lib/integrations";
 import { extractScriptError } from "@/lib/scriptError";
 import { exec } from "child_process";
 import path from "path";
@@ -108,7 +109,14 @@ export async function POST() {
   }
 
   // ── Meta — brand-routed, see spawnMetaSync ──────────────────────────────
+  // Signup stores: direct Graph API daily insights (lib/integrations.ts),
+  // never the Claude-MCP script the legacy brands use.
   try {
+    if (!isLegacyStoreId(brand)) {
+      const days = await importMetaDaily(brand, 7);
+      results.meta = days == null ? { skipped: "Meta Ads not connected (or the import failed, see logs)" } : { synced: days };
+      return NextResponse.json({ ok: true, results, syncedAt: new Date().toISOString() });
+    }
     results.meta = await spawnMetaSync(brand);
   } catch (err) {
     results.meta = { error: err instanceof Error ? err.message : String(err) };

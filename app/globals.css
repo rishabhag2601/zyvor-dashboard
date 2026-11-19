@@ -711,3 +711,35 @@ body:has(main.main-content) [style*="linear-gradient(135deg,#4a54e1"] {
   opacity: 0.5;
   cursor: not-allowed !important;
 }
+
+/* Setup checklist on a signup store's Today page (app/[store]/SetupChecklist.tsx). */
+.setup-checklist { display: grid; gap: 14px; margin-bottom: 22px; }
+.setup-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 14px; align-items: start; }
+@media (max-width: 900px) { .setup-grid { grid-template-columns: minmax(0, 1fr); } }
+.setup-welcome { font: 800 20px/1.3 var(--font-forged), var(--font-sans), sans-serif; color: var(--ink); margin-bottom: 12px; }
+.setup-progress-row { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+.setup-progress { flex: 1; height: 8px; border-radius: 4px; background: var(--divider); overflow: hidden; }
+.setup-progress > div { height: 100%; background: var(--accent); border-radius: 4px; }
+.setup-progress-label { font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.setup-steps { list-style: none; margin: 0; padding: 0; }
+.setup-step { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto auto; gap: 10px; align-items: center; padding: 10px 4px; border-top: 1px solid var(--divider); font-size: 14px; color: var(--ink-2); }
+.setup-step-mark { width: 24px; height: 24px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; border: 1px solid var(--border-strong); color: var(--muted); }
+.setup-step-done .setup-step-mark { background: var(--success-bg); color: var(--success); border-color: transparent; }
+.setup-step-done .setup-step-label { color: var(--muted); }
+.setup-step-current { background: var(--accent-soft); border-radius: 10px; }
+.setup-step-current .setup-step-mark { background: var(--accent); color: var(--surface); border-color: transparent; }
+.setup-step-current .setup-step-label { color: var(--ink); font-weight: 600; }
+.setup-step-sub { display: block; font-size: 12px; color: var(--muted); font-weight: 400; }
+.setup-step-action { min-width: 0; }
+@media (max-width: 560px) { .setup-step { grid-template-columns: 28px minmax(0, 1fr); } .setup-step > .ui-pill, .setup-step-action { grid-column: 2; justify-self: start; } }
+.setup-poc { display: grid; gap: 14px; }
+.setup-poc-head { display: flex; gap: 12px; align-items: center; }
+.setup-avatar { width: 44px; height: 44px; border-radius: 22px; background: var(--accent-soft); color: var(--accent-text); font-weight: 700; display: inline-flex; align-items: center; justify-content: center; object-fit: cover; flex-shrink: 0; }
+.setup-poc-name { font-weight: 700; color: var(--ink); }
+.setup-muted { font-size: 12px; color: var(--muted); }
+.setup-call { border: 1px solid var(--divider); border-radius: 10px; padding: 12px; display: grid; gap: 6px; }
+.setup-call-at { font-weight: 600; color: var(--ink); }
+.setup-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+.setup-link { background: none; border: none; padding: 0; color: var(--accent-text); font-weight: 600; cursor: pointer; text-decoration: underline; }
+.setup-field { display: grid; gap: 6px; margin-bottom: 12px; font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.setup-field input, .setup-field select, .setup-field textarea { border: 1px solid var(--border-strong); border-radius: 9px; padding: 9px 11px; font-size: 14px; color: var(--ink); background: var(--surface); font-family: inherit; }

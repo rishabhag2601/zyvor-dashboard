@@ -29,6 +29,7 @@ model Store {
   liveAt             DateTime?
   pocId              Int?
   onboardingCallAt   DateTime?
+  onboardingCallUrl  String? // meeting link from the booking tool
   internalNotes      String?
   // The person who signed up (the store's first admin).
   contactName        String?

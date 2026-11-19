@@ -11,6 +11,8 @@ import { makeOrderCostCalc, getFixedCosts, getTargets, type CostBreakdown, type 
 import { isStoreId } from "@/lib/stores";
 import DateRangePicker from "@/app/components/DateRangePicker";
 import StatTile from "@/app/components/StatTile";
+import { useStoreLive } from "@/app/components/StoreProvider";
+import SetupChecklist from "./SetupChecklist";
 import type { ShopifyOrder } from "@/lib/shopify";
 import type { DailyRow } from "@/lib/data";
 
@@ -122,6 +124,7 @@ function cppColor(cpp: number): string {
 export default function DailyCommandCenter() {
   const params = useParams<{ store: string }>();
   const store = isStoreId(params.store) ? params.store : "towish";
+  const storeLive = useStoreLive();
   const [orders, setOrders] = useState<ShopifyOrder[]>([]);
   const [daily, setDaily] = useState<DailyRow[]>([]);
   const [productCosts, setProductCosts] = useState<ProductCostEntry[]>([]);
@@ -280,6 +283,8 @@ export default function DailyCommandCenter() {
 
   return (
     <div style={{ padding: "28px 32px", maxWidth: "1400px", margin: "0 auto" }}>
+      {/* Signup stores before go-live: setup checklist above the normal page. */}
+      {!storeLive && <SetupChecklist store={store} />}
       {/* Header */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "20px", flexWrap: "wrap", gap: "12px" }}>
         <div>

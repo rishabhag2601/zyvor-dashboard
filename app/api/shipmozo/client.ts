@@ -7,6 +7,7 @@
 import type { StoreId } from "../../../lib/stores";
 import { createLimiter, noteRateLimitHeaders, PRIORITY } from "../../../lib/rateLimiter";
 import { assertStoreLive, type LiveCapability } from "../../../lib/storeStatus";
+import { revealSetting } from "../../../lib/secretBox";
 
 export const BASE = "https://shipping-api.com/app/api/v1";
 
@@ -57,9 +58,11 @@ async function getCreds(brand: StoreId): Promise<SmCreds | null> {
       db.setting.findUnique({ where: { key: privKey } }),
     ]);
     if (pub?.value && priv?.value) {
-      return { publicKey: pub.value, privateKey: priv.value };
+      return { publicKey: revealSetting(pub.value)!, privateKey: revealSetting(priv.value)! };
     }
-  } catch {}
+  } catch (err) {
+    if (err instanceof Error && /authenticate|PLATFORM_ENCRYPTION_KEY/.test(err.message)) throw err; // sealed value, wrong key
+  }
   return null;
 }
 

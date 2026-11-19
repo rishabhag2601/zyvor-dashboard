@@ -1,4 +1,6 @@
 import type { StoreId } from "./stores";
+import { revealSetting } from "./secretBox";
+import { storeInfo } from "./stores";
 
 // Per-store Shopify Admin API credentials, resolved from env:
 //   {BRAND}_SHOPIFY_STORE / _SHOPIFY_ACCESS_TOKEN / _SHOPIFY_CLIENT_ID / _SHOPIFY_CLIENT_SECRET
@@ -14,7 +16,8 @@ function storeCfg(brand: StoreId): StoreCfg {
   const p = brand.toUpperCase();
   const legacy = brand === "towish";
   return {
-    domain: process.env[`${p}_SHOPIFY_STORE`] || (legacy ? process.env.SHOPIFY_STORE_DOMAIN : "") || "",
+    // Signup stores: the domain given at signup (platform DB registry).
+    domain: process.env[`${p}_SHOPIFY_STORE`] || (legacy ? process.env.SHOPIFY_STORE_DOMAIN : "") || storeInfo(brand)?.shopifyDomain || "",
     token: process.env[`${p}_SHOPIFY_ACCESS_TOKEN`] || (legacy ? process.env.SHOPIFY_ACCESS_TOKEN : "") || "",
     clientId: process.env[`${p}_SHOPIFY_CLIENT_ID`] || (legacy ? process.env.SHOPIFY_CLIENT_ID : "") || "",
     clientSecret: process.env[`${p}_SHOPIFY_CLIENT_SECRET`] || (legacy ? process.env.SHOPIFY_CLIENT_SECRET : "") || "",
@@ -91,8 +94,9 @@ async function resolveToken(cfg: StoreCfg, brand: StoreId): Promise<string | nul
     const { mainDb: db } = await import("./db");
     const key = brand === "towish" ? "shopify_access_token" : `${brand}:shopify_access_token`;
     const row = await db.setting.findUnique({ where: { key } });
-    return row?.value ?? null;
-  } catch {
+    return revealSetting(row?.value);
+  } catch (err) {
+    if (err instanceof Error && /authenticate|PLATFORM_ENCRYPTION_KEY/.test(err.message)) throw err; // sealed value, wrong key
     return null;
   }
 }

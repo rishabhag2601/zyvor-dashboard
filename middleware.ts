@@ -8,6 +8,7 @@ import { getStoreStatus } from "@/lib/storeRegistry";
 import { isLegacyStoreId } from "@/lib/stores";
 import { getDb } from "@/lib/db";
 import { loadStoreRegistry } from "@/lib/storeRegistry";
+import { verifyPlatformToken, PLATFORM_COOKIE } from "@/lib/platformAuth";
 
 // Runs the whole middleware on the Node.js runtime (not the default edge
 // sandbox) specifically so the Zyvor branch below can hit Prisma directly —
@@ -112,6 +113,14 @@ async function handleBrandRequest(req: NextRequest, pathname: string, cookieStor
   const syncStore = (res: NextResponse) => (cookieStore === brand ? res : withStoreCookie(res, brand));
 
   if (isApi) {
+    // Tenant isolation: a few read routes take ?brand= / ?store= (the owner's
+    // cross-brand views). A signup store's session may only name its own store.
+    if (!isLegacyStoreId(brand)) {
+      for (const k of ["brand", "store"]) {
+        const v = req.nextUrl.searchParams.get(k);
+        if (v !== null && v !== brand) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
+    }
     const rule = resolveApiRule(pathname);
     if (!rule) return NextResponse.json({ error: "Not found" }, { status: 404 }); // fail closed on unmapped paths
     // The dashboard chatbot runs on the paid Anthropic API: not offered to
@@ -197,6 +206,20 @@ export async function middleware(req: NextRequest) {
     pathname === "/reset-password"
   ) {
     return NextResponse.next();
+  }
+
+  // Platform admin console (/admin, /api/admin): its own sessions, never a
+  // store's. The routes re-check the user and role themselves.
+  if (pathname === "/admin" || pathname.startsWith("/admin/") || pathname.startsWith("/api/admin/")) {
+    if (pathname === "/admin/login" || pathname === "/admin/reset" || pathname === "/api/admin/login" || pathname === "/api/admin/reset") {
+      return NextResponse.next();
+    }
+    if (await verifyPlatformToken(req.cookies.get(PLATFORM_COOKIE)?.value)) return NextResponse.next();
+    if (pathname.startsWith("/api/")) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const url = req.nextUrl.clone();
+    url.pathname = "/admin/login";
+    url.search = "";
+    return NextResponse.redirect(url);
   }
 
   // Signup stores live in the platform DB; isStoreId()/isAuthBrand() below

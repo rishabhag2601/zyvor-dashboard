@@ -38,13 +38,16 @@ export async function POST(req: NextRequest) {
   let email: string | undefined;
   let start: string | undefined;
   let cancelled = false;
+  let joinUrl: string | undefined;
   if (source === "cal") {
     email = json.payload?.attendees?.[0]?.email;
     start = json.payload?.startTime;
+    joinUrl = json.payload?.metadata?.videoCallUrl ?? json.payload?.videoCallData?.url;
     cancelled = json.triggerEvent === "BOOKING_CANCELLED";
   } else {
     email = json.payload?.email;
     start = json.payload?.scheduled_event?.start_time;
+    joinUrl = json.payload?.scheduled_event?.location?.join_url;
     cancelled = json.event === "invitee.canceled";
   }
   if (!email) return NextResponse.json({ ok: true, ignored: "no invitee email" });
@@ -58,7 +61,7 @@ export async function POST(req: NextRequest) {
 
   const at = cancelled || !start ? null : new Date(start);
   if (at && Number.isNaN(at.getTime())) return NextResponse.json({ error: "Bad start time" }, { status: 400 });
-  await platformDb.store.update({ where: { id: store.id }, data: { onboardingCallAt: at } });
+  await platformDb.store.update({ where: { id: store.id }, data: { onboardingCallAt: at, onboardingCallUrl: at && typeof joinUrl === "string" && /^https:\/\//.test(joinUrl) ? joinUrl : null } });
   await markStepDone(store.id, "book_call", "auto", !!at);
   await audit(`webhook:${source}`, cancelled ? "call.cancelled" : "call.booked", store.id, { at });
   return NextResponse.json({ ok: true, store: store.id });
