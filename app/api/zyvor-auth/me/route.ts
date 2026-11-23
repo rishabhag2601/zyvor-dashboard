@@ -4,6 +4,8 @@ import { parseModules, ALL_MODULES } from "@/lib/zyvorAuth";
 import { mainDb } from "@/lib/db";
 import { disabledModules } from "@/lib/zyvorAccess";
 import { isLegacyAuthBrand } from "@/lib/zyvorAuth";
+import { isStoreLive } from "@/lib/storeStatus";
+import { ONBOARDING_LOCKED_MODULES, type ModuleKey } from "@/lib/zyvorModules";
 
 export async function GET() {
   const user = await getZyvorSessionUser();
@@ -14,6 +16,14 @@ export async function GET() {
   // Signup stores: drop the modules the store doesn't have (middleware
   // refuses them anyway). Zyvor and Towish keep their list as before.
   const modules = isLegacyAuthBrand(user.brand) ? allowed : allowed.filter((m) => !disabledModules(user.brand).has(m));
+  // Signup stores: what the menu shows locked ("Unlock after onboarding"):
+  // the modules the store doesn't have yet, plus Meta Ads and WhatsApp until
+  // the store is LIVE. Zyvor and Towish never get locked items.
+  let locked: ModuleKey[] = [];
+  if (!isLegacyAuthBrand(user.brand)) {
+    const live = await isStoreLive(user.brand);
+    locked = allowed.filter((m) => disabledModules(user.brand).has(m) || (!live && ONBOARDING_LOCKED_MODULES.has(m)));
+  }
 
   // Feature flag for the AI Calling module (Zyvor-only) — lets an admin
   // switch the whole module off store-wide even for admins who have it in
@@ -30,6 +40,7 @@ export async function GET() {
     role: user.role,
     brand: user.brand,
     modules,
+    locked,
     aiCallingEnabled,
   });
 }

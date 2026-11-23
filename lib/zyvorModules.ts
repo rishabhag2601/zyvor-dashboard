@@ -33,6 +33,21 @@ export const ALL_MODULES: { key: ModuleKey; label: string }[] = [
 // employee in the System Users UI either.
 export const ADMIN_ONLY_MODULES = new Set<ModuleKey>(["settings", "system-users", "ai-calling"]);
 
+// Signup stores: modules shown locked in the menu until the store goes LIVE,
+// on top of the ones the store doesn't have at all (disabledModules()). Both
+// open the /locked preview page instead of the module.
+export const ONBOARDING_LOCKED_MODULES = new Set<ModuleKey>(["meta", "whatsapp"]);
+
+// One line per module for the /locked preview page.
+export const MODULE_BLURBS: Partial<Record<ModuleKey, string>> = {
+  meta: "Meta Ads spend, ROAS and creatives next to your real profit.",
+  content: "Store automations: product content and images for your Shopify store.",
+  whatsapp: "WhatsApp order updates, COD confirmation and abandoned cart recovery.",
+  support: "AI support agent for your inbox, ad comments and Instagram DMs.",
+  "ai-calling": "Voice agents that confirm COD orders and rescue failed deliveries.",
+  "ai-agents": "A live view of every AI agent working on your store.",
+};
+
 export const EMPLOYEE_ASSIGNABLE_MODULES = ALL_MODULES.filter((m) => !ADMIN_ONLY_MODULES.has(m.key));
 
 export const DEFAULT_EMPLOYEE_MODULES: ModuleKey[] = ["shipping", "expenses", "inventory", "content", "prompt"];

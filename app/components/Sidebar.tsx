@@ -215,7 +215,16 @@ const NAV_GROUPS: { label: string; hrefs: string[] }[] = [
 // Shown in the footer instead of a group.
 const FOOTER_HREFS = new Set(["/my-account"]);
 
-type NavItem = (typeof NAV)[number];
+// locked: signup store module shown blurred with "Unlock after onboarding";
+// links to the /locked preview page instead of the module.
+type NavItem = (typeof NAV)[number] & { locked?: boolean };
+
+const LOCK_ICON = (
+  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <rect x="4" y="11" width="16" height="10" rx="2" />
+    <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+  </svg>
+);
 
 function groupNav(items: NavItem[]): { label: string; items: NavItem[] }[] {
   const byHref = new Map(items.map((i) => [i.href, i]));
@@ -252,7 +261,7 @@ export default function Sidebar({ currentStore }: { currentStore?: StoreInfo | n
   // Zyvor-only: who's logged in and what they're allowed to see. null while
   // loading (nav renders empty rather than briefly flashing modules the user
   // may not have) — towish/shukham never touch this, they keep the full NAV.
-  const [zyvorAccess, setZyvorAccess] = useState<{ role: string; modules: ModuleKey[]; aiCallingEnabled: boolean; email?: string } | null>(null);
+  const [zyvorAccess, setZyvorAccess] = useState<{ role: string; modules: ModuleKey[]; locked: ModuleKey[]; aiCallingEnabled: boolean; email?: string } | null>(null);
 
   useEffect(() => {
     setCookieStore(getClientStore());
@@ -265,7 +274,7 @@ export default function Sidebar({ currentStore }: { currentStore?: StoreInfo | n
     if (!isZyvorStore) { setZyvorAccess(null); return; }
     let cancelled = false;
     fetch("/api/zyvor-auth/me").then((r) => (r.ok ? r.json() : null)).then((d) => {
-      if (!cancelled && d) setZyvorAccess({ role: d.role, modules: d.modules, aiCallingEnabled: !!d.aiCallingEnabled, email: d.email });
+      if (!cancelled && d) setZyvorAccess({ role: d.role, modules: d.modules, locked: d.locked ?? [], aiCallingEnabled: !!d.aiCallingEnabled, email: d.email });
     });
     return () => { cancelled = true; };
   }, [isZyvorStore, pathname]);
@@ -311,18 +320,24 @@ export default function Sidebar({ currentStore }: { currentStore?: StoreInfo | n
   // Towish/Shukham: unchanged, full NAV. Zyvor: filtered to granted modules
   // (server already enforces this regardless — this is just so the menu
   // matches what's actually reachable), plus My Account for everyone and
-  // System Users for admins only.
-  const visibleNav = (!isZyvorStore
+  // System Users for admins only. Signup stores also list their locked
+  // modules (zyvorAccess.locked), blurred.
+  const isLocked = (m: ModuleKey) => !!zyvorAccess?.locked.includes(m);
+  const visibleNav: NavItem[] = (!isZyvorStore
     ? NAV
     : zyvorAccess
       ? [
-          ...NAV.filter((item) => zyvorAccess.modules.includes(item.module)),
-          ...(zyvorAccess.modules.includes("ai-calling") && zyvorAccess.aiCallingEnabled
-            ? [{ href: "/ai-calling", module: "ai-calling" as ModuleKey, label: "AI Calling", icon: AI_CALLING_ICON }]
-            : []),
-          ...(storeHas(store, "ai-agents") && zyvorAccess.modules.includes("ai-agents")
-            ? [{ href: "/ai-agents", module: "ai-agents" as ModuleKey, label: "AI Agents", icon: AI_AGENTS_ICON }]
-            : []),
+          ...NAV.flatMap((item) => (isLocked(item.module) ? [{ ...item, locked: true }] : zyvorAccess.modules.includes(item.module) ? [item] : [])),
+          ...(isLocked("ai-calling")
+            ? [{ href: "/ai-calling", module: "ai-calling" as ModuleKey, label: "AI Calling", icon: AI_CALLING_ICON, locked: true }]
+            : zyvorAccess.modules.includes("ai-calling") && zyvorAccess.aiCallingEnabled
+              ? [{ href: "/ai-calling", module: "ai-calling" as ModuleKey, label: "AI Calling", icon: AI_CALLING_ICON }]
+              : []),
+          ...(isLocked("ai-agents")
+            ? [{ href: "/ai-agents", module: "ai-agents" as ModuleKey, label: "AI Agents", icon: AI_AGENTS_ICON, locked: true }]
+            : storeHas(store, "ai-agents") && zyvorAccess.modules.includes("ai-agents")
+              ? [{ href: "/ai-agents", module: "ai-agents" as ModuleKey, label: "AI Agents", icon: AI_AGENTS_ICON }]
+              : []),
           { href: "/my-account", module: "today" as ModuleKey, label: "My Account", icon: ACCOUNT_ICON },
           ...(zyvorAccess.role === "admin" ? [{ href: "/system-users", module: "system-users" as ModuleKey, label: "System Users", icon: USERS_ICON }] : []),
         ]
@@ -334,6 +349,7 @@ export default function Sidebar({ currentStore }: { currentStore?: StoreInfo | n
   const mobileNav = [...groups.flatMap((g) => g.items), ...(accountItem ? [accountItem] : [])];
   const isActive = (href: string) => (href === "/" ? rest === "/" : rest.startsWith(href));
   const hrefFor = (href: string) => (href === "/" ? base : `${base}${href}`);
+  const linkFor = (item: NavItem) => (item.locked ? `${base}/locked?m=${item.module}` : hrefFor(item.href));
 
   return (
     <>
@@ -407,6 +423,24 @@ export default function Sidebar({ currentStore }: { currentStore?: StoreInfo | n
             <div key={g.label} style={{ marginTop: "12px" }}>
               <div style={{ fontSize: "11px", fontWeight: 600, color: "var(--sidebar-text-muted)", padding: "0 10px 6px" }}>{g.label}</div>
               {g.items.map((item) => {
+                if (item.locked) {
+                  return (
+                    <Link
+                      key={item.href}
+                      href={linkFor(item)}
+                      title="Unlock after onboarding"
+                      className="sidebar-nav-item"
+                      style={{ display: "flex", alignItems: "center", gap: "10px", minHeight: "36px", padding: "4px 10px", borderRadius: "8px", marginBottom: "1px", textDecoration: "none", color: "var(--sidebar-text-muted)", fontSize: "13.5px", fontWeight: 450 }}
+                    >
+                      <span className="sidebar-icon" style={{ display: "inline-flex", filter: "blur(1px)", opacity: 0.6 }}>{item.icon}</span>
+                      <span style={{ flex: 1, minWidth: 0, lineHeight: 1.2 }}>
+                        <span style={{ display: "block", filter: "blur(1.2px)", opacity: 0.7 }}>{item.label}</span>
+                        <span style={{ display: "block", fontSize: "10.5px", color: "var(--sidebar-text-muted)", marginTop: "2px" }}>Unlock after onboarding</span>
+                      </span>
+                      <span style={{ display: "inline-flex", flexShrink: 0 }}>{LOCK_ICON}</span>
+                    </Link>
+                  );
+                }
                 const active = isActive(item.href);
                 return (
                   <Link
@@ -519,11 +553,12 @@ export default function Sidebar({ currentStore }: { currentStore?: StoreInfo | n
           className="scrollbar-thin"
         >
           {mobileNav.map((item) => {
-            const active = isActive(item.href);
+            const active = !item.locked && isActive(item.href);
             return (
               <Link
                 key={item.href}
-                href={hrefFor(item.href)}
+                href={linkFor(item)}
+                title={item.locked ? "Unlock after onboarding" : undefined}
                 aria-current={active ? "page" : undefined}
                 style={{
                   display: "flex",
@@ -538,6 +573,7 @@ export default function Sidebar({ currentStore }: { currentStore?: StoreInfo | n
                   fontWeight: active ? 600 : 400,
                   flexShrink: 0,
                   minWidth: "58px",
+                  opacity: item.locked ? 0.45 : 1,
                   whiteSpace: "nowrap",
                   scrollSnapAlign: "start",
                 }}
