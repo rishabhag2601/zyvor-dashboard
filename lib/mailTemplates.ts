@@ -67,11 +67,11 @@ export function welcomeMail(p: { name: string; storeName: string; dashboardUrl: 
   };
 }
 
-export function pocNewStoreMail(p: { pocName: string; storeName: string; storeId: string; contactName: string; contactEmail: string; contactPhone: string; shopifyDomain: string; ordersBand: string; courier: string; adminUrl: string }) {
+export function pocNewStoreMail(p: { pocName: string; storeName: string; storeId: string; contactName: string; contactEmail: string; contactPhone: string; website: string; platform: string; ordersBand: string; courier: string; adminUrl: string }) {
   const rows = [
     ["Store", `${p.storeName} (${p.storeId})`],
     ["Contact", `${p.contactName}, ${p.contactEmail}, ${p.contactPhone}`],
-    ["Shopify", p.shopifyDomain],
+    ["Website", `${p.website} (${p.platform})`],
     ["Orders / month", p.ordersBand],
     ["Courier aggregator", p.courier],
   ];

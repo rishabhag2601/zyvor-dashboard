@@ -17,6 +17,7 @@ model Store {
   id                 String    @id // URL slug, e.g. "zyvor"
   name               String
   domain             String?
+  platform           String? // website platform from signup: shopify | woocommerce | custom | other (lib/platforms.ts)
   shopifyDomain      String?
   logoUrl            String?
   accentColor        String?

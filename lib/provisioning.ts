@@ -18,6 +18,7 @@ import { sendMail, appBaseUrl } from "./mailer";
 import { welcomeMail, pocNewStoreMail, type PocCard } from "./mailTemplates";
 import { sendPlatformWhatsApp } from "./platformWhatsapp";
 import { normalizePhone } from "./whatsapp/phone";
+import { WEBSITE_PLATFORMS, platformLabel } from "./platforms";
 
 export const ORDERS_BANDS = ["0-300", "300-1,000", "1,000-3,000", "3,000-10,000", "10,000+"] as const;
 export const COURIER_CHOICES = [
@@ -40,7 +41,8 @@ export interface SignupInput {
   brandName: string;
   email: string;
   phone: string;
-  shopifyDomain: string;
+  website: string; // the brand's own domain (any platform), e.g. towish.in
+  platform: string; // WEBSITE_PLATFORMS value
   ordersBand: string;
   courierProvider: string;
   password: string;
@@ -63,13 +65,25 @@ export function normalizeShopifyDomain(raw: string): string | null {
   return /^[a-z0-9][a-z0-9-]{1,60}\.myshopify\.com$/.test(full) ? full : null;
 }
 
+// Signup asks for the brand's website on any platform (Shopify, WooCommerce,
+// own site...), not the Shopify address. Accepts a pasted URL; keeps the bare
+// host without "www.", path or port. Shopify's .myshopify.com address is
+// collected when Shopify is connected (lib/integrations.ts).
+export function normalizeWebsiteDomain(raw: string): string | null {
+  const host = raw.trim().toLowerCase().replace(/^[a-z][a-z0-9+.-]*:\/\//, "").replace(/[/?#].*$/, "").replace(/:\d+$/, "").replace(/\.$/, "").replace(/^www\./, "");
+  if (host.length > 253) return null;
+  const label = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
+  return new RegExp(`^(?:${label}\\.)+[a-z]{2,24}$`).test(host) ? host : null;
+}
+
 export function validateSignup(raw: Record<string, unknown>): SignupInput {
   const str = (k: string) => (typeof raw[k] === "string" ? (raw[k] as string).trim() : "");
   const name = str("name");
   const brandName = str("brandName");
   const email = str("email").toLowerCase();
   const phone = normalizePhone(str("phone"));
-  const shopifyDomain = normalizeShopifyDomain(str("shopifyDomain"));
+  const website = normalizeWebsiteDomain(str("website"));
+  const platform = str("platform");
   const ordersBand = str("ordersBand");
   const courierProvider = str("courierProvider");
   const password = typeof raw.password === "string" ? raw.password : "";
@@ -79,12 +93,13 @@ export function validateSignup(raw: Record<string, unknown>): SignupInput {
   if (brandName.length < 2 || brandName.length > 60) throw new SignupError("Enter your brand name");
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 120) throw new SignupError("Enter a valid work email");
   if (!phone) throw new SignupError("Enter a valid WhatsApp number");
-  if (!shopifyDomain) throw new SignupError("Enter your .myshopify.com address (e.g. your-store.myshopify.com) or your Shopify admin URL, not your custom domain");
+  if (!WEBSITE_PLATFORMS.some((p) => p.value === platform)) throw new SignupError("Pick the platform your website runs on");
+  if (!website) throw new SignupError("Enter your website domain, e.g. yourbrand.com");
   if (!(ORDERS_BANDS as readonly string[]).includes(ordersBand)) throw new SignupError("Pick your orders per month");
   if (!COURIER_CHOICES.some((c) => c.value === courierProvider)) throw new SignupError("Pick your courier aggregator");
   if (password.length < 10 || password.length > 200) throw new SignupError("Password must be at least 10 characters");
   if (!/^[A-Za-z0-9_-]{16,64}$/.test(signupKey)) throw new SignupError("Reload the page and try again");
-  return { name, brandName, email, phone, shopifyDomain, ordersBand, courierProvider, password, signupKey };
+  return { name, brandName, email, phone, website, platform, ordersBand, courierProvider, password, signupKey };
 }
 
 export function slugBase(brandName: string): string {
@@ -149,8 +164,11 @@ export async function provisionStore(input: SignupInput, headers?: Headers): Pro
     data: {
       id,
       name: input.brandName,
-      shopifyDomain: input.shopifyDomain,
-      domain: input.shopifyDomain,
+      // A .myshopify.com address is already the Shopify domain; any other
+      // site gets it when Shopify is connected.
+      shopifyDomain: input.website.endsWith(".myshopify.com") ? input.website : null,
+      domain: input.website,
+      platform: input.platform,
       status: "NEW",
       courierProvider: input.courierProvider,
       ordersPerMonthBand: input.ordersBand,
@@ -189,7 +207,7 @@ export async function provisionStore(input: SignupInput, headers?: Headers): Pro
     // 5. Onboarding steps, then SETUP.
     await createSteps(id);
     await platformDb.store.update({ where: { id }, data: { status: "SETUP", pocId: poc?.id ?? null } });
-    await audit(`client:${input.email}`, "store.created", id, { name: input.brandName, shopifyDomain: input.shopifyDomain, ordersBand: input.ordersBand, courier: input.courierProvider });
+    await audit(`client:${input.email}`, "store.created", id, { name: input.brandName, website: input.website, platform: input.platform, ordersBand: input.ordersBand, courier: input.courierProvider });
     await audit("system", poc ? "poc.assigned" : "poc.unassigned", id, poc ? { pocId: poc.id, email: poc.email, how: "auto" } : { reason: "manual mode or no active POC" });
   } catch (err) {
     await rollback(id, input.email);
@@ -225,7 +243,8 @@ export async function provisionStore(input: SignupInput, headers?: Headers): Pro
           contactName: input.name,
           contactEmail: input.email,
           contactPhone: input.phone,
-          shopifyDomain: input.shopifyDomain,
+          website: input.website,
+          platform: platformLabel(input.platform),
           ordersBand: input.ordersBand,
           courier: input.courierProvider,
           adminUrl: `${base}/admin?store=${id}`,

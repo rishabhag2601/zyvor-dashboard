@@ -31,7 +31,7 @@ export interface StoreInfo {
   hasMetaAds: boolean;
   status?: StoreStatus; // from the platform DB; the static entries are LIVE
   courierProvider?: string;
-  shopifyDomain?: string; // signup stores: the *.myshopify.com given at signup
+  shopifyDomain?: string; // signup stores: the *.myshopify.com given when Shopify is connected
 }
 
 export type StoreStatus = "NEW" | "SETUP" | "LIVE" | "PAUSED";

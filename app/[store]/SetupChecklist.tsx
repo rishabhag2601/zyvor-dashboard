@@ -166,7 +166,7 @@ export default function SetupChecklist({ store }: { store: string }) {
         </Card>
       </div>
 
-      {modal === "shopify" && <ShopifyModal oauth={shopifyOAuth} onClose={() => setModal(null)} onDone={load} />}
+      {modal === "shopify" && <ShopifyModal oauth={shopifyOAuth} shopDomain={view.shopifyDomain} onClose={() => setModal(null)} onDone={load} />}
       {modal === "meta" && <MetaModal onClose={() => setModal(null)} onDone={load} />}
     </div>
   );
@@ -193,7 +193,8 @@ function useConnect(url: string, onDone: () => void) {
   return { busy, error, result, submit };
 }
 
-function ShopifyModal({ oauth, onClose, onDone }: { oauth: boolean; onClose: () => void; onDone: () => void }) {
+function ShopifyModal({ oauth, shopDomain, onClose, onDone }: { oauth: boolean; shopDomain: string | null; onClose: () => void; onDone: () => void }) {
+  const [shop, setShop] = useState(shopDomain ?? "");
   const [token, setToken] = useState("");
   const c = useConnect("/api/onboarding/shopify", onDone);
   return (
@@ -201,16 +202,21 @@ function ShopifyModal({ oauth, onClose, onDone }: { oauth: boolean; onClose: () 
       title="Connect Shopify"
       sub="Shopify admin → Settings → Apps and sales channels → Develop apps → create an app with read access to orders, customers, products and analytics → install it and copy the Admin API access token."
       onClose={onClose}
-      footer={c.result ? <Button onClick={onClose}>Close</Button> : <Button variant="primary" disabled={c.busy || !token} onClick={() => c.submit({ token }, (d) => `Connected to ${d.shop}. ${d.imported == null ? "The order import failed; it will retry on the next sync." : `${d.imported} orders from the last 90 days imported.`}`)}>{c.busy ? "Checking…" : "Connect"}</Button>}
+      footer={c.result ? <Button onClick={onClose}>Close</Button> : <Button variant="primary" disabled={c.busy || !token || !shop.trim()} onClick={() => c.submit({ token, shopDomain: shop }, (d) => `Connected to ${d.shop}. ${d.imported == null ? "The order import failed; it will retry on the next sync." : `${d.imported} orders from the last 90 days imported.`}`)}>{c.busy ? "Checking…" : "Connect"}</Button>}
     >
       {c.error && <Note kind="err">{c.error}</Note>}
       {c.result ? <Note kind="ok">{c.result}</Note> : (
         <>
+          <label className="setup-field">
+            <span>Shopify address</span>
+            <input autoComplete="off" autoCapitalize="none" placeholder="your-store.myshopify.com" value={shop} onChange={(e) => setShop(e.target.value)} />
+            <span className="setup-muted" style={{ fontWeight: 400 }}>Your .myshopify.com address (Shopify admin → Settings → Domains), or paste your Shopify admin URL.</span>
+          </label>
           {oauth && (
             <div style={{ marginBottom: 14 }}>
               {/* An API route that redirects to Shopify, not a page: a full navigation is intended. */}
               {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-              <a className="ui-btn ui-btn-primary" href="/api/onboarding/shopify/install">Connect with Shopify</a>
+              <a className="ui-btn ui-btn-primary" aria-disabled={!shop.trim()} style={shop.trim() ? undefined : { pointerEvents: "none", opacity: 0.5 }} href={`/api/onboarding/shopify/install?${new URLSearchParams({ shop: shop.trim() })}`}>Connect with Shopify</a>
               <div className="setup-muted" style={{ marginTop: 8 }}>Or paste a token from a custom app:</div>
             </div>
           )}

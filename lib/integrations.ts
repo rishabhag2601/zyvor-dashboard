@@ -15,6 +15,7 @@ import { toISTDate } from "./format";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { isLegacyStoreId } from "./stores";
 import { SUPPORTED_COURIER_PROVIDERS } from "./courierProvider";
+import { normalizeShopifyDomain } from "./provisioning";
 
 const SHOPIFY_API = "2024-01";
 const GRAPH = "https://graph.facebook.com/v21.0";
@@ -66,21 +67,41 @@ export async function connectionState(storeId: string): Promise<ConnectionState>
 
 // ── Shopify ─────────────────────────────────────────────────────────────
 
+// Signup only asks for the brand's website (any platform), so the
+// .myshopify.com address comes with the Shopify connect step. A given address
+// wins over the stored one; it's saved only once Shopify accepts it.
+function shopDomainFor(store: { shopifyDomain: string | null }, given: string | undefined): string {
+  if (given?.trim()) {
+    const d = normalizeShopifyDomain(given);
+    if (!d) throw new IntegrationError("Enter your .myshopify.com address (e.g. your-store.myshopify.com) or your Shopify admin URL");
+    return d;
+  }
+  if (!store.shopifyDomain) throw new IntegrationError("Enter your .myshopify.com address first");
+  return store.shopifyDomain;
+}
+
+async function saveShopDomain(storeId: string, current: string | null, shop: string, actor: string) {
+  if (current === shop) return;
+  await platformDb.store.update({ where: { id: storeId }, data: { shopifyDomain: shop } });
+  await audit(actor, "shopify.domain_set", storeId, { from: current, to: shop });
+}
+
 // Pasted Admin API access token (custom app in the client's Shopify admin,
 // read scopes: orders, customers, products, analytics).
-export async function connectShopifyToken(storeId: string, token: string, actor: string): Promise<{ shop: string; imported: number | null }> {
+export async function connectShopifyToken(storeId: string, token: string, actor: string, shopDomain?: string): Promise<{ shop: string; imported: number | null }> {
   const store = await requireVerified(storeId);
   const t = token.trim();
   if (!/^shpat_[A-Za-z0-9]{20,}$/.test(t)) throw new IntegrationError("That doesn't look like an Admin API access token (it starts with shpat_)");
-  if (!store.shopifyDomain) throw new IntegrationError("No Shopify domain on this store");
-  const res = await fetch(`https://${store.shopifyDomain}/admin/api/${SHOPIFY_API}/graphql.json`, {
+  const domain = shopDomainFor(store, shopDomain);
+  const res = await fetch(`https://${domain}/admin/api/${SHOPIFY_API}/graphql.json`, {
     method: "POST",
     headers: { "X-Shopify-Access-Token": t, "Content-Type": "application/json" },
     body: JSON.stringify({ query: "{ shop { name myshopifyDomain } }" }),
   });
   const body = (await res.json().catch(() => ({}))) as { data?: { shop?: { name: string; myshopifyDomain: string } }; errors?: unknown };
   if (!res.ok || !body.data?.shop) throw new IntegrationError(`Shopify refused the token (${res.status}). Check the token and its scopes.`);
-  if (body.data.shop.myshopifyDomain !== store.shopifyDomain) throw new IntegrationError(`This token belongs to ${body.data.shop.myshopifyDomain}, not ${store.shopifyDomain}`);
+  if (body.data.shop.myshopifyDomain !== domain) throw new IntegrationError(`This token belongs to ${body.data.shop.myshopifyDomain}, not ${domain}`);
+  await saveShopDomain(storeId, store.shopifyDomain, domain, actor);
   await saveShopifyToken(storeId, t, actor, "token");
   return { shop: body.data.shop.name, imported: await importShopifyOrders(storeId) };
 }
@@ -201,7 +222,8 @@ export async function refreshAutoSteps(storeId: string): Promise<void> {
 // ── Shopify OAuth (public app of the platform) ──────────────────────────
 // PLATFORM_SHOPIFY_CLIENT_ID / _CLIENT_SECRET, redirect
 // <PUBLIC_APP_URL>/api/onboarding/shopify/callback. The state carries the
-// store id and an HMAC, so the callback can't be pointed at another store.
+// store id, the shop asked for and an HMAC, so the callback can't be pointed
+// at another store or shop.
 
 const OAUTH_SCOPES = "read_orders,read_customers,read_analytics,read_products";
 
@@ -209,17 +231,17 @@ export function shopifyOAuthConfigured(): boolean {
   return !!(process.env.PLATFORM_SHOPIFY_CLIENT_ID && process.env.PLATFORM_SHOPIFY_CLIENT_SECRET);
 }
 
-function stateMac(storeId: string, nonce: string): string {
-  return createHmac("sha256", process.env.PLATFORM_SHOPIFY_CLIENT_SECRET!).update(`${storeId}.${nonce}`).digest("base64url");
+function stateMac(storeId: string, nonce: string, shop: string): string {
+  return createHmac("sha256", process.env.PLATFORM_SHOPIFY_CLIENT_SECRET!).update(`${storeId}.${nonce}.${shop}`).digest("base64url");
 }
 
-export async function shopifyInstallUrl(storeId: string, redirectUri: string): Promise<{ url: string; state: string }> {
+export async function shopifyInstallUrl(storeId: string, redirectUri: string, shopDomain?: string): Promise<{ url: string; state: string }> {
   const store = await requireVerified(storeId);
   if (!shopifyOAuthConfigured()) throw new IntegrationError("Shopify app login isn't set up yet; paste an access token instead", 501);
-  if (!store.shopifyDomain) throw new IntegrationError("No Shopify domain on this store");
+  const shop = shopDomainFor(store, shopDomain);
   const nonce = randomBytes(16).toString("base64url");
-  const state = `${storeId}.${nonce}.${stateMac(storeId, nonce)}`;
-  const url = `https://${store.shopifyDomain}/admin/oauth/authorize?${new URLSearchParams({ client_id: process.env.PLATFORM_SHOPIFY_CLIENT_ID!, scope: OAUTH_SCOPES, redirect_uri: redirectUri, state })}`;
+  const state = `${storeId}.${nonce}.${Buffer.from(shop).toString("base64url")}.${stateMac(storeId, nonce, shop)}`;
+  const url = `https://${shop}/admin/oauth/authorize?${new URLSearchParams({ client_id: process.env.PLATFORM_SHOPIFY_CLIENT_ID!, scope: OAUTH_SCOPES, redirect_uri: redirectUri, state })}`;
   return { url, state };
 }
 
@@ -236,13 +258,14 @@ export function verifyShopifyCallbackHmac(params: URLSearchParams): boolean {
 export async function completeShopifyOAuth(params: URLSearchParams, cookieState: string | undefined, sessionStore: string, actor: string): Promise<{ storeId: string; imported: number | null }> {
   if (!shopifyOAuthConfigured()) throw new IntegrationError("Shopify app login isn't set up", 501);
   const state = params.get("state") ?? "";
-  const [storeId, nonce, mac] = state.split(".");
-  if (!state || state !== cookieState || !storeId || !nonce || mac !== stateMac(storeId, nonce)) throw new IntegrationError("This Shopify link has expired. Start again from your setup checklist.");
+  const [storeId, nonce, shopB64, mac] = state.split(".");
+  const asked = Buffer.from(shopB64 ?? "", "base64url").toString();
+  if (!state || state !== cookieState || !storeId || !nonce || !asked || mac !== stateMac(storeId, nonce, asked)) throw new IntegrationError("This Shopify link has expired. Start again from your setup checklist.");
   if (storeId !== sessionStore) throw new IntegrationError("Log in to this store first", 403);
   if (!verifyShopifyCallbackHmac(params)) throw new IntegrationError("Shopify's signature didn't match", 400);
   const store = await requireVerified(storeId);
   const shop = params.get("shop");
-  if (!shop || shop !== store.shopifyDomain) throw new IntegrationError(`You approved ${shop}, but this store is ${store.shopifyDomain}`);
+  if (!shop || shop !== asked) throw new IntegrationError(`You approved ${shop}, but you asked to connect ${asked}`);
   const code = params.get("code");
   if (!code) throw new IntegrationError("Shopify sent no code");
   const res = await fetch(`https://${shop}/admin/oauth/access_token`, {
@@ -252,6 +275,7 @@ export async function completeShopifyOAuth(params: URLSearchParams, cookieState:
   });
   const body = (await res.json().catch(() => ({}))) as { access_token?: string };
   if (!res.ok || !body.access_token) throw new IntegrationError(`Shopify refused the code (${res.status})`, 502);
+  await saveShopDomain(storeId, store.shopifyDomain, shop, actor);
   await saveShopifyToken(storeId, body.access_token, actor, "oauth");
   return { storeId, imported: await importShopifyOrders(storeId) };
 }

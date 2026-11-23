@@ -87,6 +87,16 @@ describe("Shopify OAuth for signup stores", () => {
     expect(state.startsWith("oauth-store.")).toBe(true);
   });
 
+  it("takes the .myshopify.com address at connect time when signup had only the website", async () => {
+    const { shopifyInstallUrl } = await import("@/lib/integrations");
+    await platformDb.store.update({ where: { id: "oauth-store" }, data: { shopifyDomain: null } });
+    await expect(shopifyInstallUrl("oauth-store", "https://dash.test/cb")).rejects.toThrow(/myshopify\.com address first/);
+    await expect(shopifyInstallUrl("oauth-store", "https://dash.test/cb", "oauth-store.com")).rejects.toThrow(/Enter your \.myshopify\.com/);
+    const { url } = await shopifyInstallUrl("oauth-store", "https://dash.test/cb", "https://admin.shopify.com/store/oauth-store");
+    expect(url.startsWith("https://oauth-store.myshopify.com/admin/oauth/authorize?")).toBe(true);
+    await platformDb.store.update({ where: { id: "oauth-store" }, data: { shopifyDomain: "oauth-store.myshopify.com" } });
+  });
+
   it("refuses a callback with a forged state, another store's session, or a bad Shopify signature", async () => {
     const { shopifyInstallUrl, completeShopifyOAuth, verifyShopifyCallbackHmac } = await import("@/lib/integrations");
     const { createHmac } = await import("node:crypto");
@@ -106,6 +116,10 @@ describe("Shopify OAuth for signup stores", () => {
     tampered.set("shop", "evil.myshopify.com");
     await expect(completeShopifyOAuth(tampered, state, "oauth-store", "t")).rejects.toThrow(/signature/);
     await expect(completeShopifyOAuth(signed({ code: "c", shop: "evil.myshopify.com", state }), state, "oauth-store", "t")).rejects.toThrow(/You approved evil/);
+    // The shop in the state is signed too.
+    const [sid, nonce, , mac] = state.split(".");
+    const swapped = [sid, nonce, Buffer.from("evil.myshopify.com").toString("base64url"), mac].join(".");
+    await expect(completeShopifyOAuth(signed({ code: "c", shop: "evil.myshopify.com", state: swapped }), swapped, "oauth-store", "t")).rejects.toThrow(/expired/);
   });
 });
 

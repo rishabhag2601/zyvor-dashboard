@@ -20,6 +20,7 @@ export interface OnboardingView {
   status: string;
   emailVerified: boolean;
   contactName: string | null;
+  shopifyDomain: string | null; // set when Shopify is connected (or a .myshopify.com was given at signup)
   steps: OnboardingStepView[];
   done: number; // of `total`, go_live not counted
   total: number;
@@ -44,6 +45,7 @@ export async function onboardingView(storeId: string): Promise<OnboardingView | 
     status: store.status,
     emailVerified: !!store.emailVerifiedAt,
     contactName: store.contactName,
+    shopifyDomain: store.shopifyDomain,
     steps,
     done: counted.filter((s) => s.done).length,
     total: counted.length,

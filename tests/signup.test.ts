@@ -6,7 +6,7 @@ import { POST as booking } from "@/app/api/webhooks/booking/route";
 import { platformDb } from "@/lib/platformDb";
 import { getDb } from "@/lib/db";
 import { brandDbPath } from "@/lib/dbPaths";
-import { slugBase, normalizeShopifyDomain } from "@/lib/provisioning";
+import { slugBase, normalizeShopifyDomain, normalizeWebsiteDomain } from "@/lib/provisioning";
 import { isStoreId } from "@/lib/stores";
 import { req, setCookies } from "./helpers";
 
@@ -16,7 +16,8 @@ const form = (over: Record<string, unknown> = {}) => ({
   brandName: "Acme Fashion",
   email: "asha@acme.test",
   phone: "98765 43210",
-  shopifyDomain: "https://acme-fashion.myshopify.com/admin",
+  platform: "woocommerce",
+  website: "https://www.Acme-Fashion.in/collections/all",
   ordersBand: "300-1,000",
   courierProvider: "shiprocket",
   password: "long-enough-password",
@@ -41,8 +42,12 @@ describe("signup provisioning", () => {
     expect(normalizeShopifyDomain("https://admin.shopify.com/store/idzf0p-v2")).toBe("idzf0p-v2.myshopify.com");
     expect(normalizeShopifyDomain("admin.shopify.com/store/acme/orders?x=1")).toBe("acme.myshopify.com");
     expect(normalizeShopifyDomain("https://acme.myshopify.com/admin")).toBe("acme.myshopify.com");
+    expect(normalizeWebsiteDomain("towish.in")).toBe("towish.in");
+    expect(normalizeWebsiteDomain("https://www.Zyvor.Fashion/products/x?y=1")).toBe("zyvor.fashion");
+    expect(normalizeWebsiteDomain("shop.brand.co.in:443/")).toBe("shop.brand.co.in");
+    for (const bad of ["acme", "acme.c", "-acme.com", "a..com", "acme shop.com", ""]) expect(normalizeWebsiteDomain(bad)).toBe(null);
     expect(slugBase("  Café Ünïcorn & Co!! ")).toBe("cafe-unicorn-co");
-    for (const bad of [{ email: "nope" }, { phone: "123" }, { shopifyDomain: "acme.com" }, { password: "short" }, { ordersBand: "lots" }]) {
+    for (const bad of [{ email: "nope" }, { phone: "123" }, { website: "acme" }, { password: "short" }, { ordersBand: "lots" }, { platform: "" }, { platform: "magento" }]) {
       const res = await signup(req("/api/auth/signup", { body: form(bad), headers: { "x-forwarded-for": "10.9.0.1" } }));
       expect(res.status).toBe(400);
     }
@@ -62,7 +67,9 @@ describe("signup provisioning", () => {
 
     const store = await platformDb.store.findUnique({ where: { id: "acme-fashion" }, include: { steps: true } });
     expect(store!.status).toBe("SETUP");
-    expect(store!.shopifyDomain).toBe("acme-fashion.myshopify.com");
+    expect(store!.domain).toBe("acme-fashion.in");
+    expect(store!.platform).toBe("woocommerce");
+    expect(store!.shopifyDomain).toBe(null); // asked when Shopify is connected
     expect(store!.contactPhone).toBe("919876543210");
     expect(store!.pocId).toBe(pocA); // least recently assigned first
     expect(store!.steps.length).toBe(9);
