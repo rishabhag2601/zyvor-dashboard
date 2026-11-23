@@ -3,30 +3,67 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import EmailVerifiedCelebration, { consumeJustVerified } from "./EmailVerifiedCelebration";
 import { platformInfo, connectWhat } from "@/lib/platforms";
-import { Button, Card, Modal, Note, Pill } from "@/app/components/ui";
+import { Button, Modal, Note } from "@/app/components/ui";
 import type { OnboardingView } from "@/lib/onboardingView";
 
 // Setup checklist on a signup store's Today page while it isn't LIVE
 // (app/[store]/page.tsx). Steps the app can see tick themselves
 // (lib/integrations.ts refreshAutoSteps); the rest are ticked by the POC in
 // the admin console.
-const OWNER_LABEL = { you: "You", call: "On the call", together: "Together" } as const;
-const OWNER_TONE = { you: "info", call: "violet", together: "indigo" } as const;
-// Replaces the owner pill once a step is done. connect_store's comes from
-// the platform (lib/platforms.ts).
+//
+// Layout (redesign 2026-11-23): "Your steps", "With your onboarding
+// manager", then Go live. Every row is mark | title + hint | a fixed-width
+// right column holding one thing: a button (dark only for the next step), a
+// green "done" chip, or a grey chip for steps done on the call.
+
+// Shown once a step is done. connect_store's comes from the platform
+// (lib/platforms.ts).
 const DONE_LABEL: Record<string, string> = {
   verify_email: "Email verified",
   book_call: "Call booked",
   connect_meta: "Meta Ads connected",
   courier_and_warehouses: "Courier set up",
   cod_rules: "COD rules set",
-  whatsapp_provider: "WhatsApp and AI caller set up",
+  whatsapp_provider: "WhatsApp set up",
   invite_team: "Team invited",
   go_live: "Live",
 };
-const TICK = (
-  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+
+const HINT: Record<string, string> = {
+  verify_email: "Click the link in the email we sent you",
+  connect_meta: "Ad spend and ROAS next to your real profit",
+  courier_and_warehouses: "Courier account and pickup warehouses",
+  cod_rules: "When to confirm, call or cancel COD orders",
+  whatsapp_provider: "Message templates, calling hours and AI caller",
+  invite_team: "Add teammates and choose what they can see",
+  go_live: "Your manager switches it on once every step above is done",
+};
+
+const CHECK = (
+  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
     <polyline points="20 6 9 17 4 12" />
+  </svg>
+);
+const PHONE = (
+  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z" />
+  </svg>
+);
+const CHAT = (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+  </svg>
+);
+const MAIL = (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <rect x="2" y="4" width="20" height="16" rx="2" />
+    <path d="m22 7-10 6L2 7" />
+  </svg>
+);
+const CALENDAR = (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <rect x="3" y="4" width="18" height="18" rx="2" />
+    <path d="M16 2v4M8 2v4M3 10h18" />
   </svg>
 );
 
@@ -78,7 +115,6 @@ export default function SetupChecklist({ store }: { store: string }) {
   if (error) return <Note kind="err">{error}</Note>;
   if (!view) return null;
 
-  const current = view.steps.find((s) => !s.done && s.key !== "go_live")?.key;
   const platform = platformInfo(view.platform);
   const doneLabel = (key: string) => (key === "connect_store" ? platform.doneLabel : DONE_LABEL[key] ?? "Done");
   const pct = Math.round((view.done / view.total) * 100);
@@ -90,20 +126,58 @@ export default function SetupChecklist({ store }: { store: string }) {
     setResend(r.ok ? "sent" : d.error ?? "Could not send the email");
   }
 
-  const action = (key: string) => {
+  const hint = (key: string): string => {
+    if (key === "connect_store") return platform.connect === "self" ? `Import your ${platform.label} orders and revenue` : "Your manager connects it with you on the call";
+    if (key === "book_call") return view.call.at ? fmtCall(view.call.at) : "One hour with your onboarding manager";
+    return HINT[key] ?? "";
+  };
+
+  // The client's button for a step, or null. `primary` marks the next step.
+  const button = (key: string, primary: boolean): React.ReactNode => {
     if (!isAdmin) return null;
+    const v = primary ? "primary" : "secondary";
+    const needsEmail = !view.emailVerified ? "Confirm your email first" : undefined;
     if (key === "verify_email" && !view.emailVerified)
-      return <Button size="sm" onClick={resendMail} disabled={resend === "busy" || resend === "sent"}>{resend === "sent" ? "Sent" : "Resend email"}</Button>;
-    // The store's own platform; call-connected sites have no button.
+      return <Button size="sm" variant={v} className="setup-btn" onClick={resendMail} disabled={resend === "busy" || resend === "sent"}>{resend === "sent" ? "Email sent" : "Resend email"}</Button>;
     if (key === "connect_store" && (platform.value === "shopify" || platform.value === "woocommerce")) {
       const m = platform.value;
-      return <Button size="sm" variant="primary" disabled={!view.emailVerified} title={view.emailVerified ? undefined : "Confirm your email first"} onClick={() => setModal(m)}>{view.connections.store ? "Reconnect" : "Connect"}</Button>;
+      return <Button size="sm" variant={v} className="setup-btn" disabled={!!needsEmail} title={needsEmail} onClick={() => setModal(m)}>{view.connections.store ? "Reconnect" : "Connect"}</Button>;
     }
-    if (key === "connect_meta") return <Button size="sm" variant="primary" disabled={!view.emailVerified} title={view.emailVerified ? undefined : "Confirm your email first"} onClick={() => setModal("meta")}>{view.connections.meta ? "Reconnect" : "Connect"}</Button>;
-    if (key === "invite_team") return <Link href={`/${store}/system-users`} className="ui-btn ui-btn-secondary sm">Invite</Link>;
-    // Shared calendar (lib/onboardingCall.ts); stays after booking to reschedule.
-    if (key === "book_call") return <Button size="sm" variant={view.call.at ? "secondary" : "primary"} onClick={() => setModal("call")}>{view.call.at ? "Reschedule" : "Book now"}</Button>;
+    if (key === "connect_meta") return <Button size="sm" variant={v} className="setup-btn" disabled={!!needsEmail} title={needsEmail} onClick={() => setModal("meta")}>{view.connections.meta ? "Reconnect" : "Connect"}</Button>;
+    if (key === "book_call") return <Button size="sm" variant={view.call.at ? "secondary" : v} className="setup-btn" onClick={() => setModal("call")}>{view.call.at ? "Reschedule" : "Book now"}</Button>;
+    if (key === "invite_team") return <Link href={`/${store}/system-users`} className={`ui-btn ui-btn-${v} sm setup-btn`}>Invite</Link>;
     return null;
+  };
+
+  // Steps the client acts on vs. the ones done with the manager. A
+  // call-connected website moves to the manager's list.
+  const steps = view.steps.filter((s) => s.key !== "go_live");
+  const mine = steps.filter((s) => s.owner === "you");
+  const withManager = steps.filter((s) => s.owner !== "you");
+  const goLive = view.steps.find((s) => s.key === "go_live");
+  const next = steps.find((s) => !s.done && button(s.key, false))?.key;
+
+  const row = (s: OnboardingView["steps"][number], n: number) => {
+    const isNext = s.key === next;
+    const btn = button(s.key, isNext);
+    const right = s.key === "book_call" && s.done && btn
+      ? btn
+      : s.done
+        ? <span className="setup-chip setup-chip-done">{CHECK}{doneLabel(s.key)}</span>
+        : btn ?? (s.owner === "you" ? null : <span className="setup-chip">{PHONE}{s.owner === "together" ? "Together" : "On the call"}</span>);
+    return (
+      <li key={s.key} className={`setup-row${s.done ? " is-done" : ""}${isNext ? " is-next" : ""}`}>
+        <span className="setup-mark" aria-hidden>{s.done ? CHECK : n}</span>
+        <span className="setup-text">
+          <span className="setup-title">{s.label}</span>
+          <span className="setup-hint">{s.key === "book_call" && view.call.at ? <>{CALENDAR}{hint(s.key)}</> : hint(s.key)}</span>
+        </span>
+        <span className="setup-right">
+          {s.key === "book_call" && s.done && <span className="setup-chip setup-chip-done setup-chip-inline">{CHECK}{doneLabel(s.key)}</span>}
+          {right}
+        </span>
+      </li>
+    );
   };
 
   return (
@@ -116,62 +190,64 @@ export default function SetupChecklist({ store }: { store: string }) {
         </Note>
       )}
       <div className="setup-grid">
-        <Card>
-          <div className="setup-welcome">Welcome{view.contactName ? `, ${view.contactName.split(" ")[0]}` : ""}. Let&apos;s get {view.name} live.</div>
-          <div className="setup-progress-row">
-            <div className="setup-progress" role="progressbar" aria-valuenow={view.done} aria-valuemin={0} aria-valuemax={view.total}>
-              <div style={{ width: `${pct}%` }} />
+        <section className="setup-card">
+          <header className="setup-head">
+            <div>
+              <div className="setup-eyebrow">Store setup</div>
+              <h2 className="setup-welcome">Welcome{view.contactName ? `, ${view.contactName.split(" ")[0]}` : ""}. Let&apos;s get {view.name} live.</h2>
             </div>
-            <span className="setup-progress-label">{view.done}/{view.total} done</span>
+            <div className="setup-count"><b>{view.done}</b><span>/{view.total}</span><small>steps done</small></div>
+          </header>
+          <div className="setup-progress" role="progressbar" aria-valuenow={view.done} aria-valuemin={0} aria-valuemax={view.total} aria-label="Setup progress">
+            <div style={{ width: `${pct}%` }} />
           </div>
-          <ol className="setup-steps">
-            {view.steps.map((s, i) => {
-              const state = s.done ? "done" : s.key === current ? "current" : "todo";
-              return (
-                <li key={s.key} className={`setup-step setup-step-${state}`}>
-                  <span className="setup-step-mark" aria-hidden>{s.done ? "✓" : i + 1}</span>
-                  <span className="setup-step-label">
-                    {s.label}
-                    {s.key === "book_call" && view.call.at && <span className="setup-step-sub">{fmtCall(view.call.at)}</span>}
-                  </span>
-                  {s.done
-                    ? <Pill tone="success">{TICK}{doneLabel(s.key)}</Pill>
-                    : s.key === "book_call" && isAdmin ? null // its "Book now" button says who
-                    : <Pill tone={OWNER_TONE[s.owner]}>{OWNER_LABEL[s.owner]}</Pill>}
-                  <span className="setup-step-action">{(!s.done || s.key === "book_call") && action(s.key)}</span>
-                </li>
-              );
-            })}
-          </ol>
-        </Card>
 
-        <Card title="Your onboarding manager">
+          <div className="setup-section-label">Your steps</div>
+          <ol className="setup-list">{mine.map((s) => row(s, steps.indexOf(s) + 1))}</ol>
+
+          <div className="setup-section-label">With your onboarding manager</div>
+          <ol className="setup-list">{withManager.map((s) => row(s, steps.indexOf(s) + 1))}</ol>
+
+          {goLive && (
+            <div className={`setup-golive${goLive.done ? " is-done" : ""}`}>
+              <span className="setup-golive-icon" aria-hidden>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z" /><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z" /><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5" /></svg>
+              </span>
+              <span className="setup-text">
+                <span className="setup-title">{goLive.done ? "Your store is live" : "Go live"}</span>
+                <span className="setup-hint">{goLive.done ? "Calls, WhatsApp and automations are on" : HINT.go_live}</span>
+              </span>
+              <span className="setup-right"><span className={`setup-chip${goLive.done ? " setup-chip-done" : ""}`}>{goLive.done ? <>{CHECK}Live</> : `${view.total - view.done} to go`}</span></span>
+            </div>
+          )}
+        </section>
+
+        <aside className="setup-card setup-poc">
+          <div className="setup-eyebrow">Your onboarding manager</div>
           {view.poc ? (
-            <div className="setup-poc">
+            <>
               <div className="setup-poc-head">
                 {view.poc.photoUrl ? <img src={view.poc.photoUrl} alt="" className="setup-avatar" /> : <span className="setup-avatar">{initials(view.poc.name)}</span>}
                 <div>
                   <div className="setup-poc-name">{view.poc.name}</div>
-                  <div className="setup-muted">Replies within 4 working hours</div>
+                  <div className="setup-hint">Replies within 4 working hours</div>
                 </div>
               </div>
               <div className="setup-call">
-                <div className="setup-muted">Onboarding call</div>
-                {view.call.at ? <div className="setup-call-at">{fmtCall(view.call.at)}</div> : <div className="setup-call-at setup-muted">Not booked yet</div>}
-                <div className="setup-buttons">
-                  {view.call.at && view.call.url && <a className="ui-btn ui-btn-primary sm" href={view.call.url} target="_blank" rel="noreferrer">Join</a>}
-                  {isAdmin && <Button size="sm" onClick={() => setModal("call")}>{view.call.at ? "Reschedule" : "Book a call"}</Button>}
-                </div>
+                <div className="setup-hint">Onboarding call</div>
+                <div className="setup-call-at">{view.call.at ? <>{CALENDAR}{fmtCall(view.call.at)}</> : "Not booked yet"}</div>
+                {view.call.at && view.call.url && <a className="ui-btn ui-btn-primary sm setup-btn-full" href={view.call.url} target="_blank" rel="noreferrer">Join call</a>}
+                {isAdmin && <Button size="sm" variant={view.call.at ? "secondary" : "primary"} className="setup-btn-full" onClick={() => setModal("call")}>{view.call.at ? "Reschedule" : "Book a call"}</Button>}
               </div>
-              <div className="setup-buttons">
-                {view.poc.phone && <a className="ui-btn ui-btn-secondary sm" href={`https://wa.me/${view.poc.phone.replace(/\D/g, "")}`} target="_blank" rel="noreferrer">WhatsApp</a>}
-                <a className="ui-btn ui-btn-secondary sm" href={`mailto:${view.poc.email}`}>Email</a>
+              <div className={`setup-contact${view.poc.phone ? "" : " single"}`}>
+                {view.poc.phone && <a className="ui-btn ui-btn-secondary sm" href={`https://wa.me/${view.poc.phone.replace(/\D/g, "")}`} target="_blank" rel="noreferrer">{CHAT}WhatsApp</a>}
+                <a className="ui-btn ui-btn-secondary sm" href={`mailto:${view.poc.email}`}>{MAIL}Email</a>
               </div>
-            </div>
+            </>
           ) : (
-            <div className="setup-muted">We&apos;re assigning your onboarding manager. You can already book your onboarding call from the checklist.</div>
+            <div className="setup-hint">We&apos;re assigning your onboarding manager. You can already book your onboarding call from the checklist.</div>
           )}
-        </Card>
+        </aside>
       </div>
 
       {modal === "shopify" && <ShopifyModal oauth={shopifyOAuth} shopDomain={view.shopifyDomain} onClose={() => setModal(null)} onDone={load} />}
