@@ -1,6 +1,7 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import EmailVerifiedCelebration, { consumeJustVerified } from "./EmailVerifiedCelebration";
 import { Button, Card, Modal, Note, Pill } from "@/app/components/ui";
 import type { OnboardingView } from "@/lib/onboardingView";
 
@@ -26,19 +27,35 @@ export default function SetupChecklist({ store }: { store: string }) {
   const [error, setError] = useState("");
   const [modal, setModal] = useState<"shopify" | "meta" | null>(null);
   const [resend, setResend] = useState<"" | "busy" | "sent" | string>("");
+  const [celebrate, setCelebrate] = useState(false);
+  const wasVerified = useRef<boolean | null>(null);
 
   const load = useCallback(() => {
     fetch("/api/onboarding")
       .then(async (r) => {
         const d = await r.json();
         if (!r.ok) throw new Error(d.error ?? `HTTP ${r.status}`);
+        const verified = !!d.onboarding.emailVerified;
+        if (verified && (wasVerified.current === false || (wasVerified.current === null && consumeJustVerified(store)))) setCelebrate(true);
+        wasVerified.current = verified;
         setView(d.onboarding);
         setIsAdmin(d.role === "admin");
         setShopifyOAuth(!!d.shopifyOAuth);
       })
       .catch((err: Error) => setError(`Could not load your setup checklist: ${err.message}`));
-  }, []);
+  }, [store]);
   useEffect(load, [load]);
+
+  // Unverified: recheck when the person comes back to this tab (they
+  // clicked the link in their mail in another tab), so the step ticks and
+  // the balloons show without a reload.
+  const unverified = view ? !view.emailVerified : false;
+  useEffect(() => {
+    if (!unverified) return;
+    const onVisible = () => { if (document.visibilityState === "visible") load(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [unverified, load]);
 
   if (error) return <Note kind="err">{error}</Note>;
   if (!view) return null;
@@ -67,6 +84,7 @@ export default function SetupChecklist({ store }: { store: string }) {
 
   return (
     <div className="setup-checklist">
+      {celebrate && <EmailVerifiedCelebration />}
       {!view.emailVerified && (
         <Note kind="warn">
           Confirm your email ({resend && resend !== "busy" && resend !== "sent" ? resend : "check your inbox"}) to connect Shopify and Meta Ads.{" "}
