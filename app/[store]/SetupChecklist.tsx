@@ -11,6 +11,23 @@ import type { OnboardingView } from "@/lib/onboardingView";
 // the admin console.
 const OWNER_LABEL = { you: "You", call: "On the call", together: "Together" } as const;
 const OWNER_TONE = { you: "info", call: "violet", together: "indigo" } as const;
+// Replaces the owner pill once a step is done.
+const DONE_LABEL: Record<string, string> = {
+  verify_email: "Email verified",
+  connect_shopify: "Shopify connected",
+  book_call: "Call booked",
+  connect_meta: "Meta Ads connected",
+  courier_and_warehouses: "Courier set up",
+  cod_rules: "COD rules set",
+  whatsapp_provider: "WhatsApp and AI caller set up",
+  invite_team: "Team invited",
+  go_live: "Live",
+};
+const TICK = (
+  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <polyline points="20 6 9 17 4 12" />
+  </svg>
+);
 
 function fmtCall(iso: string): string {
   return new Date(iso).toLocaleString("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }) + " IST";
@@ -110,7 +127,9 @@ export default function SetupChecklist({ store }: { store: string }) {
                     {s.label}
                     {s.key === "book_call" && view.call.at && <span className="setup-step-sub">{fmtCall(view.call.at)}</span>}
                   </span>
-                  <Pill tone={OWNER_TONE[s.owner]}>{OWNER_LABEL[s.owner]}</Pill>
+                  {s.done
+                    ? <Pill tone="success">{TICK}{DONE_LABEL[s.key] ?? "Done"}</Pill>
+                    : <Pill tone={OWNER_TONE[s.owner]}>{OWNER_LABEL[s.owner]}</Pill>}
                   <span className="setup-step-action">{!s.done && action(s.key)}</span>
                 </li>
               );
