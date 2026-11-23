@@ -32,6 +32,7 @@ export interface StoreInfo {
   status?: StoreStatus; // from the platform DB; the static entries are LIVE
   courierProvider?: string;
   shopifyDomain?: string; // signup stores: the *.myshopify.com given when Shopify is connected
+  platform?: string; // signup stores: website platform from signup (lib/platforms.ts)
 }
 
 export type StoreStatus = "NEW" | "SETUP" | "LIVE" | "PAUSED";

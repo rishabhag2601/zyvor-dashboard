@@ -2,7 +2,9 @@
 import { useState, useEffect, useCallback } from "react";
 import { useParams } from "next/navigation";
 import { FIXED_MONTHLY_COSTS, DEFAULT_TARGETS } from "@/lib/constants";
-import { isStoreId, requireStoreInfo } from "@/lib/stores";
+import { isStoreId, requireStoreInfo, isLegacyStoreId } from "@/lib/stores";
+import { platformInfo } from "@/lib/platforms";
+import Link from "next/link";
 import { inr } from "@/lib/format";
 import { DEFAULT_AI_CALL_COST, type ProductCostEntry } from "@/lib/costs";
 
@@ -70,19 +72,19 @@ function ConnectionCard({ name, description, envVars, connected, action }: {
         </span>
       </div>
       {action && <div style={{ marginBottom: "10px" }}>{action}</div>}
-      <div style={{ background: "#f7f8fc", border: "1px solid #e6e9f1", borderRadius: "8px", padding: "10px 12px" }}>
+      {envVars.length > 0 && <div style={{ background: "#f7f8fc", border: "1px solid #e6e9f1", borderRadius: "8px", padding: "10px 12px" }}>
         {envVars.map((v) => (
           <div key={v} style={{ fontSize: "12px", color: "#4a54e1", fontFamily: "var(--font-geist-mono), monospace", marginBottom: "3px" }}>
             {v}
           </div>
         ))}
         <div style={{ fontSize: "11px", color: "#8a94aa", marginTop: "4px" }}>Add to .env.local and restart, or use the input above</div>
-      </div>
+      </div>}
     </div>
   );
 }
 
-interface ConnectionStatus { shopify: boolean; meta: boolean; shipmozo: boolean; }
+interface ConnectionStatus { shopify: boolean; store?: boolean; meta: boolean; shipmozo: boolean; }
 
 const COST_COLS: { key: keyof ProductCostEntry; label: string }[] = [
   { key: "product", label: "Product" },
@@ -266,14 +268,28 @@ export default function SettingsPage() {
   ) : null;
 
   const p = store.toUpperCase();
+  // Signup stores connect the platform they picked at signup from the setup
+  // checklist on Today; the legacy stores keep the Shopify env/OAuth card.
+  const platform = platformInfo(storeInfo.platform);
+  const storeCard = isLegacyStoreId(store)
+    ? {
+        name: "Shopify",
+        description: `Orders, revenue, and product data for ${storeInfo.domain}`,
+        envVars: [`${p}_SHOPIFY_STORE=xxxx.myshopify.com`, `${p}_SHOPIFY_CLIENT_ID=…`, `${p}_SHOPIFY_CLIENT_SECRET=…`],
+        connected: status.shopify,
+        action: shopifyAction,
+      }
+    : {
+        name: platform.label,
+        description: `Orders and revenue for ${storeInfo.domain}`,
+        envVars: [],
+        connected: !!status.store,
+        action: status.store ? null : platform.connect === "self"
+          ? <Link href={`/${store}`} style={{ fontSize: "12px", fontWeight: 600 }}>{platform.stepLabel} from the setup checklist →</Link>
+          : <span style={{ fontSize: "12px", color: "#4a5670" }}>Your onboarding manager connects it on the onboarding call.</span>,
+      };
   const connections = [
-    {
-      name: "Shopify",
-      description: `Orders, revenue, and product data for ${storeInfo.domain}`,
-      envVars: [`${p}_SHOPIFY_STORE=xxxx.myshopify.com`, `${p}_SHOPIFY_CLIENT_ID=…`, `${p}_SHOPIFY_CLIENT_SECRET=…`],
-      connected: status.shopify,
-      action: shopifyAction,
-    },
+    storeCard,
     {
       name: "Meta Ads",
       description: "Campaign spend, impressions, and conversions (synced nightly via MCP)",

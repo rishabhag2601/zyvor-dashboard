@@ -1,5 +1,5 @@
 import { middleware } from "@/middleware";
-import { mainDb } from "@/lib/db";
+import { mainDb, getDb } from "@/lib/db";
 import { platformDb } from "@/lib/platformDb";
 import { createZyvorSessionToken } from "@/lib/zyvorAuth";
 import { sealSecret, revealSetting, isSealed } from "@/lib/secretBox";
@@ -37,7 +37,7 @@ describe("setup checklist", () => {
     await refreshAutoSteps("check-store");
     const v = (await onboardingView("check-store"))!;
     const done = Object.fromEntries(v.steps.map((s) => [s.key, s.done]));
-    expect(done).toMatchObject({ verify_email: true, connect_shopify: true, book_call: true, connect_meta: false, invite_team: false, go_live: false });
+    expect(done).toMatchObject({ verify_email: true, connect_store: true, book_call: true, connect_meta: false, invite_team: false, go_live: false });
     expect(v.done).toBe(3);
     expect(v.total).toBe(8);
     expect(v.leftForLive).toContain("cod_rules");
@@ -129,6 +129,58 @@ describe("signup store sync", () => {
     const r = await syncSignupStores();
     expect(r.map((s) => s.storeId)).not.toContain("zyvor");
     const iso = r.find((s) => s.storeId === "iso-store")!;
-    expect(iso).toMatchObject({ shopify: "not_connected", meta: "not_connected" });
+    expect(iso).toMatchObject({ orders: "not_connected", meta: "not_connected" });
+  });
+});
+
+describe("store platform", () => {
+  beforeAll(async () => {
+    await makeStore("woo-store", "SETUP", { email: "owner@woo.test", password: "woo-password-1" });
+    await createSteps("woo-store");
+    await platformDb.store.update({ where: { id: "woo-store" }, data: { platform: "woocommerce", domain: "woo.test", emailVerifiedAt: new Date() } });
+    await makeStore("own-site-store", "SETUP");
+    await createSteps("own-site-store");
+    await platformDb.store.update({ where: { id: "own-site-store" }, data: { platform: "custom" } });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("labels the connect step by platform, and a call-connected site goes to the call", async () => {
+    const woo = (await onboardingView("woo-store"))!.steps.find((s) => s.key === "connect_store")!;
+    expect(woo).toMatchObject({ label: "Connect WooCommerce", owner: "you" });
+    const own = (await onboardingView("own-site-store"))!.steps.find((s) => s.key === "connect_store")!;
+    expect(own).toMatchObject({ label: "Connect your website", owner: "call" });
+    expect((await onboardingView("check-store"))!.steps.find((s) => s.key === "connect_store")!.label).toBe("Connect Shopify");
+  });
+
+  it("refuses connecting another platform than the one picked at signup", async () => {
+    const { connectShopifyToken, connectWooCommerce } = await import("@/lib/integrations");
+    await expect(connectShopifyToken("woo-store", "shpat_" + "a".repeat(32), "t", "woo-store.myshopify.com")).rejects.toThrow(/set up for WooCommerce/);
+    await expect(connectWooCommerce("check-store", "x.test", "ck_" + "a".repeat(40), "cs_" + "b".repeat(40), "t")).rejects.toThrow(/set up for Shopify/);
+  });
+
+  it("checks the keys live, saves them sealed, imports orders and ticks the step", async () => {
+    const { connectWooCommerce, connectionState } = await import("@/lib/integrations");
+    const order = {
+      id: 7, number: "1007", status: "processing", date_created_gmt: "2026-11-20T10:00:00", total: "1499.00", payment_method: "cod",
+      billing: { first_name: "Asha", last_name: "Rao", phone: "9876543210", email: "asha@woo.test" },
+      line_items: [{ name: "Kurta", quantity: 2, sku: "K1", product_id: 55 }],
+    };
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      calls.push(url);
+      if (url.includes("cs_" + "0".repeat(40))) return new Response("{}", { status: 401 });
+      return new Response(JSON.stringify([order]), { status: 200, headers: { "x-wp-totalpages": "1" } });
+    });
+    await expect(connectWooCommerce("woo-store", "woo.test", "ck_" + "a".repeat(40), "cs_" + "0".repeat(40), "t")).rejects.toThrow(/refused the keys/);
+    await expect(connectWooCommerce("woo-store", "woo.test", "nope", "cs_" + "b".repeat(40), "t")).rejects.toThrow(/consumer key/);
+    const r = await connectWooCommerce("woo-store", "https://www.woo.test/shop", "ck_" + "a".repeat(40), "cs_" + "b".repeat(40), "t");
+    expect(r).toEqual({ site: "woo.test", imported: 1 });
+    expect(calls.every((u) => u.startsWith("https://woo.test/wp-json/wc/v3/orders?"))).toBe(true);
+    const secret = await mainDb.setting.findUnique({ where: { key: "woo-store:woocommerce_consumer_secret" } });
+    expect(isSealed(secret!.value)).toBe(true);
+    const o = await getDb("woo-store").order.findUnique({ where: { id: "woo:7" } });
+    expect(o).toMatchObject({ name: "#1007", customerName: "Asha Rao", totalPrice: 1499, financialStatus: "PENDING", fulfillmentStatus: "UNFULFILLED", lineItemCount: 2 });
+    expect((await connectionState("woo-store")).store).toBe(true);
+    expect((await onboardingView("woo-store"))!.steps.find((s) => s.key === "connect_store")!.done).toBe(true);
   });
 });

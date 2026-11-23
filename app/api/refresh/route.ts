@@ -5,7 +5,7 @@ import { upsertShopifyMetric } from "@/lib/dailyMetric";
 import { toISTDate } from "@/lib/format";
 import { getActiveBrand } from "@/lib/activeStore";
 import { isLegacyStoreId, type StoreId } from "@/lib/stores";
-import { importMetaDaily } from "@/lib/integrations";
+import { importMetaDaily, importStoreOrders } from "@/lib/integrations";
 import { extractScriptError } from "@/lib/scriptError";
 import { exec } from "child_process";
 import path from "path";
@@ -51,7 +51,25 @@ export async function POST() {
   const db = getDb(brand);
   const results: Record<string, unknown> = {};
 
-  // ── Shopify (active store only) ───────────────────────────────────────────
+  // Signup stores: orders from the platform picked at signup (Shopify or
+  // WooCommerce, lib/integrations.ts importStoreOrders), then Meta.
+  if (!isLegacyStoreId(brand)) {
+    try {
+      const n = await importStoreOrders(brand);
+      results.orders = n === "not_connected" ? { skipped: "not connected yet (see the setup checklist)" } : n == null ? { error: "import failed — check the connection" } : { synced: n };
+    } catch (err) {
+      results.orders = { error: err instanceof Error ? err.message : String(err) };
+    }
+    try {
+      const days = await importMetaDaily(brand, 7);
+      results.meta = days == null ? { skipped: "Meta Ads not connected (or the import failed, see logs)" } : { synced: days };
+    } catch (err) {
+      results.meta = { error: err instanceof Error ? err.message : String(err) };
+    }
+    return NextResponse.json({ ok: true, results, syncedAt: new Date().toISOString() });
+  }
+
+  // ── Shopify (legacy stores) ───────────────────────────────────────────────
   try {
     if (isShopifyConfigured(brand)) {
       const orders = await fetchShopifyOrders(brand, 90);
@@ -109,14 +127,7 @@ export async function POST() {
   }
 
   // ── Meta — brand-routed, see spawnMetaSync ──────────────────────────────
-  // Signup stores: direct Graph API daily insights (lib/integrations.ts),
-  // never the Claude-MCP script the legacy brands use.
   try {
-    if (!isLegacyStoreId(brand)) {
-      const days = await importMetaDaily(brand, 7);
-      results.meta = days == null ? { skipped: "Meta Ads not connected (or the import failed, see logs)" } : { synced: days };
-      return NextResponse.json({ ok: true, results, syncedAt: new Date().toISOString() });
-    }
     results.meta = await spawnMetaSync(brand);
   } catch (err) {
     results.meta = { error: err instanceof Error ? err.message : String(err) };

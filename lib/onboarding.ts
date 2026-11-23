@@ -18,7 +18,9 @@ export interface StepDef {
 // precondition: progress counts the other 8.
 export const ONBOARDING_STEPS: StepDef[] = [
   { key: "verify_email", label: "Verify your email", owner: "you", auto: true, requiredForLive: true },
-  { key: "connect_shopify", label: "Connect Shopify", owner: "you", auto: true, requiredForLive: true },
+  // Label and owner follow the store's platform (lib/platforms.ts, applied in
+  // lib/onboardingView.ts). Was "connect_shopify" until 2026-11-23.
+  { key: "connect_store", label: "Connect your store", owner: "you", auto: true, requiredForLive: true },
   { key: "book_call", label: "Book your onboarding call", owner: "you", auto: true, requiredForLive: true },
   { key: "connect_meta", label: "Connect Meta Ads", owner: "you", auto: true, requiredForLive: true },
   { key: "courier_and_warehouses", label: "Courier aggregator and warehouses", owner: "call", auto: false, requiredForLive: true },

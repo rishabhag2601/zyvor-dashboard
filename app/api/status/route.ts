@@ -4,6 +4,8 @@ import { getActiveBrand } from "@/lib/activeStore";
 import { isShopifyConfigured } from "@/lib/shopify";
 import { isShipmozoConfigured } from "@/app/api/shipmozo/client";
 import { isMetaConfigured } from "@/lib/meta";
+import { isLegacyStoreId } from "@/lib/stores";
+import { connectionState } from "@/lib/integrations";
 
 async function getDbToken(key: string): Promise<string | null> {
   try {
@@ -23,5 +25,9 @@ export async function GET() {
   const meta = await isMetaConfigured(brand);
   const shipmozo = await isShipmozoConfigured(brand);
 
-  return NextResponse.json({ shopify, meta, shipmozo });
+  // Signup stores: is the platform picked at signup (Shopify, WooCommerce...)
+  // connected. Legacy stores are Shopify.
+  const store = isLegacyStoreId(brand) ? shopify : (await connectionState(brand)).store;
+
+  return NextResponse.json({ shopify, store, meta, shipmozo });
 }

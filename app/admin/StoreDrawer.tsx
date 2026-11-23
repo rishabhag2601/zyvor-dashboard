@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Button, Note, Pill } from "@/app/components/ui";
 import type { OnboardingView } from "@/lib/onboardingView";
 import { api, fmtDate, useConsoleUser } from "./AdminShell";
+import { WEBSITE_PLATFORMS, platformInfo } from "@/lib/platforms";
 
 // Side panel for one store: checklist (the POC ticks the call steps),
 // courier keys, internal notes, Go live / Pause / Resume, audit log.
@@ -100,7 +101,13 @@ export default function StoreDrawer({ storeId, onClose, onChanged }: { storeId: 
                         </li>
                       ))}
                     </ul>
-                    <div className="setup-muted">Connected: Shopify {v!.connections.shopify ? "yes" : "no"} · Meta Ads {v!.connections.meta ? "yes" : "no"} · Courier {v!.connections.courier ? "yes" : "no"}</div>
+                    <div className="admin-row" style={{ alignItems: "center", gap: 8 }}>
+                      <span className="setup-muted">Website platform</span>
+                      <select className="admin-input" style={{ maxWidth: 200 }} value={v!.platform} disabled={busy} onChange={(e) => patch({ platform: e.target.value }, "Platform changed")}>
+                        {WEBSITE_PLATFORMS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+                      </select>
+                    </div>
+                    <div className="setup-muted">Connected: {platformInfo(v!.platform).connect === "self" ? `${platformInfo(v!.platform).label} ${v!.connections.store ? "yes" : "no"}` : `${platformInfo(v!.platform).label}: set up on the call, tick "${platformInfo(v!.platform).stepLabel}" when done`} · Meta Ads {v!.connections.meta ? "yes" : "no"} · Courier {v!.connections.courier ? "yes" : "no"}</div>
                   </section>
 
                   <section className="admin-section">

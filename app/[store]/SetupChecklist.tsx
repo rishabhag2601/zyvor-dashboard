@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import EmailVerifiedCelebration, { consumeJustVerified } from "./EmailVerifiedCelebration";
+import { platformInfo, connectWhat } from "@/lib/platforms";
 import { Button, Card, Modal, Note, Pill } from "@/app/components/ui";
 import type { OnboardingView } from "@/lib/onboardingView";
 
@@ -11,10 +12,10 @@ import type { OnboardingView } from "@/lib/onboardingView";
 // the admin console.
 const OWNER_LABEL = { you: "You", call: "On the call", together: "Together" } as const;
 const OWNER_TONE = { you: "info", call: "violet", together: "indigo" } as const;
-// Replaces the owner pill once a step is done.
+// Replaces the owner pill once a step is done. connect_store's comes from
+// the platform (lib/platforms.ts).
 const DONE_LABEL: Record<string, string> = {
   verify_email: "Email verified",
-  connect_shopify: "Shopify connected",
   book_call: "Call booked",
   connect_meta: "Meta Ads connected",
   courier_and_warehouses: "Courier set up",
@@ -42,7 +43,7 @@ export default function SetupChecklist({ store }: { store: string }) {
   const [isAdmin, setIsAdmin] = useState(false);
   const [shopifyOAuth, setShopifyOAuth] = useState(false);
   const [error, setError] = useState("");
-  const [modal, setModal] = useState<"shopify" | "meta" | null>(null);
+  const [modal, setModal] = useState<"shopify" | "woocommerce" | "meta" | null>(null);
   const [resend, setResend] = useState<"" | "busy" | "sent" | string>("");
   const [celebrate, setCelebrate] = useState(false);
   const wasVerified = useRef<boolean | null>(null);
@@ -78,6 +79,8 @@ export default function SetupChecklist({ store }: { store: string }) {
   if (!view) return null;
 
   const current = view.steps.find((s) => !s.done && s.key !== "go_live")?.key;
+  const platform = platformInfo(view.platform);
+  const doneLabel = (key: string) => (key === "connect_store" ? platform.doneLabel : DONE_LABEL[key] ?? "Done");
   const pct = Math.round((view.done / view.total) * 100);
 
   async function resendMail() {
@@ -91,7 +94,11 @@ export default function SetupChecklist({ store }: { store: string }) {
     if (!isAdmin) return null;
     if (key === "verify_email" && !view.emailVerified)
       return <Button size="sm" onClick={resendMail} disabled={resend === "busy" || resend === "sent"}>{resend === "sent" ? "Sent" : "Resend email"}</Button>;
-    if (key === "connect_shopify") return <Button size="sm" variant="primary" disabled={!view.emailVerified} title={view.emailVerified ? undefined : "Confirm your email first"} onClick={() => setModal("shopify")}>{view.connections.shopify ? "Reconnect" : "Connect"}</Button>;
+    // The store's own platform; call-connected sites have no button.
+    if (key === "connect_store" && (platform.value === "shopify" || platform.value === "woocommerce")) {
+      const m = platform.value;
+      return <Button size="sm" variant="primary" disabled={!view.emailVerified} title={view.emailVerified ? undefined : "Confirm your email first"} onClick={() => setModal(m)}>{view.connections.store ? "Reconnect" : "Connect"}</Button>;
+    }
     if (key === "connect_meta") return <Button size="sm" variant="primary" disabled={!view.emailVerified} title={view.emailVerified ? undefined : "Confirm your email first"} onClick={() => setModal("meta")}>{view.connections.meta ? "Reconnect" : "Connect"}</Button>;
     if (key === "invite_team") return <Link href={`/${store}/system-users`} className="ui-btn ui-btn-secondary sm">Invite</Link>;
     if (key === "book_call" && view.poc?.bookingUrl)
@@ -101,10 +108,10 @@ export default function SetupChecklist({ store }: { store: string }) {
 
   return (
     <div className="setup-checklist">
-      {celebrate && <EmailVerifiedCelebration />}
+      {celebrate && <EmailVerifiedCelebration connectWhat={connectWhat(view.platform)} />}
       {!view.emailVerified && (
         <Note kind="warn">
-          Confirm your email ({resend && resend !== "busy" && resend !== "sent" ? resend : "check your inbox"}) to connect Shopify and Meta Ads.{" "}
+          Confirm your email ({resend && resend !== "busy" && resend !== "sent" ? resend : "check your inbox"}) to connect {connectWhat(view.platform)}.{" "}
           {isAdmin && <button type="button" className="setup-link" onClick={resendMail} disabled={resend === "busy" || resend === "sent"}>{resend === "sent" ? "Sent again" : "Resend email"}</button>}
         </Note>
       )}
@@ -128,7 +135,7 @@ export default function SetupChecklist({ store }: { store: string }) {
                     {s.key === "book_call" && view.call.at && <span className="setup-step-sub">{fmtCall(view.call.at)}</span>}
                   </span>
                   {s.done
-                    ? <Pill tone="success">{TICK}{DONE_LABEL[s.key] ?? "Done"}</Pill>
+                    ? <Pill tone="success">{TICK}{doneLabel(s.key)}</Pill>
                     : <Pill tone={OWNER_TONE[s.owner]}>{OWNER_LABEL[s.owner]}</Pill>}
                   <span className="setup-step-action">{!s.done && action(s.key)}</span>
                 </li>
@@ -167,6 +174,7 @@ export default function SetupChecklist({ store }: { store: string }) {
       </div>
 
       {modal === "shopify" && <ShopifyModal oauth={shopifyOAuth} shopDomain={view.shopifyDomain} onClose={() => setModal(null)} onDone={load} />}
+      {modal === "woocommerce" && <WooCommerceModal website={view.website} onClose={() => setModal(null)} onDone={load} />}
       {modal === "meta" && <MetaModal onClose={() => setModal(null)} onDone={load} />}
     </div>
   );
@@ -223,6 +231,39 @@ function ShopifyModal({ oauth, shopDomain, onClose, onDone }: { oauth: boolean; 
           <label className="setup-field">
             <span>Admin API access token</span>
             <input type="password" autoComplete="off" placeholder="shpat_…" value={token} onChange={(e) => setToken(e.target.value)} />
+          </label>
+        </>
+      )}
+    </Modal>
+  );
+}
+
+function WooCommerceModal({ website, onClose, onDone }: { website: string | null; onClose: () => void; onDone: () => void }) {
+  const [site, setSite] = useState(website ?? "");
+  const [key, setKey] = useState("");
+  const [secret, setSecret] = useState("");
+  const c = useConnect("/api/onboarding/woocommerce", onDone);
+  return (
+    <Modal
+      title="Connect WooCommerce"
+      sub="WordPress admin → WooCommerce → Settings → Advanced → REST API → Add key → Permissions: Read → Generate API key. Copy the consumer key and consumer secret."
+      onClose={onClose}
+      footer={c.result ? <Button onClick={onClose}>Close</Button> : <Button variant="primary" disabled={c.busy || !site.trim() || !key || !secret} onClick={() => c.submit({ site, consumerKey: key, consumerSecret: secret }, (d) => `Connected to ${d.site}. ${d.imported == null ? "The order import failed; it will retry on the next sync." : `${d.imported} orders from the last 90 days imported.`}`)}>{c.busy ? "Checking…" : "Connect"}</Button>}
+    >
+      {c.error && <Note kind="err">{c.error}</Note>}
+      {c.result ? <Note kind="ok">{c.result}</Note> : (
+        <>
+          <label className="setup-field">
+            <span>Website address</span>
+            <input autoComplete="off" autoCapitalize="none" placeholder="yourbrand.com" value={site} onChange={(e) => setSite(e.target.value)} />
+          </label>
+          <label className="setup-field">
+            <span>Consumer key</span>
+            <input autoComplete="off" placeholder="ck_…" value={key} onChange={(e) => setKey(e.target.value)} />
+          </label>
+          <label className="setup-field">
+            <span>Consumer secret</span>
+            <input type="password" autoComplete="off" placeholder="cs_…" value={secret} onChange={(e) => setSecret(e.target.value)} />
           </label>
         </>
       )}

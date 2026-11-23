@@ -20,7 +20,7 @@ export function consumeJustVerified(store: string): boolean {
   }
 }
 
-export default function EmailVerifiedCelebration() {
+export default function EmailVerifiedCelebration({ connectWhat }: { connectWhat: string }) {
   const [balloons, setBalloons] = useState(true);
   useEffect(() => {
     const t = setTimeout(() => setBalloons(false), 6000);
@@ -29,7 +29,7 @@ export default function EmailVerifiedCelebration() {
 
   return (
     <>
-      <Note kind="ok">Email verified. You can now connect Shopify and Meta Ads.</Note>
+      <Note kind="ok">Email verified. You can now connect {connectWhat}.</Note>
       {balloons && (
         <div className="verified-balloons" aria-hidden>
           {Array.from({ length: 18 }, (_, i) => (

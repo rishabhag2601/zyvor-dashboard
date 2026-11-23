@@ -9,7 +9,7 @@ import { POST as login } from "@/app/api/admin/login/route";
 import { POST as reset } from "@/app/api/admin/reset/route";
 import { makeStore, req, setCookies, latestMail } from "./helpers";
 
-const REQUIRED = ["verify_email", "connect_shopify", "book_call", "connect_meta", "courier_and_warehouses", "cod_rules", "whatsapp_provider", "invite_team"];
+const REQUIRED = ["verify_email", "connect_store", "book_call", "connect_meta", "courier_and_warehouses", "cod_rules", "whatsapp_provider", "invite_team"];
 
 describe("platform console", () => {
   let admin: { id: number; email: string; name: string; role: "platform_admin" };

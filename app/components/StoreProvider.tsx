@@ -1,6 +1,7 @@
 "use client";
 import { createContext, useContext, useEffect } from "react";
 import { addStore, type StoreInfo } from "@/lib/stores";
+import { connectWhat } from "@/lib/platforms";
 import { resolveLiveOnlyRule } from "@/lib/zyvorAccess";
 
 // Hands the current store's registry entry (from the platform DB, loaded in
@@ -74,7 +75,7 @@ export function StoreProvider({ store, children }: { store: StoreInfo; children:
 
   return (
     <StoreContext.Provider value={store}>
-      {!live && <SetupModeBanner status={store.status ?? "SETUP"} />}
+      {!live && <SetupModeBanner status={store.status ?? "SETUP"} platform={store.platform} />}
       {children}
     </StoreContext.Provider>
   );
@@ -88,7 +89,7 @@ export function useStoreLive(): boolean {
   return (useContext(StoreContext)?.status ?? "LIVE") === "LIVE";
 }
 
-function SetupModeBanner({ status }: { status: string }) {
+function SetupModeBanner({ status, platform }: { status: string; platform?: string }) {
   const paused = status === "PAUSED";
   return (
     <div role="status" className="setup-mode-banner">
@@ -96,7 +97,7 @@ function SetupModeBanner({ status }: { status: string }) {
       <span>
         {paused
           ? "This store is paused. Calls, WhatsApp, courier bookings and automations are off until your onboarding manager resumes it."
-          : "Explore the dashboard and connect Shopify and Meta Ads. Calls, WhatsApp, courier bookings and automations switch on when your store goes live."}
+          : `Explore the dashboard and connect ${connectWhat(platform)}. Calls, WhatsApp, courier bookings and automations switch on when your store goes live.`}
       </span>
     </div>
   );

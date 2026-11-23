@@ -31,7 +31,7 @@ try {
   const data = await res.json();
   for (const s of data.stores ?? []) {
     const f = (v) => (v === null ? "FAILED" : v === "not_connected" ? "not connected" : `${v}`);
-    log(`${s.storeId}: shopify=${f(s.shopify)} meta=${f(s.meta)}${s.error ? ` ERROR ${s.error}` : ""}`);
+    log(`${s.storeId}: orders=${f(s.orders)} meta=${f(s.meta)}${s.error ? ` ERROR ${s.error}` : ""}`);
   }
   if (!res.ok || !data.ok) throw new Error(data.error ?? `HTTP ${res.status}, see lines above`);
   log(`done in ${data.elapsedMs}ms (${(data.stores ?? []).length} stores)`);

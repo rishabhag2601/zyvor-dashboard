@@ -11,7 +11,8 @@ import { makeOrderCostCalc, getFixedCosts, getTargets, type CostBreakdown, type 
 import { isStoreId } from "@/lib/stores";
 import DateRangePicker from "@/app/components/DateRangePicker";
 import StatTile from "@/app/components/StatTile";
-import { useStoreLive } from "@/app/components/StoreProvider";
+import { useStoreLive, useStore } from "@/app/components/StoreProvider";
+import { platformInfo } from "@/lib/platforms";
 import SetupChecklist from "./SetupChecklist";
 import type { ShopifyOrder } from "@/lib/shopify";
 import type { DailyRow } from "@/lib/data";
@@ -123,6 +124,8 @@ function cppColor(cpp: number): string {
 
 export default function DailyCommandCenter() {
   const params = useParams<{ store: string }>();
+  // Orders come from the store's platform (Shopify for the legacy stores).
+  const platformName = platformInfo(useStore()?.platform).label;
   const store = isStoreId(params.store) ? params.store : "towish";
   const storeLive = useStoreLive();
   const [orders, setOrders] = useState<ShopifyOrder[]>([]);
@@ -183,13 +186,13 @@ export default function DailyCommandCenter() {
     try {
       const res = await fetch("/api/refresh", { method: "POST" });
       const data = await res.json();
-      const shopify = data.results?.shopify;
+      const shopify = data.results?.orders ?? data.results?.shopify;
       const meta = data.results?.meta;
       const parts = [];
-      if (shopify?.synced) parts.push(`${shopify.synced} Shopify orders`);
+      if (shopify?.synced) parts.push(`${shopify.synced} ${platformName} orders`);
       if (meta?.synced) parts.push(`Meta today`);
       if (parts.length === 0) {
-        setSyncMsg(shopify?.error ? `Shopify: ${shopify.error}` : "Sync failed — check server logs");
+        setSyncMsg(shopify?.error ? `${platformName}: ${shopify.error}` : shopify?.skipped ? `${platformName}: ${shopify.skipped}` : "Sync failed — check server logs");
       } else {
         const metaNote = meta?.error ? ` · Meta: ${meta.error}` : "";
         setSyncMsg(`✓ ${parts.join(" · ")}${metaNote}`);
@@ -199,7 +202,7 @@ export default function DailyCommandCenter() {
       setSyncMsg(`Sync failed: ${e instanceof Error ? e.message : "unknown error"}`);
     }
     setSyncing(false);
-  }, [fetchData]);
+  }, [fetchData, platformName]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
@@ -388,7 +391,7 @@ export default function DailyCommandCenter() {
               <table style={{ width: "100%", borderCollapse: "collapse" }}>
                 <thead>
                   <tr>
-                    {(isToday ? ["Time (IST)", "Order #", "Customer", "Items", "Amount", "Payment", "Shopify Status", "Shipping"] : ["Date", "Order #", "Customer", "Items", "Amount", "Payment", "Shopify Status", "Shipping"]).map((h) => (
+                    {(isToday ? ["Time (IST)", "Order #", "Customer", "Items", "Amount", "Payment", `${platformName} Status`, "Shipping"] : ["Date", "Order #", "Customer", "Items", "Amount", "Payment", `${platformName} Status`, "Shipping"]).map((h) => (
                       <th key={h} style={{ textAlign: "left", padding: "10px 14px", fontSize: "11px", fontWeight: 600, letterSpacing: "0.05em", textTransform: "uppercase", color: "#8a94aa", borderBottom: "1px solid #e6e9f1" }}>
                         {h}
                       </th>

@@ -8,6 +8,7 @@ import { sendMail, appBaseUrl } from "./mailer";
 import { storeLiveMail } from "./mailTemplates";
 import { setCourierCredentials, IntegrationError } from "./integrations";
 import { onboardingView } from "./onboardingView";
+import { WEBSITE_PLATFORMS } from "./platforms";
 import type { PlatformSessionUser } from "./platformAuth";
 
 export class AdminError extends Error {
@@ -118,6 +119,7 @@ export interface StorePatch {
   internalNotes?: string;
   step?: { key: string; done: boolean };
   courier?: { provider: string; publicKey: string; privateKey: string };
+  platform?: string; // lib/platforms.ts value: fixes a wrong pick at signup
 }
 
 export async function patchStore(user: PlatformSessionUser, storeId: string, patch: StorePatch): Promise<void> {
@@ -141,6 +143,13 @@ export async function patchStore(user: PlatformSessionUser, storeId: string, pat
     if (store.legacy) throw new AdminError("Legacy stores have no checklist");
     if (!STEP_KEYS.includes(patch.step.key) || patch.step.key === "go_live") throw new AdminError("Unknown step");
     await markStepDone(storeId, patch.step.key, actor, patch.step.done);
+  }
+  if (patch.platform !== undefined) {
+    if (store.legacy) throw new AdminError("Legacy stores have no platform setting");
+    if (!WEBSITE_PLATFORMS.some((p) => p.value === patch.platform)) throw new AdminError("Unknown platform");
+    await platformDb.store.update({ where: { id: storeId }, data: { platform: patch.platform } });
+    await audit(actor, "platform.changed", storeId, { from: store.platform, to: patch.platform });
+    await refreshStoreRegistry();
   }
   if (patch.courier) {
     try {

@@ -35,6 +35,7 @@ function toInfo(r: StoreRow): StoreInfo {
     status: r.status as StoreStatus,
     courierProvider: r.courierProvider,
     shopifyDomain: r.shopifyDomain ?? undefined,
+    platform: legacy ? undefined : r.platform ?? undefined,
   };
 }
 
