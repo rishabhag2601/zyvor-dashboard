@@ -59,11 +59,12 @@ function pocBlock(poc: PocCard): string {
 }
 
 export function welcomeMail(p: { name: string; storeName: string; dashboardUrl: string; poc: PocCard }) {
-  const book = p.poc.bookingUrl ? button(p.poc.bookingUrl, "Book your onboarding call") : `<p>${esc(p.poc.name)} will contact you to fix a time for your onboarding call.</p>`;
+  // Calls are booked on the shared calendar in the dashboard (lib/onboardingCall.ts).
+  const book = button(p.dashboardUrl, "Book your onboarding call");
   return {
     subject: `Welcome, ${p.storeName} is set up`,
     html: layout(`Welcome to your dashboard`, `<p>Hi ${esc(p.name)},</p><p>Your workspace for <b>${esc(p.storeName)}</b> is ready in setup mode. You can look around and connect Shopify and Meta Ads now. Nothing contacts your customers or spends money until your store goes live.</p>${pocBlock(p.poc)}${book}<p><a href="${esc(p.dashboardUrl)}" style="color:#7a520f">Open your dashboard</a></p>`),
-    text: `Hi ${p.name},\n\nYour workspace for ${p.storeName} is ready in setup mode. You can look around and connect Shopify and Meta Ads now. Nothing contacts your customers or spends money until your store goes live.\n\nYour onboarding manager: ${p.poc.name} (${p.poc.email}${p.poc.phone ? `, ${p.poc.phone}` : ""})\n${p.poc.bookingUrl ? `Book your onboarding call: ${p.poc.bookingUrl}\n` : ""}\nDashboard: ${p.dashboardUrl}`,
+    text: `Hi ${p.name},\n\nYour workspace for ${p.storeName} is ready in setup mode. You can look around and connect Shopify and Meta Ads now. Nothing contacts your customers or spends money until your store goes live.\n\nYour onboarding manager: ${p.poc.name} (${p.poc.email}${p.poc.phone ? `, ${p.poc.phone}` : ""})\nBook your onboarding call from your dashboard: ${p.dashboardUrl}`,
   };
 }
 
@@ -79,6 +80,33 @@ export function pocNewStoreMail(p: { pocName: string; storeName: string; storeId
     subject: `New store assigned to you: ${p.storeName}`,
     html: layout("New store assigned to you", `<p>Hi ${esc(p.pocName)},</p><table role="presentation" cellpadding="0" cellspacing="0" style="font-size:13px">${rows.map(([k, v]) => `<tr><td style="padding:3px 14px 3px 0;color:#5b616c">${esc(k)}</td><td style="padding:3px 0">${esc(v)}</td></tr>`).join("")}</table>${button(p.adminUrl, "Open in admin console")}`),
     text: `Hi ${p.pocName},\n\n${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}\n\nAdmin console: ${p.adminUrl}`,
+  };
+}
+
+export function callBookedMail(p: { name: string; storeName: string; when: string; dashboardUrl: string; pocName: string }) {
+  return {
+    subject: `Onboarding call booked: ${p.when}`,
+    html: layout("Your onboarding call is booked", `<p>Hi ${esc(p.name)},</p><p>Your onboarding call for <b>${esc(p.storeName)}</b> is booked for <b>${esc(p.when)}</b> (1 hour) with ${esc(p.pocName)}. They will send you the call link before the call.</p><p>Need another time? Reschedule from your setup checklist.</p>${button(p.dashboardUrl, "Open your dashboard")}`),
+    text: `Hi ${p.name},
+
+Your onboarding call for ${p.storeName} is booked for ${p.when} (1 hour) with ${p.pocName}. They will send you the call link before the call.
+
+Need another time? Reschedule from your setup checklist: ${p.dashboardUrl}`,
+  };
+}
+
+export function pocCallBookedMail(p: { pocName: string; storeName: string; storeId: string; when: string; previous: string | null; contact: string; adminUrl: string }) {
+  const what = p.previous ? `moved their onboarding call from ${p.previous} to` : "booked their onboarding call for";
+  return {
+    subject: `${p.storeName}: onboarding call ${p.when}`,
+    html: layout(`${p.storeName} ${p.previous ? "moved" : "booked"} a call`, `<p>Hi ${esc(p.pocName)},</p><p><b>${esc(p.storeName)}</b> (${esc(p.storeId)}) ${what} <b>${esc(p.when)}</b> (1 hour).</p><p>Contact: ${esc(p.contact)}</p><p>Send them the call link before the call.</p>${button(p.adminUrl, "Open in the console")}`),
+    text: `Hi ${p.pocName},
+
+${p.storeName} (${p.storeId}) ${what} ${p.when} (1 hour).
+Contact: ${p.contact}
+
+Send them the call link before the call.
+${p.adminUrl}`,
   };
 }
 

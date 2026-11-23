@@ -740,6 +740,19 @@ body:has(main.main-content) [style*="linear-gradient(135deg,#4a54e1"] {
 .setup-call { border: 1px solid var(--divider); border-radius: 10px; padding: 12px; display: grid; gap: 6px; }
 .setup-call-at { font-weight: 600; color: var(--ink); }
 .setup-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+/* Onboarding call calendar (SetupChecklist CallModal). */
+.call-days { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 12px; }
+.call-day { flex: 0 0 auto; display: grid; gap: 2px; min-width: 92px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--ink); font: 600 12.5px/1.3 var(--font-sans), sans-serif; cursor: pointer; text-align: left; }
+.call-day small { font-weight: 500; font-size: 11px; color: var(--muted); }
+.call-day.on { border: 2px solid var(--accent); padding: 7px 9px; background: var(--accent-soft); }
+.call-slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+.call-slot { display: grid; gap: 2px; justify-items: center; padding: 10px 6px; border-radius: 9px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--ink); font: 600 13px/1.3 var(--font-sans), sans-serif; font-variant-numeric: tabular-nums; cursor: pointer; }
+.call-slot:hover:not(:disabled) { border-color: var(--accent); }
+.call-slot.on { border: 2px solid var(--accent); padding: 9px 5px; background: var(--accent-soft); }
+.call-slot:disabled { cursor: not-allowed; color: var(--muted); background: var(--divider); text-decoration: line-through; }
+.call-slot:disabled small { text-decoration: none; }
+.call-slot small { font-weight: 500; font-size: 10.5px; }
+.call-slot.mine:disabled { text-decoration: none; color: var(--success); background: var(--success-bg); }
 .setup-link { background: none; border: none; padding: 0; color: var(--accent-text); font-weight: 600; cursor: pointer; text-decoration: underline; }
 .setup-field { display: grid; gap: 6px; margin-bottom: 12px; font-size: 12px; font-weight: 600; color: var(--ink-2); }
 .setup-field input, .setup-field select, .setup-field textarea { border: 1px solid var(--border-strong); border-radius: 9px; padding: 9px 11px; font-size: 14px; color: var(--ink); background: var(--surface); font-family: inherit; }

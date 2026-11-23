@@ -85,7 +85,7 @@ describe("signup provisioning", () => {
     const mails = outbox().slice(before).join("\n");
     expect(mails).toContain("Subject: Confirm your email");
     expect(mails).toContain("Subject: Welcome, Acme Fashion is set up");
-    expect(mails).toContain("https://cal.com/priya");
+    expect(mails).toContain("Book your onboarding call from your dashboard"); // shared calendar, not the POC's own link
     expect(mails).toContain("Subject: New store assigned to you: Acme Fashion");
 
     // Same form again: same store, nothing new.

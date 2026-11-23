@@ -184,3 +184,49 @@ describe("store platform", () => {
     expect((await onboardingView("woo-store"))!.steps.find((s) => s.key === "connect_store")!.done).toBe(true);
   });
 });
+
+describe("onboarding call calendar", () => {
+  // Monday 23 Nov 2026, 00:00 IST.
+  const NOW = Date.parse("2026-11-23T00:00:00+05:30");
+  const at = (s: string) => new Date(s).toISOString();
+  beforeAll(async () => {
+    for (const id of ["cal-a", "cal-b", "cal-c"]) {
+      await makeStore(id, "SETUP");
+      await createSteps(id);
+      await platformDb.store.update({ where: { id }, data: { contactEmail: null } });
+    }
+  });
+
+  it("offers Monday to Saturday, 9:00-18:00 IST, one-hour slots, no Sundays", async () => {
+    const { listCallSlots } = await import("@/lib/onboardingCall");
+    const days = await listCallSlots("cal-a", NOW);
+    expect(days[0].date).toBe("2026-11-23");
+    expect(days.some((d) => d.date === "2026-11-29")).toBe(false); // Sunday
+    expect(days[0].slots.map((s) => s.start)).toEqual(Array.from({ length: 9 }, (_, i) => at(`2026-11-23T${String(9 + i).padStart(2, "0")}:00:00+05:30`)));
+  });
+
+  it("books one store per hour, frees the old hour on reschedule, and refuses bad times", async () => {
+    const { listCallSlots, bookCall } = await import("@/lib/onboardingCall");
+    const ten = at("2026-11-24T10:00:00+05:30");
+    expect((await bookCall("cal-a", ten, "client:a", undefined, NOW)).when).toMatch(/10:00-11:00 IST/);
+    expect((await onboardingView("cal-a"))!.steps.find((s) => s.key === "book_call")!.done).toBe(true);
+    await expect(bookCall("cal-b", ten, "client:b", undefined, NOW)).rejects.toThrow(/just taken/);
+    const tue = (await listCallSlots("cal-b", NOW)).find((d) => d.date === "2026-11-24")!;
+    expect(tue.slots.find((s) => s.start === ten)).toMatchObject({ available: false, mine: false });
+    expect((await listCallSlots("cal-a", NOW)).find((d) => d.date === "2026-11-24")!.slots.find((s) => s.start === ten)).toMatchObject({ mine: true });
+    await bookCall("cal-a", at("2026-11-24T11:00:00+05:30"), "client:a", undefined, NOW);
+    await bookCall("cal-b", ten, "client:b", undefined, NOW); // freed
+    for (const bad of ["2026-11-29T10:00:00+05:30", "2026-11-24T08:00:00+05:30", "2026-11-24T18:00:00+05:30", "2026-11-24T10:30:00+05:30", "2026-12-30T10:00:00+05:30"]) {
+      await expect(bookCall("cal-c", at(bad), "client:c", undefined, NOW)).rejects.toThrow();
+    }
+    await expect(bookCall("cal-c", at("2026-11-23T01:00:00+05:30"), "client:c", undefined, NOW)).rejects.toThrow();
+  });
+
+  it("treats a call booked through the Cal.com/Calendly webhook as taken", async () => {
+    const { bookCall } = await import("@/lib/onboardingCall");
+    await platformDb.store.update({ where: { id: "cal-c" }, data: { onboardingCallAt: new Date("2026-11-25T14:30:00+05:30") } });
+    await expect(bookCall("cal-a", at("2026-11-25T14:00:00+05:30"), "client:a", undefined, NOW)).rejects.toThrow(/just taken/);
+    await expect(bookCall("cal-a", at("2026-11-25T15:00:00+05:30"), "client:a", undefined, NOW)).rejects.toThrow(/just taken/);
+    await bookCall("cal-a", at("2026-11-25T16:00:00+05:30"), "client:a", undefined, NOW);
+  });
+});

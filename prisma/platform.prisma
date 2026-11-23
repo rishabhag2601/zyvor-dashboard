@@ -40,11 +40,24 @@ model Store {
   signupKey          String?   @unique // idempotency key sent by the signup form
   updatedAt          DateTime  @updatedAt
 
-  poc   PlatformUser?    @relation(fields: [pocId], references: [id])
-  steps OnboardingStep[]
+  poc      PlatformUser?       @relation(fields: [pocId], references: [id])
+  steps    OnboardingStep[]
+  callSlot OnboardingCallSlot?
 
   @@index([status])
   @@index([pocId])
+}
+
+// One shared calendar of onboarding calls for all signup stores
+// (lib/onboardingCall.ts). startsAt is the primary key, so two stores can
+// never hold the same hour; storeId is unique, one call per store.
+model OnboardingCallSlot {
+  startsAt  DateTime @id
+  storeId   String   @unique
+  bookedBy  String // "client:<email>"
+  createdAt DateTime @default(now())
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
 }
 
 model OnboardingStep {

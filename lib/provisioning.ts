@@ -253,7 +253,7 @@ export async function provisionStore(input: SignupInput, headers?: Headers): Pro
     );
   }
   try {
-    await sendPlatformWhatsApp(input.phone, [input.name, card.name, card.bookingUrl ?? `${base}/${id}`]);
+    await sendPlatformWhatsApp(input.phone, [input.name, card.name, `${base}/${id}`]);
   } catch (err) {
     await audit("system", "whatsapp.failed", id, { error: (err as Error).message });
   }

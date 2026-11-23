@@ -43,7 +43,7 @@ export default function SetupChecklist({ store }: { store: string }) {
   const [isAdmin, setIsAdmin] = useState(false);
   const [shopifyOAuth, setShopifyOAuth] = useState(false);
   const [error, setError] = useState("");
-  const [modal, setModal] = useState<"shopify" | "woocommerce" | "meta" | null>(null);
+  const [modal, setModal] = useState<"shopify" | "woocommerce" | "meta" | "call" | null>(null);
   const [resend, setResend] = useState<"" | "busy" | "sent" | string>("");
   const [celebrate, setCelebrate] = useState(false);
   const wasVerified = useRef<boolean | null>(null);
@@ -101,8 +101,8 @@ export default function SetupChecklist({ store }: { store: string }) {
     }
     if (key === "connect_meta") return <Button size="sm" variant="primary" disabled={!view.emailVerified} title={view.emailVerified ? undefined : "Confirm your email first"} onClick={() => setModal("meta")}>{view.connections.meta ? "Reconnect" : "Connect"}</Button>;
     if (key === "invite_team") return <Link href={`/${store}/system-users`} className="ui-btn ui-btn-secondary sm">Invite</Link>;
-    if (key === "book_call" && view.poc?.bookingUrl)
-      return <a href={view.poc.bookingUrl} target="_blank" rel="noreferrer" className="ui-btn ui-btn-secondary sm">{view.call.at ? "Reschedule" : "Book"}</a>;
+    // Shared calendar (lib/onboardingCall.ts); stays after booking to reschedule.
+    if (key === "book_call") return <Button size="sm" variant={view.call.at ? "secondary" : "primary"} onClick={() => setModal("call")}>{view.call.at ? "Reschedule" : "Book now"}</Button>;
     return null;
   };
 
@@ -136,8 +136,9 @@ export default function SetupChecklist({ store }: { store: string }) {
                   </span>
                   {s.done
                     ? <Pill tone="success">{TICK}{doneLabel(s.key)}</Pill>
+                    : s.key === "book_call" && isAdmin ? null // its "Book now" button says who
                     : <Pill tone={OWNER_TONE[s.owner]}>{OWNER_LABEL[s.owner]}</Pill>}
-                  <span className="setup-step-action">{!s.done && action(s.key)}</span>
+                  <span className="setup-step-action">{(!s.done || s.key === "book_call") && action(s.key)}</span>
                 </li>
               );
             })}
@@ -159,7 +160,7 @@ export default function SetupChecklist({ store }: { store: string }) {
                 {view.call.at ? <div className="setup-call-at">{fmtCall(view.call.at)}</div> : <div className="setup-call-at setup-muted">Not booked yet</div>}
                 <div className="setup-buttons">
                   {view.call.at && view.call.url && <a className="ui-btn ui-btn-primary sm" href={view.call.url} target="_blank" rel="noreferrer">Join</a>}
-                  {view.poc.bookingUrl && <a className="ui-btn ui-btn-secondary sm" href={view.poc.bookingUrl} target="_blank" rel="noreferrer">{view.call.at ? "Reschedule" : "Book a call"}</a>}
+                  {isAdmin && <Button size="sm" onClick={() => setModal("call")}>{view.call.at ? "Reschedule" : "Book a call"}</Button>}
                 </div>
               </div>
               <div className="setup-buttons">
@@ -168,7 +169,7 @@ export default function SetupChecklist({ store }: { store: string }) {
               </div>
             </div>
           ) : (
-            <div className="setup-muted">We&apos;re assigning your onboarding manager. You&apos;ll get an email with their name and a link to book your call.</div>
+            <div className="setup-muted">We&apos;re assigning your onboarding manager. You can already book your onboarding call from the checklist.</div>
           )}
         </Card>
       </div>
@@ -176,6 +177,7 @@ export default function SetupChecklist({ store }: { store: string }) {
       {modal === "shopify" && <ShopifyModal oauth={shopifyOAuth} shopDomain={view.shopifyDomain} onClose={() => setModal(null)} onDone={load} />}
       {modal === "woocommerce" && <WooCommerceModal website={view.website} onClose={() => setModal(null)} onDone={load} />}
       {modal === "meta" && <MetaModal onClose={() => setModal(null)} onDone={load} />}
+      {modal === "call" && <CallModal booked={view.call.at} onClose={() => setModal(null)} onDone={load} />}
     </div>
   );
 }
@@ -232,6 +234,98 @@ function ShopifyModal({ oauth, shopDomain, onClose, onDone }: { oauth: boolean; 
             <span>Admin API access token</span>
             <input type="password" autoComplete="off" placeholder="shpat_…" value={token} onChange={(e) => setToken(e.target.value)} />
           </label>
+        </>
+      )}
+    </Modal>
+  );
+}
+
+interface CallDay { date: string; slots: { start: string; available: boolean; mine: boolean }[] }
+
+const hm = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" });
+const hmEnd = (iso: string) => hm(new Date(Date.parse(iso) + 3600_000).toISOString());
+
+// Onboarding call calendar: one shared calendar for all clients, Monday to
+// Saturday 9:00-18:00 IST, one-hour calls. Taken hours show as Booked.
+function CallModal({ booked, onClose, onDone }: { booked: string | null; onClose: () => void; onDone: () => void }) {
+  const [days, setDays] = useState<CallDay[] | null>(null);
+  const [day, setDay] = useState(0);
+  const [pick, setPick] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [done, setDone] = useState("");
+
+  const loadSlots = useCallback(() => {
+    fetch("/api/onboarding/call")
+      .then(async (r) => {
+        const d = await r.json();
+        if (!r.ok) throw new Error(d.error ?? `HTTP ${r.status}`);
+        setDays(d.days);
+        const first = (d.days as CallDay[]).findIndex((x) => x.slots.some((s) => s.available || s.mine));
+        setDay((cur) => (cur === 0 && first > 0 ? first : cur));
+      })
+      .catch((err: Error) => setError(`Could not load the calendar: ${err.message}`));
+  }, []);
+  useEffect(loadSlots, [loadSlots]);
+
+  async function book() {
+    if (!pick) return;
+    setBusy(true);
+    setError("");
+    const r = await fetch("/api/onboarding/call", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ start: pick }) });
+    const d = await r.json().catch(() => ({}));
+    setBusy(false);
+    if (!r.ok) {
+      setError(d.error ?? `HTTP ${r.status}`);
+      setPick(null);
+      loadSlots();
+      return;
+    }
+    setDone(`Booked: ${d.when}. We've emailed you the details.`);
+    onDone();
+  }
+
+  const d = days?.[day];
+  const dayLabel = (date: string) => new Date(`${date}T12:00:00+05:30`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
+  return (
+    <Modal
+      title={booked ? "Reschedule your onboarding call" : "Book your onboarding call"}
+      sub="One hour with your onboarding manager. Monday to Saturday, 9:00 to 18:00 IST."
+      onClose={onClose}
+      width={620}
+      footer={done ? <Button onClick={onClose}>Close</Button> : <Button variant="primary" disabled={!pick || busy} onClick={book}>{busy ? "Booking…" : pick ? `Book ${dayLabel(d!.date)}, ${hm(pick)}-${hmEnd(pick)}` : "Pick a time"}</Button>}
+    >
+      {error && <Note kind="err">{error}</Note>}
+      {done ? <Note kind="ok">{done}</Note> : !days ? <div className="setup-muted">Loading the calendar…</div> : (
+        <>
+          {booked && <div className="setup-muted" style={{ marginBottom: 10 }}>Now booked: {fmtCall(booked)}. Pick a new time to move it.</div>}
+          <div className="call-days" role="tablist">
+            {days.map((x, i) => {
+              const free = x.slots.filter((s) => s.available).length;
+              return (
+                <button key={x.date} type="button" role="tab" aria-selected={i === day} className={`call-day${i === day ? " on" : ""}`} onClick={() => { setDay(i); setPick(null); }}>
+                  <span>{dayLabel(x.date)}</span>
+                  <small>{free ? `${free} free` : "Full"}</small>
+                </button>
+              );
+            })}
+          </div>
+          {d && (
+            <div className="call-slots">
+              {d.slots.map((s) => (
+                <button
+                  key={s.start}
+                  type="button"
+                  disabled={!s.available}
+                  className={`call-slot${pick === s.start ? " on" : ""}${s.mine ? " mine" : ""}`}
+                  onClick={() => setPick(s.start)}
+                >
+                  {hm(s.start)}-{hmEnd(s.start)}
+                  {!s.available && <small>{s.mine ? "Your call" : "Booked"}</small>}
+                </button>
+              ))}
+            </div>
+          )}
         </>
       )}
     </Modal>
