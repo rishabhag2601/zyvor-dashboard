@@ -86,6 +86,9 @@ export default function SetupChecklist({ store }: { store: string }) {
   const [emailNote, setEmailNote] = useState(false);
   // The step being celebrated (StepCelebration), or null.
   const [celebration, setCelebration] = useState<string | null>(null);
+  // Short confirmation after a reschedule (moving the call is not a new
+  // step, so it gets no celebration).
+  const [toast, setToast] = useState("");
   const prevDone = useRef<string[] | null>(null);
 
   const load = useCallback(() => {
@@ -140,6 +143,11 @@ export default function SetupChecklist({ store }: { store: string }) {
     };
   }, [unverified, load, store]);
   const closeCelebration = useCallback(() => setCelebration(null), []);
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(""), 5000);
+    return () => clearTimeout(t);
+  }, [toast]);
 
   if (error) return <Note kind="err">{error}</Note>;
   if (!view) return null;
@@ -212,6 +220,7 @@ export default function SetupChecklist({ store }: { store: string }) {
   return (
     <div className="setup-checklist">
       {emailNote && <EmailVerifiedCelebration connectWhat={connectWhat(view.platform)} />}
+      {toast && <div className="setup-toast" role="status">{CALENDAR}{toast}</div>}
       {celebration && <StepCelebration stepLabel={doneLabel(celebration)} live={celebration === "go_live"} onClose={closeCelebration} />}
       {!view.emailVerified && (
         <Note kind="warn">
@@ -283,7 +292,7 @@ export default function SetupChecklist({ store }: { store: string }) {
       {modal === "shopify" && <ShopifyModal oauth={shopifyOAuth} shopDomain={view.shopifyDomain} onClose={() => setModal(null)} onDone={load} />}
       {modal === "woocommerce" && <WooCommerceModal website={view.website} onClose={() => setModal(null)} onDone={load} />}
       {modal === "meta" && <MetaModal onClose={() => setModal(null)} onDone={load} />}
-      {modal === "call" && <CallModal booked={view.call.at} onClose={() => setModal(null)} onDone={load} />}
+      {modal === "call" && <CallModal booked={view.call.at} onClose={() => setModal(null)} onDone={load} onMoved={(when) => { setModal(null); setToast(`Call moved to ${when}`); }} />}
     </div>
   );
 }
@@ -354,7 +363,7 @@ const hmEnd = (iso: string) => hm(new Date(Date.parse(iso) + 3600_000).toISOStri
 
 // Onboarding call calendar: one shared calendar for all clients, Monday to
 // Saturday 9:00-18:00 IST, one-hour calls. Taken hours show as Booked.
-function CallModal({ booked, onClose, onDone }: { booked: string | null; onClose: () => void; onDone: () => void }) {
+function CallModal({ booked, onClose, onDone, onMoved }: { booked: string | null; onClose: () => void; onDone: () => void; onMoved: (when: string) => void }) {
   const [days, setDays] = useState<CallDay[] | null>(null);
   const [day, setDay] = useState(0);
   const [pick, setPick] = useState<string | null>(null);
@@ -388,8 +397,9 @@ function CallModal({ booked, onClose, onDone }: { booked: string | null; onClose
       loadSlots();
       return;
     }
-    setDone(`Booked: ${d.when}. We've emailed you the details.`);
     onDone();
+    if (booked) return onMoved(d.when);
+    setDone(`Booked: ${d.when}. We've emailed you the details.`);
   }
 
   const d = days?.[day];
