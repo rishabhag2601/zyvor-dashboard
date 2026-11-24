@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Archivo, Geist_Mono, Inter, Plus_Jakarta_Sans } from "next/font/google";
+import { Bricolage_Grotesque, Geist_Mono, Inter, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import Sidebar from "./components/Sidebar";
 import ChatBot from "./components/ChatBot";
@@ -14,9 +14,10 @@ import { getStore } from "@/lib/storeRegistry";
 const inter = Inter({ variable: "--font-sans", subsets: ["latin"] });
 const jakarta = Plus_Jakarta_Sans({ variable: "--font-display", subsets: ["latin"], weight: ["500", "600", "700", "800"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
-// Zyvor "Forged" theme (2026-09-26): headings and KPI numbers in Archivo, a
-// tight industrial grotesque (see the Forged block in globals.css).
-const archivo = Archivo({ variable: "--font-forged", subsets: ["latin"], weight: ["500", "600", "700", "800"] });
+// Headings and KPI numbers in Bricolage Grotesque, the shipmantra.in landing
+// page's display face (2026-11-24; Archivo before). Still exposed as
+// --font-forged so every existing var() keeps working.
+const bricolage = Bricolage_Grotesque({ variable: "--font-forged", subsets: ["latin"], weight: ["500", "600", "700", "800"] });
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || "https://shipmantra.in"),
@@ -55,7 +56,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#17191D",
+  themeColor: "#f6f2ea",
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
@@ -65,7 +66,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const cookieStore = (await cookies()).get(STORE_COOKIE)?.value;
   const currentStore = cookieStore && !isLegacyStoreId(cookieStore) ? await getStore(cookieStore) : null;
   return (
-    <html lang="en" className={`${inter.variable} ${jakarta.variable} ${geistMono.variable} ${archivo.variable}`}>
+    <html lang="en" className={`${inter.variable} ${jakarta.variable} ${geistMono.variable} ${bricolage.variable}`}>
       <body style={{ background: "var(--bg-primary)", color: "var(--text-primary)", minHeight: "100vh", display: "flex" }}>
         <PwaRegister />
         <Sidebar currentStore={currentStore} />

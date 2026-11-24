@@ -485,7 +485,7 @@ export default function Sidebar({ currentStore }: { currentStore?: StoreInfo | n
               className="sidebar-nav-item"
               style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: "10px", padding: "6px 8px", borderRadius: "8px", textDecoration: "none", background: isActive(accountItem.href) ? "var(--sidebar-active-bg)" : "transparent", boxShadow: isActive(accountItem.href) ? "inset 2px 0 0 var(--accent)" : "none" }}
             >
-              <span aria-hidden style={{ width: "30px", height: "30px", borderRadius: "50%", background: "#33373f", color: "#e9d7ad", display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: "11.5px", fontWeight: 700, flexShrink: 0 }}>
+              <span aria-hidden style={{ width: "30px", height: "30px", borderRadius: "50%", background: "var(--accent-soft)", color: "var(--accent-text)", display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: "11.5px", fontWeight: 700, flexShrink: 0 }}>
                 {initialsOf(zyvorAccess?.email)}
               </span>
               <span style={{ minWidth: 0 }}>
@@ -514,9 +514,9 @@ export default function Sidebar({ currentStore }: { currentStore?: StoreInfo | n
           href="https://shipmantra.in"
           target="_blank"
           rel="noopener noreferrer"
-          style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "6px", padding: "0 12px 12px", fontSize: "11px", color: "#8f949e", textDecoration: "none" }}
+          style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "6px", padding: "0 12px 12px", fontSize: "11px", color: "var(--sidebar-text-muted)", textDecoration: "none" }}
         >
-          <ShipMantraLogo variant="mark" theme="dark" size={14} title="" />
+          <ShipMantraLogo variant="mark" theme="light" size={14} title="" />
           Powered by ShipMantra
         </a>
       </aside>

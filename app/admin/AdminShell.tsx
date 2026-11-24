@@ -48,7 +48,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
     <div className="admin-page">
       <header className="admin-bar">
         <div className="admin-brand">
-          <ShipMantraLogo theme="dark" size={28} />
+          <ShipMantraLogo theme="light" size={28} />
           <span className="admin-brand-tag">Console</span>
         </div>
         <nav className="admin-nav">

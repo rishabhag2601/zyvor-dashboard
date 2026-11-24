@@ -27,32 +27,32 @@
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
-   Design tokens (reskin 2026-11-18, all stores). Graphite + brass, the look
-   Zyvor's "Forged" theme introduced on 2026-09-26, now the base for every
-   store. Pages still style inline with the older palette hex values; the
+   Design tokens. Warm paper + ink + saffron, matching the shipmantra.in
+   landing page (2026-11-24; graphite + brass from the 2026-11-18 reskin
+   before). Pages still style inline with the older palette hex values; the
    remap layer at the bottom of this file maps those onto these tokens.
    ══════════════════════════════════════════════════════════════════════════ */
 :root {
-  --bg-page: #eef0f3;
-  --surface: #ffffff;
-  --surface-subtle: #f6f7f9;
-  --surface-footer: #fafbfc;
-  --border: #dde0e5;
-  --border-strong: #c8ccd3;
-  --divider: #eceef1;
-  --ink: #15171b;
-  --ink-2: #3f4550;
-  --ink-tab: #4a505a;
-  --muted: #5b616c;
-  --faint: #8a8f99;
-  --faint-2: #9aa0a9;
-  --accent: #c4953f;
-  --accent-soft: #fbf5e9;
-  --accent-text: #7a520f;
-  --accent-line: rgba(196, 149, 63, 0.55);
-  --accent-glow: rgba(196, 149, 63, 0.22);
-  --primary-btn: #1c1f24;
-  --primary-btn-hover: #2b2f36;
+  --bg-page: #f6f2ea;
+  --surface: #fffdf8;
+  --surface-subtle: #faf6ee;
+  --surface-footer: #f9f5ec;
+  --border: #e2dacb;
+  --border-strong: #cec4b0;
+  --divider: #ece5d8;
+  --ink: #17181b;
+  --ink-2: #44464d;
+  --ink-tab: #4f5157;
+  --muted: #6c6d72;
+  --faint: #8b877f;
+  --faint-2: #9a968d;
+  --accent: #e0542a;
+  --accent-soft: #fde6da;
+  --accent-text: #a83814;
+  --accent-line: rgba(224, 84, 42, 0.55);
+  --accent-glow: rgba(224, 84, 42, 0.2);
+  --primary-btn: #17181b;
+  --primary-btn-hover: #2a2b30;
 
   /* Semantic (pill fg / bg). */
   --success: #0f6b47;  --success-bg: #e5f5ee;
@@ -61,9 +61,9 @@
   --violet: #6d28d9;   --violet-bg: #f1ebfd;
   --warning: #8a4b00;  --warning-bg: #fff1dc;
   --danger: #b42318;   --danger-bg: #fdecea;
-  --neutral: #5b616c;  --neutral-bg: #eef0f3;
+  --neutral: #6c6d72;  --neutral-bg: #efe8db;
 
-  --shadow-pop: 0 12px 32px rgba(21, 23, 27, 0.16);
+  --shadow-pop: 0 12px 32px rgba(80, 60, 30, 0.16);
   --shadow-modal: 0 24px 60px rgba(0, 0, 0, 0.35);
   --overlay: rgba(21, 23, 27, 0.55);
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -76,7 +76,7 @@
   --text-primary: var(--ink);
   --text-secondary: var(--ink-2);
   --text-muted: var(--muted);
-  --accent-hover: #a87c2c;
+  --accent-hover: #c2441d;
   --accent-tint: var(--accent-soft);
   --navy: #1c1f24;
   --navy-deep: #15171b;
@@ -103,18 +103,18 @@
   --series-3: #1baf7a;
   --series-4: #eda100;
 
-  /* Sidebar (graphite, every store). */
-  --sidebar-bg: #17191d;
-  --sidebar-bg-solid: #17191d;
-  --sidebar-border: #2c3036;
-  --sidebar-hairline: #33373f;
-  --sidebar-card: #23262c;
-  --sidebar-text: #c9ccd2;
-  --sidebar-text-muted: #8f949e;
-  --sidebar-text-strong: #f4f5f7;
-  --sidebar-icon-active: #d3a54c;
-  --sidebar-active-bg: #2b2f36;
-  --sidebar-hover-bg: rgba(255, 255, 255, 0.06);
+  /* Sidebar (light paper, like the landing page; graphite before 2026-11-24). */
+  --sidebar-bg: #efe8db;
+  --sidebar-bg-solid: #efe8db;
+  --sidebar-border: #e2dacb;
+  --sidebar-hairline: #d9cfbb;
+  --sidebar-card: #fffdf8;
+  --sidebar-text: #44464d;
+  --sidebar-text-muted: #6c6d72;
+  --sidebar-text-strong: #17181b;
+  --sidebar-icon-active: #e0542a;
+  --sidebar-active-bg: #fffdf8;
+  --sidebar-hover-bg: rgba(23, 24, 27, 0.05);
 }
 
 /* Per-store hook (data-store on <main> and the sidebar). Every store points
@@ -127,7 +127,7 @@
 .sidebar-nav-item:hover { background: var(--sidebar-hover-bg) !important; }
 .sidebar-nav-item:focus-visible, .sidebar-signout:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .sidebar-icon svg { width: 17px; height: 17px; }
-.sidebar-store-card:hover { border-color: #454a53 !important; }
+.sidebar-store-card:hover { border-color: var(--border-strong) !important; }
 .sidebar-signout:hover { background: var(--sidebar-hover-bg) !important; color: var(--sidebar-text-strong) !important; }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -667,8 +667,8 @@ main.main-content ::-webkit-scrollbar-track { background: transparent; }
 /* Assistant button (outside <main>). */
 body:has(main.main-content) [style*="linear-gradient(135deg, rgb(74, 84, 225)"],
 body:has(main.main-content) [style*="linear-gradient(135deg,#4a54e1"] {
-  background: #1c1f24 !important;
-  box-shadow: 0 0 0 1px rgba(196, 149, 63, 0.6), 0 8px 20px rgba(17, 19, 22, 0.28) !important;
+  background: var(--primary-btn) !important;
+  box-shadow: 0 0 0 1px var(--accent-line), 0 8px 20px rgba(23, 24, 27, 0.24) !important;
 }
 
 /* Page padding on phones: 16px side gutter. */
@@ -783,15 +783,15 @@ body:has(main.main-content) [style*="linear-gradient(135deg,#4a54e1"] {
 
 /* Platform console (/admin): outside .main-content, uses the tokens directly. */
 .admin-page { min-height: 100vh; background: var(--bg-page); color: var(--ink); font-family: var(--font-sans), sans-serif; }
-.admin-bar { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; padding: 12px 24px; background: #1c1f24; color: #fff; box-shadow: inset 0 -2px 0 var(--accent); }
+.admin-bar { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; padding: 12px 24px; background: var(--sidebar-bg); color: var(--ink); border-bottom: 1px solid var(--border); }
 .admin-brand { display: flex; align-items: center; gap: 10px; }
 .admin-brand svg { display: block; }
-.admin-brand-tag { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #9aa0aa; border: 1px solid #3a3f47; border-radius: 999px; padding: 3px 8px; }
+.admin-brand-tag { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); border: 1px solid var(--border-strong); border-radius: 999px; padding: 3px 8px; }
 .admin-nav { display: flex; gap: 4px; flex: 1; flex-wrap: wrap; }
-.admin-nav a { color: #c8ccd3; text-decoration: none; font-size: 14px; padding: 6px 10px; border-radius: 8px; }
-.admin-nav a.active, .admin-nav a:hover { color: #fff; background: rgba(255, 255, 255, 0.08); }
-.admin-user { display: flex; align-items: center; gap: 10px; font-size: 13px; color: #c8ccd3; }
-.admin-user .ui-btn { color: #fff; }
+.admin-nav a { color: var(--ink-2); text-decoration: none; font-size: 14px; padding: 6px 10px; border-radius: 8px; }
+.admin-nav a.active, .admin-nav a:hover { color: var(--ink); background: var(--surface); }
+.admin-user { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--ink-2); }
+.admin-user .ui-btn { color: var(--ink); }
 .admin-body { max-width: 1300px; margin: 0 auto; padding: 24px 16px 48px; display: grid; gap: 14px; }
 .admin-title { font: 800 26px/1.2 var(--font-forged), var(--font-sans), sans-serif; margin: 0; }
 .admin-title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
