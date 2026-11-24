@@ -316,11 +316,24 @@
   .idcol .job li { padding-left: 22px; position: relative; margin-bottom: 7px; line-height: 1.45; }
   .idcol .job li::before { content: ""; position: absolute; left: 2px; top: 6px; width: 10px; height: 6px; border-left: 2px solid var(--ink); border-bottom: 2px solid var(--ink); transform: rotate(-45deg); }
   .idcol .handoff { font-size: 14px; background: var(--saffron-soft); color: var(--ink); border-radius: 12px; padding: 10px 12px; }
-  .listen { margin-top: 14px; border: 1.5px solid var(--ink); border-radius: 14px; padding: 12px 14px; background: var(--card); }
-  .listen .lh { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font: 600 12px var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
-  .listen .lh b { color: var(--saffron-text); font-weight: 700; }
-  .listen p { font-size: 13.5px; margin: 6px 0 10px; color: var(--ink); }
-  .listen audio { width: 100%; height: 36px; display: block; }
+  .listen-live { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: -6px 0 18px; }
+  .live-btn { display: inline-flex; align-items: center; gap: 12px; border: 1.5px solid var(--ink); background: var(--card); color: var(--ink); border-radius: 999px; padding: 6px 18px 6px 6px; font: 600 15px Inter, sans-serif; cursor: pointer; box-shadow: 0 2px 0 var(--ink); transition: transform .15s, box-shadow .15s; }
+  .live-btn:hover { transform: translateY(-2px); box-shadow: 0 4px 0 var(--ink); }
+  .live-btn .ring { width: 40px; height: 40px; border-radius: 50%; background: conic-gradient(var(--saffron) calc(var(--p, 0) * 1turn), var(--saffron-soft) 0); display: grid; place-items: center; flex: none; }
+  .live-btn .ring i { width: 32px; height: 32px; border-radius: 50%; background: var(--saffron); display: grid; place-items: center; color: #fff; }
+  .live-btn .ring svg { width: 14px; height: 14px; }
+  .live-btn .ic-pause { display: none; }
+  .live-btn.playing .ic-play { display: none; }
+  .live-btn.playing .ic-pause { display: block; }
+  .live-btn small { display: block; font: 500 12px var(--mono); color: var(--muted); margin-top: 1px; }
+  .live-btn .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #d92d20; margin-right: 6px; vertical-align: 1px; }
+  .live-btn.playing .dot { animation: livedot 1s infinite; }
+  @keyframes livedot { 50% { opacity: .2; } }
+  .listen-live .hand { font-size: 20px; }
+  .live-btn > span:last-child { text-align: left; }
+  @media (max-width: 520px) { .listen-live .hand { display: none; } }
+  .lang-line { font-size: 14px; color: var(--muted); margin: -8px 0 16px; }
+  .lang-line b { color: var(--ink); font-weight: 600; }
   .lang-band { margin-top: 40px; text-align: center; font-size: 17px; }
   .lang-band b { font-family: var(--hand); font-size: 24px; color: var(--saffron-text); font-weight: 600; }
   .lang-band .langs { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 14px; }
@@ -692,7 +705,12 @@
           <span class="pin" aria-hidden="true" style="color:var(--c-todo)"><svg class="bot" viewBox="0 0 72 72" aria-hidden="true"><ellipse cx="34" cy="69" rx="17" ry="2.6" fill="rgba(0,0,0,.12)"/><rect x="6" y="38" width="7" height="18" rx="3.5" fill="currentColor" opacity=".75"/><g class="bot-arm"><rect x="55" y="14" width="7" height="22" rx="3.5" fill="currentColor" opacity=".85"/><circle cx="58.5" cy="13" r="4.6" fill="currentColor"/></g><line x1="34" y1="22" x2="34" y2="14" stroke="#4a505a" stroke-width="2.4" stroke-linecap="round"/><circle class="bot-light" cx="34" cy="12" r="3.4" fill="currentColor"/><rect x="13" y="22" width="42" height="40" rx="13" fill="currentColor"/><rect x="17" y="25" width="16" height="3" rx="1.5" fill="#fff" opacity=".35"/><rect x="17" y="29" width="34" height="25" rx="8" fill="#15171b"/><g class="bot-eyes"><rect x="23" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/><rect x="38" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/></g><path d="M29 48 q5 3.4 10 0" stroke="#f4f5f7" stroke-width="2" fill="none" stroke-linecap="round"/></svg></span>
           <div>
             <div class="when">DAY 1 · 10:04 AM</div>
-            <h3><span class="who">Todo</span> calls and confirms, in Hindi.</h3>
+            <h3><span class="who">Todo</span> calls and confirms, in the customer's language.</h3>
+            <div class="listen-live">
+              <button class="live-btn" type="button" data-src="/audio/cod-confirmation-zyv-4912.mp3" aria-label="Listen to Simran live"><span class="ring"><i><svg class="ic-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><svg class="ic-pause" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg></i></span><span><span class="dot"></span>Listen to Simran live<small>COD confirmation · #ZYV-4912 · 0:41</small></span></button>
+              <span class="hand">← a real call by our agent</span>
+            </div>
+            <p class="lang-line">Starts in Hindi and switches the moment the customer does: <b>English, Hinglish, Tamil, Telugu, Kannada, Malayalam, Bengali, Marathi, Gujarati</b> and every other Indian language.</p>
             <div class="art">
               <div class="wavebar" aria-hidden="true"><i class="on" style="--h:9px"></i><i class="on" style="--h:11px"></i><i class="on" style="--h:6px"></i><i class="on" style="--h:8px"></i><i class="on" style="--h:12px"></i><i class="on" style="--h:13px"></i><i class="on" style="--h:6px"></i><i class="on" style="--h:21px"></i><i class="on" style="--h:16px"></i><i class="on" style="--h:12px"></i><i class="on" style="--h:9px"></i><i class="on" style="--h:18px"></i><i class="on" style="--h:15px"></i><i class="on" style="--h:5px"></i><i class="on" style="--h:11px"></i><i class="on" style="--h:7px"></i><i class="on" style="--h:10px"></i><i class="on" style="--h:5px"></i><i class="on" style="--h:7px"></i><i class="on" style="--h:6px"></i><i class="on" style="--h:4px"></i><i class="on" style="--h:4px"></i><i class="on" style="--h:4px"></i><i class="on" style="--h:4px"></i><i class="on" style="--h:4px"></i><i class="on" style="--h:4px"></i><i class="on" style="--h:5px"></i><i class="on" style="--h:4px"></i><i class="on" style="--h:6px"></i><i class="on" style="--h:7px"></i><i style="--h:9px"></i><i style="--h:7px"></i><i style="--h:6px"></i><i style="--h:17px"></i><i style="--h:11px"></i><i style="--h:8px"></i><i style="--h:14px"></i><i style="--h:10px"></i><i style="--h:7px"></i><i style="--h:19px"></i><i style="--h:11px"></i><i style="--h:11px"></i><i style="--h:5px"></i><i style="--h:20px"></i><i style="--h:8px"></i><i style="--h:16px"></i><i style="--h:10px"></i><i style="--h:6px"></i><span class="t">0:48</span></div>
               <div class="chat">
@@ -726,6 +744,10 @@
           <div>
             <div class="when">DAY 3 · 06:40 PM</div>
             <h3>Courier says "not available". <span class="who">Vibo</span> rescues it.</h3>
+            <div class="listen-live">
+              <button class="live-btn" type="button" data-src="/audio/ndr-rescue-4534.mp3" aria-label="Listen to Simran live"><span class="ring"><i><svg class="ic-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><svg class="ic-pause" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg></i></span><span><span class="dot"></span>Listen to Simran live<small>NDR rescue · #4534 · 1:49</small></span></button>
+              <span class="hand">← a real call by our agent</span>
+            </div>
             <div class="art">
               <div class="ticket-head"><span>RE-ATTEMPT TICKET</span><span class="pill warn">NDR</span></div>
               <div class="ticket">
@@ -875,11 +897,6 @@
             <p>Calls every new COD customer in their own language, Hindi, English, Hinglish or any regional language, on a schedule you set, and confirms or cancels the order with them.</p>
             <ul><li>Natural voice calls in the customer's language, with retries through the day</li><li>Flags risky buyers whose earlier orders came back</li><li>A second AI reads the transcript before any order is cancelled</li></ul>
             <div class="handoff"><b>Hands to you:</b>Unclear answers, wrong numbers and repeat-RTO customers.</div>
-            <div class="listen">
-              <div class="lh"><span>Real call · order <b>#ZYV-4912</b></span><span>0:41</span></div>
-              <p>Todo confirms a COD order, states the amount due on delivery and the delivery time.</p>
-              <audio controls preload="none" src="/audio/cod-confirmation-zyv-4912.mp3">Your browser cannot play this recording.</audio>
-            </div>
           </div>
         </div>
 
@@ -900,11 +917,6 @@
             <p>When a courier marks "customer not available", the agent raises the re-attempt, calls the customer for a day and time, and keeps chasing the courier until it's delivered.</p>
             <ul><li>Re-attempt tickets raised automatically, the same day</li><li>Customer's chosen slot posted to the courier, checked against the call</li><li>Daily follow-ups on quiet courier tickets</li></ul>
             <div class="handoff"><b>Hands to you:</b>Refusals, address problems and day/time mismatches.</div>
-            <div class="listen">
-              <div class="lh"><span>Real call · order <b>#4534</b></span><span>1:49</span></div>
-              <p>Vibo rescues a failed delivery: the customer picks a re-delivery time and asks the courier to call first.</p>
-              <audio controls preload="none" src="/audio/ndr-rescue-4534.mp3">Your browser cannot play this recording.</audio>
-            </div>
           </div>
         </div>
 
@@ -1200,6 +1212,22 @@
   var onScroll = function () { header.classList.toggle("scrolled", window.scrollY > 8); };
   window.addEventListener("scroll", onScroll, { passive: true }); onScroll();
 
+  (function () {
+    var cur = null, curBtn = null;
+    document.querySelectorAll(".live-btn").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        if (curBtn === btn) { if (cur.paused) cur.play(); else cur.pause(); return; }
+        if (cur) { cur.pause(); curBtn.classList.remove("playing"); curBtn.style.setProperty("--p", 0); }
+        var a = new Audio(btn.getAttribute("data-src"));
+        cur = a; curBtn = btn;
+        a.addEventListener("play", function () { btn.classList.add("playing"); });
+        a.addEventListener("pause", function () { btn.classList.remove("playing"); });
+        a.addEventListener("timeupdate", function () { if (a.duration) btn.style.setProperty("--p", a.currentTime / a.duration); });
+        a.addEventListener("ended", function () { btn.style.setProperty("--p", 0); cur = null; curBtn = null; });
+        a.play();
+      });
+    });
+  })();
   var reveal = document.querySelectorAll(".rv");
   if (!("IntersectionObserver" in window)) {
     reveal.forEach(function (el) { el.classList.add("in"); });
