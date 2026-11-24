@@ -529,6 +529,12 @@
   .quote footer b { color: var(--ink); display: block; }
   @media (max-width: 900px) { .quotes { grid-template-columns: minmax(0, 1fr); } }
 
+  .trial { display: inline-flex; align-items: center; gap: 7px; font: 600 14.5px Inter, sans-serif; color: var(--ok); }
+  .trial svg { width: 16px; height: 16px; flex-shrink: 0; }
+  .hdr-trial { font: 600 13px Inter, sans-serif; color: var(--ok); background: var(--ok-bg); border-radius: 999px; padding: 5px 11px; white-space: nowrap; }
+  @media (max-width: 1100px) { .hdr-trial { display: none; } }
+  .plan .gst b { color: var(--ok); font-weight: 600; }
+
   /* reveal */
   .rv { opacity: 0; transform: translateY(18px); transition: opacity .7s ease, transform .7s cubic-bezier(.2,.7,.2,1); }
   .rv.in { opacity: 1; transform: none; }
@@ -556,6 +562,7 @@
     </nav>
     <div class="bar-cta">
       <a class="login" href="https://app.shipmantra.in/login">Log in</a>
+      <span class="hdr-trial">14-day free trial</span>
       <a class="btn btn-ink" href="https://app.shipmantra.in/signup">Start free setup</a>
     </div>
   </div>
@@ -572,6 +579,7 @@
           <a class="btn btn-ink" href="https://app.shipmantra.in/signup">Start free setup <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
           <a class="btn btn-plain" href="#agents">Meet the agents</a>
         </div>
+        <div class="trial" style="margin-top:16px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>14-day free trial on every plan</div>
         <div class="proofline">
           <span class="faces" aria-hidden="true"><span><img src="brands/zyvor.png" alt=""></span><span class="wide"><img src="brands/towish.png" alt=""></span><span class="s">S</span></span>
           <span>Running daily for <b>Zyvor</b>, <b>Towish</b> and <b>Shukham</b>.</span>
@@ -821,6 +829,7 @@
           <h2>Just starting out? <em>This is your lifesaver.</em></h2>
           <p>ShipMantra replaces a team of 12–13 people from day one. No hiring, no training, no salaries to manage, and nothing to set up alone: your onboarding buddy does it with you.</p>
           <a class="btn btn-ink" href="https://app.shipmantra.in/signup">Start free setup <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+          <div class="trial" style="margin-top:16px;display:flex"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>14-day free trial on every plan</div>
         </div>
         <div class="tally" aria-label="Team you would otherwise hire">
           <div class="row"><s>Tele-callers (COD + NDR)</s><span>2</span></div>
@@ -1031,14 +1040,14 @@
       <div class="sec-head">
         <p class="eyebrow">Pricing</p>
         <h2>Start with clarity, <em>add modules as you grow.</em></h2>
-        <p class="lede">Every plan includes the one before it. Setup and your onboarding buddy are free on every plan.</p>
+        <p class="lede">Every plan includes the one before it. Setup and your onboarding buddy are free on every plan, and every plan starts with a 14-day free trial.</p>
       </div>
       <div class="plans">
         <div class="plan">
           <h3>Overview</h3>
           <div class="for">Know your real numbers every morning</div>
           <div class="price"><b class="num">₹1,999</b><span>/ month</span></div>
-          <div class="gst">+ GST</div>
+          <div class="gst">+ GST · <b>14-day free trial</b></div>
           <a class="btn btn-line" href="https://app.shipmantra.in/signup">Start free setup</a>
           <div class="inc">Includes</div>
           <ul><li>Today dashboard</li><li>True P&amp;L, daily</li><li>Sales and RTO analytics</li><li>Product diagnosis</li><li>Team logins and expenses</li></ul>
@@ -1047,7 +1056,7 @@
           <h3>Orders</h3>
           <div class="for">Run shipping, NDR and RTO from one place</div>
           <div class="price"><b class="num">₹2,999</b><span>/ month</span></div>
-          <div class="gst">+ GST</div>
+          <div class="gst">+ GST · <b>14-day free trial</b></div>
           <a class="btn btn-line" href="https://app.shipmantra.in/signup">Start free setup</a>
           <div class="inc">Everything in Overview, plus</div>
           <ul><li>Bulk courier booking</li><li>Labels, pick lists and manifests</li><li>NDR and RTO tracking</li><li>Inventory</li></ul>
@@ -1057,7 +1066,7 @@
           <h3>Growth</h3>
           <div class="for">Scale ads and retention on numbers you trust</div>
           <div class="price"><b class="num">₹5,999</b><span>/ month</span></div>
-          <div class="gst">+ GST</div>
+          <div class="gst">+ GST · <b>14-day free trial</b></div>
           <a class="btn btn-ink" href="https://app.shipmantra.in/signup">Start free setup</a>
           <div class="inc">Everything in Orders, plus</div>
           <ul><li>Meta Ads: spend, ROAS, creatives</li><li>Store automations</li><li>WhatsApp order updates and cart recovery</li></ul>
@@ -1066,7 +1075,7 @@
           <h3>Customers</h3>
           <div class="for">Let AI answer your customers everywhere</div>
           <div class="price"><b class="num">₹9,999</b><span>/ month</span></div>
-          <div class="gst">+ GST</div>
+          <div class="gst">+ GST · <b>14-day free trial</b></div>
           <a class="btn btn-line" href="https://app.shipmantra.in/signup">Start free setup</a>
           <div class="inc">Everything in Growth, plus</div>
           <ul><li>AI support agent for your inbox</li><li>AI replies to ad comments</li><li>AI replies to Instagram DMs</li><li>Agent learning from your team's edits</li></ul>
@@ -1114,7 +1123,7 @@
         <details><summary>Which languages do the agents speak?</summary><p>Calls start in Hindi and follow the customer into English or Hinglish. Comment and DM replies are written in the language the customer used.</p></details>
         <details><summary>Which courier do I need?</summary><p>ShipMantra books shipments through a courier aggregator account in your name. Tell us which one you use at signup and we'll set it up on the call.</p></details>
         <details><summary>Is my data safe?</summary><p>Every store has its own separate database. Store, ads and courier credentials are stored encrypted, and only your team and your onboarding buddy can see your store.</p></details>
-        <details><summary>What does it cost?</summary><p>Plans start at ₹1,999 a month for Overview and go up to ₹9,999 for the full Customers plan; each plan includes the one before it. Setup is free, and the COD and NDR calling agents are quoted on your call volume. You pay nothing before your store goes live.</p></details>
+        <details><summary>What does it cost?</summary><p>Plans start at ₹1,999 a month for Overview and go up to ₹9,999 for the full Customers plan; each plan includes the one before it. Every plan starts with a 14-day free trial and setup is free. The COD and NDR calling agents are quoted on your call volume. You pay nothing before your store goes live.</p></details>
       </div>
     </div>
   </section>
@@ -1128,6 +1137,7 @@
           <a class="btn btn-ink" href="https://app.shipmantra.in/signup">Start free setup <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
           <a class="btn btn-plain" href="https://app.shipmantra.in/login">Log in</a>
         </div>
+        <div class="trial" style="margin-top:16px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>14-day free trial on every plan</div>
       </div>
       <div class="gang wave" id="gang" aria-hidden="true">
         <span style="color:var(--c-todo);--d:0s"><svg class="bot" viewBox="0 0 72 72" aria-hidden="true"><ellipse cx="34" cy="69" rx="17" ry="2.6" fill="rgba(0,0,0,.12)"/><rect x="6" y="38" width="7" height="18" rx="3.5" fill="currentColor" opacity=".75"/><g class="bot-arm"><rect x="55" y="14" width="7" height="22" rx="3.5" fill="currentColor" opacity=".85"/><circle cx="58.5" cy="13" r="4.6" fill="currentColor"/></g><line x1="34" y1="22" x2="34" y2="14" stroke="#4a505a" stroke-width="2.4" stroke-linecap="round"/><circle class="bot-light" cx="34" cy="12" r="3.4" fill="currentColor"/><rect x="13" y="22" width="42" height="40" rx="13" fill="currentColor"/><rect x="17" y="25" width="16" height="3" rx="1.5" fill="#fff" opacity=".35"/><rect x="17" y="29" width="34" height="25" rx="8" fill="#15171b"/><g class="bot-eyes"><rect x="23" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/><rect x="38" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/></g><path d="M29 48 q5 3.4 10 0" stroke="#f4f5f7" stroke-width="2" fill="none" stroke-linecap="round"/></svg></span><span style="color:var(--c-vibo);--d:.2s"><svg class="bot" viewBox="0 0 72 72" aria-hidden="true"><ellipse cx="34" cy="69" rx="17" ry="2.6" fill="rgba(0,0,0,.12)"/><rect x="6" y="38" width="7" height="18" rx="3.5" fill="currentColor" opacity=".75"/><g class="bot-arm"><rect x="55" y="14" width="7" height="22" rx="3.5" fill="currentColor" opacity=".85"/><circle cx="58.5" cy="13" r="4.6" fill="currentColor"/></g><line x1="34" y1="22" x2="34" y2="14" stroke="#4a505a" stroke-width="2.4" stroke-linecap="round"/><circle class="bot-light" cx="34" cy="12" r="3.4" fill="currentColor"/><rect x="13" y="22" width="42" height="40" rx="13" fill="currentColor"/><rect x="17" y="25" width="16" height="3" rx="1.5" fill="#fff" opacity=".35"/><rect x="17" y="29" width="34" height="25" rx="8" fill="#15171b"/><g class="bot-eyes"><rect x="23" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/><rect x="38" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/></g><path d="M29 48 q5 3.4 10 0" stroke="#f4f5f7" stroke-width="2" fill="none" stroke-linecap="round"/></svg></span><span style="color:var(--c-mega);--d:.4s"><svg class="bot" viewBox="0 0 72 72" aria-hidden="true"><ellipse cx="34" cy="69" rx="17" ry="2.6" fill="rgba(0,0,0,.12)"/><rect x="6" y="38" width="7" height="18" rx="3.5" fill="currentColor" opacity=".75"/><g class="bot-arm"><rect x="55" y="14" width="7" height="22" rx="3.5" fill="currentColor" opacity=".85"/><circle cx="58.5" cy="13" r="4.6" fill="currentColor"/></g><line x1="34" y1="22" x2="34" y2="14" stroke="#4a505a" stroke-width="2.4" stroke-linecap="round"/><circle class="bot-light" cx="34" cy="12" r="3.4" fill="currentColor"/><rect x="13" y="22" width="42" height="40" rx="13" fill="currentColor"/><rect x="17" y="25" width="16" height="3" rx="1.5" fill="#fff" opacity=".35"/><rect x="17" y="29" width="34" height="25" rx="8" fill="#15171b"/><g class="bot-eyes"><rect x="23" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/><rect x="38" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/></g><path d="M29 48 q5 3.4 10 0" stroke="#f4f5f7" stroke-width="2" fill="none" stroke-linecap="round"/></svg></span><span style="color:var(--c-warrior);--d:.6s"><svg class="bot" viewBox="0 0 72 72" aria-hidden="true"><ellipse cx="34" cy="69" rx="17" ry="2.6" fill="rgba(0,0,0,.12)"/><rect x="6" y="38" width="7" height="18" rx="3.5" fill="currentColor" opacity=".75"/><g class="bot-arm"><rect x="55" y="14" width="7" height="22" rx="3.5" fill="currentColor" opacity=".85"/><circle cx="58.5" cy="13" r="4.6" fill="currentColor"/></g><line x1="34" y1="22" x2="34" y2="14" stroke="#4a505a" stroke-width="2.4" stroke-linecap="round"/><circle class="bot-light" cx="34" cy="12" r="3.4" fill="currentColor"/><rect x="13" y="22" width="42" height="40" rx="13" fill="currentColor"/><rect x="17" y="25" width="16" height="3" rx="1.5" fill="#fff" opacity=".35"/><rect x="17" y="29" width="34" height="25" rx="8" fill="#15171b"/><g class="bot-eyes"><rect x="23" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/><rect x="38" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/></g><path d="M29 48 q5 3.4 10 0" stroke="#f4f5f7" stroke-width="2" fill="none" stroke-linecap="round"/></svg></span>
