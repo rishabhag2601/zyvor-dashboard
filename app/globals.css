@@ -728,7 +728,7 @@ body:has(main.main-content) [style*="linear-gradient(135deg,#4a54e1"] {
 .setup-count span { font-size: 15px; font-weight: 700; color: var(--muted); }
 .setup-count small { grid-column: 1 / -1; font-size: 11px; color: var(--muted); }
 .setup-progress { height: 6px; border-radius: 3px; background: var(--divider); overflow: hidden; margin-bottom: 8px; }
-.setup-progress > div { height: 100%; background: var(--accent); border-radius: 3px; transition: width .4s; }
+.setup-progress > div { height: 100%; background: var(--ink); border-radius: 3px; transition: width .4s; }
 .setup-section-label { margin: 18px 0 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .setup-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--divider); border-radius: 12px; overflow: hidden; }
 .setup-row, .setup-golive { display: grid; grid-template-columns: 28px minmax(0, 1fr) 190px; gap: 14px; align-items: center; min-height: 60px; padding: 10px 14px; }
