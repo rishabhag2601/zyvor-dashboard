@@ -9,6 +9,8 @@ import { isTowishTrackHost } from "@/lib/isTowishTrackHost";
 import type { ModuleKey } from "@/lib/zyvorModules";
 import { storeHas } from "@/lib/storeFeatures";
 import { isChromelessPath } from "@/lib/chromeless";
+import ThemePicker from "./ThemePicker";
+import type { ThemeId } from "@/lib/themes";
 
 const NAV: { href: string; label: string; module: ModuleKey; icon: React.ReactNode }[] = [
   {
@@ -250,7 +252,7 @@ function initialsOf(email: string | null | undefined): string {
   return (parts.length > 1 ? parts[0][0] + parts[1][0] : local.slice(0, 2)).toUpperCase();
 }
 
-export default function Sidebar({ currentStore }: { currentStore?: StoreInfo | null }) {
+export default function Sidebar({ currentStore, theme }: { currentStore?: StoreInfo | null; theme: ThemeId }) {
   if (currentStore && typeof window !== "undefined") addStore(currentStore);
   const pathname = usePathname();
   const router = useRouter();
@@ -415,6 +417,7 @@ export default function Sidebar({ currentStore }: { currentStore?: StoreInfo | n
             </div>
             <span style={{ fontSize: "11px", fontWeight: 600, color: "var(--sidebar-text)", whiteSpace: "nowrap", flexShrink: 0 }}>Switch ⇄</span>
           </Link>
+          <ThemePicker initial={theme} />
         </div>
 
         {/* Nav */}

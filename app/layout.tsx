@@ -8,6 +8,7 @@ import PwaRegister from "./components/PwaRegister";
 import { cookies } from "next/headers";
 import { STORE_COOKIE, isLegacyStoreId } from "@/lib/stores";
 import { getStore } from "@/lib/storeRegistry";
+import { DEFAULT_THEME, THEME_COOKIE, isThemeId } from "@/lib/themes";
 
 // UI text in Inter (tabular figures on for money/counts, see globals.css);
 // headings and KPI numbers in Plus Jakarta Sans. Redesign 2026-09-25.
@@ -63,13 +64,16 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // The sidebar renders beside (not inside) app/[store]/layout.tsx, so a
   // signup store's registry entry reaches it here, from the active store
   // cookie. Only that one store is sent to the browser, never the list.
-  const cookieStore = (await cookies()).get(STORE_COOKIE)?.value;
+  const jar = await cookies();
+  const cookieStore = jar.get(STORE_COOKIE)?.value;
+  const themeCookie = jar.get(THEME_COOKIE)?.value;
+  const theme = isThemeId(themeCookie) ? themeCookie : DEFAULT_THEME;
   const currentStore = cookieStore && !isLegacyStoreId(cookieStore) ? await getStore(cookieStore) : null;
   return (
-    <html lang="en" className={`${inter.variable} ${jakarta.variable} ${geistMono.variable} ${bricolage.variable}`}>
+    <html lang="en" data-theme-palette={theme} className={`${inter.variable} ${jakarta.variable} ${geistMono.variable} ${bricolage.variable}`}>
       <body style={{ background: "var(--bg-primary)", color: "var(--text-primary)", minHeight: "100vh", display: "flex" }}>
         <PwaRegister />
-        <Sidebar currentStore={currentStore} />
+        <Sidebar currentStore={currentStore} theme={theme} />
         <MainFrame>{children}</MainFrame>
         <ChatBot />
       </body>

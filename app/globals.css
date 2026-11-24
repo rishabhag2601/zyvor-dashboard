@@ -124,6 +124,57 @@
   --store-accent: var(--accent);
 }
 
+/* Theme palettes picked from the sidebar swatches (lib/themes.ts,
+   app/components/ThemePicker.tsx). Saffron is the :root default above. */
+html[data-theme-palette="ocean"] {
+  --bg-page: #eef3f8; --surface: #ffffff; --surface-subtle: #f6f9fc; --surface-footer: #f4f7fb;
+  --border: #d9e2ec; --border-strong: #c3cfdc; --divider: #e6edf4; --neutral-bg: #e8eef5;
+  --accent: #2563eb; --accent-soft: #e3ecfd; --accent-text: #1d4fb8; --accent-hover: #1d4fd8;
+  --accent-line: rgba(37, 99, 235, 0.5); --accent-glow: rgba(37, 99, 235, 0.18);
+  --sidebar-bg: #e6edf5; --sidebar-bg-solid: #e6edf5; --sidebar-border: #d9e2ec; --sidebar-hairline: #cfdae6;
+  --sidebar-card: #ffffff; --sidebar-active-bg: #ffffff; --sidebar-icon-active: #2563eb;
+}
+html[data-theme-palette="forest"] {
+  --bg-page: #f1f4ef; --surface: #fdfefc; --surface-subtle: #f6f8f4; --surface-footer: #f4f7f2;
+  --border: #dbe3d6; --border-strong: #c4d0bd; --divider: #e7ece3; --neutral-bg: #e7ede3;
+  --accent: #1f8a5b; --accent-soft: #e1f3e9; --accent-text: #12603f; --accent-hover: #187249;
+  --accent-line: rgba(31, 138, 91, 0.5); --accent-glow: rgba(31, 138, 91, 0.18);
+  --sidebar-bg: #e6ece2; --sidebar-bg-solid: #e6ece2; --sidebar-border: #dbe3d6; --sidebar-hairline: #cfdac8;
+  --sidebar-card: #fdfefc; --sidebar-active-bg: #fdfefc; --sidebar-icon-active: #1f8a5b;
+}
+html[data-theme-palette="plum"] {
+  --bg-page: #f4f1f8; --surface: #fefdff; --surface-subtle: #f8f6fb; --surface-footer: #f6f3fa;
+  --border: #e2dbec; --border-strong: #cdc2dc; --divider: #ece7f2; --neutral-bg: #ece6f3;
+  --accent: #7c3aed; --accent-soft: #efe7fd; --accent-text: #5b21b6; --accent-hover: #6d28d9;
+  --accent-line: rgba(124, 58, 237, 0.5); --accent-glow: rgba(124, 58, 237, 0.18);
+  --sidebar-bg: #ebe5f3; --sidebar-bg-solid: #ebe5f3; --sidebar-border: #e2dbec; --sidebar-hairline: #d8cee6;
+  --sidebar-card: #fefdff; --sidebar-active-bg: #fefdff; --sidebar-icon-active: #7c3aed;
+}
+html[data-theme-palette="rose"] {
+  --bg-page: #f8f1f2; --surface: #fffdfd; --surface-subtle: #fbf6f7; --surface-footer: #faf4f5;
+  --border: #ecdcdf; --border-strong: #dcc4c9; --divider: #f2e7e9; --neutral-bg: #f2e8ea;
+  --accent: #db2763; --accent-soft: #fce4ec; --accent-text: #9f1645; --accent-hover: #be1d55;
+  --accent-line: rgba(219, 39, 99, 0.5); --accent-glow: rgba(219, 39, 99, 0.18);
+  --sidebar-bg: #f2e6e8; --sidebar-bg-solid: #f2e6e8; --sidebar-border: #ecdcdf; --sidebar-hairline: #e3cfd3;
+  --sidebar-card: #fffdfd; --sidebar-active-bg: #fffdfd; --sidebar-icon-active: #db2763;
+}
+html[data-theme-palette="graphite"] {
+  --bg-page: #eef0f3; --surface: #ffffff; --surface-subtle: #f7f8fa; --surface-footer: #f6f7f9;
+  --border: #dde0e5; --border-strong: #c8ccd3; --divider: #eceef1; --neutral-bg: #eceef1;
+  --accent: #c4953f; --accent-soft: #fbf5e9; --accent-text: #7a520f; --accent-hover: #a97e2f;
+  --accent-line: rgba(196, 149, 63, 0.5); --accent-glow: rgba(196, 149, 63, 0.18);
+  --sidebar-bg: #1c1f24; --sidebar-bg-solid: #1c1f24; --sidebar-border: #dde0e5; --sidebar-hairline: #343942;
+  --sidebar-card: #ffffff; --sidebar-active-bg: #ffffff; --sidebar-icon-active: #c4953f;
+  --sidebar-border: #2a2e35; --sidebar-card: #23272e; --sidebar-active-bg: #2a2e35;
+  --sidebar-text: #c3c7ce; --sidebar-text-muted: #8a9099; --sidebar-text-strong: #ffffff;
+  --sidebar-hover-bg: rgba(255, 255, 255, 0.06);
+}
+.theme-picker { display: flex; gap: 8px; padding: 10px 4px 0; }
+.theme-swatch { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--sidebar-card); box-shadow: 0 0 0 1px var(--sidebar-hairline); cursor: pointer; padding: 0; transition: transform .12s; }
+.theme-swatch:hover { transform: scale(1.12); }
+.theme-swatch[aria-checked="true"] { box-shadow: 0 0 0 2px var(--sidebar-text-strong); }
+.theme-swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
 .sidebar-nav-item:hover { background: var(--sidebar-hover-bg) !important; }
 .sidebar-nav-item:focus-visible, .sidebar-signout:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .sidebar-icon svg { width: 17px; height: 17px; }
