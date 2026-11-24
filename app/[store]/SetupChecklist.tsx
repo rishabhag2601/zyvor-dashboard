@@ -455,6 +455,7 @@ function MetaModal({ onClose, onDone }: { onClose: () => void; onDone: () => voi
       {c.error && <Note kind="err">{c.error}</Note>}
       {c.result ? <Note kind="ok">{c.result}</Note> : (
         <>
+          <Note kind="info" style={{ marginBottom: 12 }}>Not sure where to find these? Your onboarding manager will help you set this up on your onboarding call.</Note>
           <label className="setup-field">
             <span>Access token</span>
             <input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} />
