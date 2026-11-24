@@ -316,6 +316,15 @@
   .idcol .job li { padding-left: 22px; position: relative; margin-bottom: 7px; line-height: 1.45; }
   .idcol .job li::before { content: ""; position: absolute; left: 2px; top: 6px; width: 10px; height: 6px; border-left: 2px solid var(--ink); border-bottom: 2px solid var(--ink); transform: rotate(-45deg); }
   .idcol .handoff { font-size: 14px; background: var(--saffron-soft); color: var(--ink); border-radius: 12px; padding: 10px 12px; }
+  .listen { margin-top: 14px; border: 1.5px solid var(--ink); border-radius: 14px; padding: 12px 14px; background: var(--card); }
+  .listen .lh { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font: 600 12px var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+  .listen .lh b { color: var(--saffron-text); font-weight: 700; }
+  .listen p { font-size: 13.5px; margin: 6px 0 10px; color: var(--ink); }
+  .listen audio { width: 100%; height: 36px; display: block; }
+  .lang-band { margin-top: 40px; text-align: center; font-size: 17px; }
+  .lang-band b { font-family: var(--hand); font-size: 24px; color: var(--saffron-text); font-weight: 600; }
+  .lang-band .langs { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 14px; }
+  .lang-band .langs span { border: 1.5px solid var(--line-2); border-radius: 999px; padding: 5px 12px; font-size: 14px; background: var(--card); }
   .idcol .handoff b { font-family: var(--hand); font-size: 19px; color: var(--saffron-text); display: block; line-height: 1; margin-bottom: 2px; }
   @media (max-width: 1040px) { .ids { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px 28px; } }
   @media (max-width: 560px) { .ids { grid-template-columns: 1fr; } .idcard { transform: none; } }
@@ -806,7 +815,7 @@
           <svg class="vis" viewBox="0 0 300 86" aria-hidden="true"><rect x="4" y="8" width="196" height="26" rx="13" fill="var(--gold-soft)"/><text x="18" y="25" font-family="Inter,sans-serif" font-size="12" fill="var(--ink)">Namaste! Order confirm karein?</text><rect x="168" y="42" width="128" height="26" rx="13" fill="var(--ink)"/><text x="182" y="59" font-family="Inter,sans-serif" font-size="12" fill="var(--paper)">Haan ji, kar do 👍</text></svg>
           <div class="big">Customers <em>who trust you.</em></div>
           <p>Strong communication builds trust. Customers hear from you on calls, WhatsApp, email and Instagram, in their own language, within minutes.</p>
-          <ul><li>Hindi, English and Hinglish calls</li><li>WhatsApp order updates</li><li>Replies in the customer's language</li></ul>
+          <ul><li>Calls in every Indian language</li><li>WhatsApp order updates</li><li>Replies in the customer's language</li></ul>
         </div>
         <div class="out rv">
           <svg class="vis" viewBox="0 0 300 86" aria-hidden="true"><g fill="var(--ink)"><rect x="8" y="50" width="30" height="34" rx="4"/><rect x="50" y="36" width="30" height="48" rx="4"/><rect x="92" y="58" width="30" height="26" rx="4" opacity=".25"/><rect x="134" y="22" width="30" height="62" rx="4"/><rect x="176" y="64" width="30" height="20" rx="4" opacity=".25"/><rect x="218" y="12" width="30" height="72" rx="4" fill="var(--ok)"/></g><text x="256" y="22" font-family="Caveat,cursive" font-size="18" fill="var(--saffron-text)">scale</text><text x="164" y="58" font-family="Caveat,cursive" font-size="18" fill="var(--saffron-text)">stop</text></svg>
@@ -858,14 +867,19 @@
             <div class="id-body">
               <div class="nm">Todo</div>
               <div class="rl">COD Confirmation Agent</div><div class="tl">Stops fake and doubtful COD orders before you ship them</div>
-              <dl class="id-meta"><dt>Shift</dt><dd>On your calling hours</dd><dt>Speaks</dt><dd>Hindi, English, Hinglish</dd></dl>
+              <dl class="id-meta"><dt>Shift</dt><dd>On your calling hours</dd><dt>Speaks</dt><dd>Every Indian language</dd></dl>
             </div>
             <div class="stripe"></div>
           </article>
           <div class="job">
-            <p>Calls every new COD customer in Hindi, English or Hinglish, on a schedule you set, and confirms or cancels the order with them.</p>
+            <p>Calls every new COD customer in their own language, Hindi, English, Hinglish or any regional language, on a schedule you set, and confirms or cancels the order with them.</p>
             <ul><li>Natural voice calls in the customer's language, with retries through the day</li><li>Flags risky buyers whose earlier orders came back</li><li>A second AI reads the transcript before any order is cancelled</li></ul>
             <div class="handoff"><b>Hands to you:</b>Unclear answers, wrong numbers and repeat-RTO customers.</div>
+            <div class="listen">
+              <div class="lh"><span>Real call · order <b>#ZYV-4912</b></span><span>0:41</span></div>
+              <p>Todo confirms a COD order, states the amount due on delivery and the delivery time.</p>
+              <audio controls preload="none" src="/audio/cod-confirmation-zyv-4912.mp3">Your browser cannot play this recording.</audio>
+            </div>
           </div>
         </div>
 
@@ -878,7 +892,7 @@
             <div class="id-body">
               <div class="nm">Vibo</div>
               <div class="rl">NDR Rescue Agent</div><div class="tl">Turns failed deliveries back into delivered orders</div>
-              <dl class="id-meta"><dt>Shift</dt><dd>Same day as the NDR</dd><dt>Chases</dt><dd>Customer and courier</dd></dl>
+              <dl class="id-meta"><dt>Shift</dt><dd>Same day as the NDR</dd><dt>Chases</dt><dd>Customer and courier</dd><dt>Speaks</dt><dd>Every Indian language</dd></dl>
             </div>
             <div class="stripe"></div>
           </article>
@@ -886,6 +900,11 @@
             <p>When a courier marks "customer not available", the agent raises the re-attempt, calls the customer for a day and time, and keeps chasing the courier until it's delivered.</p>
             <ul><li>Re-attempt tickets raised automatically, the same day</li><li>Customer's chosen slot posted to the courier, checked against the call</li><li>Daily follow-ups on quiet courier tickets</li></ul>
             <div class="handoff"><b>Hands to you:</b>Refusals, address problems and day/time mismatches.</div>
+            <div class="listen">
+              <div class="lh"><span>Real call · order <b>#4534</b></span><span>1:49</span></div>
+              <p>Vibo rescues a failed delivery: the customer picks a re-delivery time and asks the courier to call first.</p>
+              <audio controls preload="none" src="/audio/ndr-rescue-4534.mp3">Your browser cannot play this recording.</audio>
+            </div>
           </div>
         </div>
 
@@ -928,6 +947,10 @@
             <div class="handoff"><b>Hands to you:</b>Complaints, refunds and anything a second check disagrees with.</div>
           </div>
         </div>
+      </div>
+      <div class="lang-band rv">
+        <p><b>Speaks your customer's language.</b> Our agents talk in every Indian language, regional languages included.</p>
+        <div class="langs"><span>Hindi</span><span>English</span><span>Hinglish</span><span>Bengali</span><span>Tamil</span><span>Telugu</span><span>Kannada</span><span>Malayalam</span><span>Marathi</span><span>Gujarati</span><span>Punjabi</span><span>Odia</span><span>Assamese</span><span>Urdu</span></div>
       </div>
     </div>
   </section>
@@ -1113,7 +1136,7 @@
         <details><summary>How many people does ShipMantra replace?</summary><p>Our AI agents do the daily work of a team of 12 to 13 people: COD and NDR calling, courier tickets, customer support, social media replies, WhatsApp updates and the daily P&amp;L. For an early-phase brand that means no extra sales, support or operations hires.</p></details>
         <details><summary>Which stores can use ShipMantra?</summary><p>D2C brands selling in India, on Shopify, WooCommerce or their own website. Shopify connects in a few clicks; other platforms are connected with your onboarding buddy.</p></details>
         <details><summary>Will the AI agents act without asking me?</summary><p>Only where you allow it. On the onboarding call you choose which actions run on their own. Anything unclear is held for your team with the reason, and cancellations and refusals are double-checked by a second model first.</p></details>
-        <details><summary>Which languages do the agents speak?</summary><p>Calls start in Hindi and follow the customer into English or Hinglish. Comment and DM replies are written in the language the customer used.</p></details>
+        <details><summary>Which languages do the agents speak?</summary><p>All of them, regional languages included. Calls start in Hindi and follow the customer into English, Hinglish or their own regional language, such as Tamil, Telugu, Kannada, Malayalam, Bengali, Marathi or Gujarati. Comment and DM replies are written in the language the customer used.</p></details>
         <details><summary>Which courier do I need?</summary><p>ShipMantra books shipments through a courier aggregator account in your name. Tell us which one you use at signup and we'll set it up on the call.</p></details>
         <details><summary>Is my data safe?</summary><p>Every store has its own separate database. Store, ads and courier credentials are stored encrypted, and only your team and your onboarding buddy can see your store.</p></details>
         <details><summary>What does it cost?</summary><p>Plans start at ₹1,999 a month for Overview and go up to ₹9,999 for the full Customers plan; each plan includes the one before it. Every plan starts with a 14-day free trial and setup is free. The COD and NDR calling agents are quoted on your call volume. You pay nothing before your store goes live.</p></details>
