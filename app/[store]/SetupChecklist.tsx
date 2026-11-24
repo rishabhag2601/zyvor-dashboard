@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import EmailVerifiedCelebration, { consumeJustVerified } from "./EmailVerifiedCelebration";
+import EmailVerifiedCelebration, { consumeJustVerified, JUST_VERIFIED_KEY } from "./EmailVerifiedCelebration";
 import { platformInfo, connectWhat } from "@/lib/platforms";
 import { Button, Modal, Note } from "@/app/components/ui";
 import type { OnboardingView } from "@/lib/onboardingView";
@@ -101,16 +101,27 @@ export default function SetupChecklist({ store }: { store: string }) {
   }, [store]);
   useEffect(load, [load]);
 
-  // Unverified: recheck when the person comes back to this tab (they
-  // clicked the link in their mail in another tab), so the step ticks and
-  // the balloons show without a reload.
+  // Unverified: recheck so the step ticks and the balloons show without a
+  // reload, wherever the link was opened. The /verify-email page's flag
+  // (storage event) covers another tab of this browser; focus and
+  // visibility cover coming back to this tab; polling every 4s covers a
+  // link opened on another device or in a window beside this one.
   const unverified = view ? !view.emailVerified : false;
   useEffect(() => {
     if (!unverified) return;
     const onVisible = () => { if (document.visibilityState === "visible") load(); };
+    const onStorage = (e: StorageEvent) => { if (e.key === JUST_VERIFIED_KEY(store) && e.newValue === "1") load(); };
+    const poll = setInterval(onVisible, 4000);
     document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [unverified, load]);
+    window.addEventListener("focus", onVisible);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      clearInterval(poll);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [unverified, load, store]);
 
   if (error) return <Note kind="err">{error}</Note>;
   if (!view) return null;
