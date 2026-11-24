@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { AuthShell, AuthField, AuthButton, AuthNote, postJson, useSubmit } from "@/app/components/AuthShell";
 
-// Platform team login (admins and onboarding managers). Not a store login.
+// Platform team login (admins and onboarding buddies). Not a store login.
 export default function AdminLoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");

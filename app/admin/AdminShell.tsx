@@ -58,7 +58,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
         </nav>
         {user && (
           <div className="admin-user">
-            <span>{user.name} · {user.role === "platform_admin" ? "Admin" : "Onboarding manager"}</span>
+            <span>{user.name} · {user.role === "platform_admin" ? "Admin" : "Onboarding buddy"}</span>
             <button type="button" className="ui-btn ui-btn-ghost sm" onClick={async () => { await fetch("/api/admin/logout", { method: "POST" }); window.location.href = "/admin/login"; }}>Sign out</button>
           </div>
         )}

@@ -96,7 +96,7 @@ function SetupModeBanner({ status, platform }: { status: string; platform?: stri
       <b>{paused ? "PAUSED" : "SETUP MODE"}</b>
       <span>
         {paused
-          ? "This store is paused. Calls, WhatsApp, courier bookings and automations are off until your onboarding manager resumes it."
+          ? "This store is paused. Calls, WhatsApp, courier bookings and automations are off until your onboarding buddy resumes it."
           : `Explore the dashboard and connect ${connectWhat(platform)}. Calls, WhatsApp, courier bookings and automations switch on when your store goes live.`}
       </span>
     </div>

@@ -85,7 +85,7 @@ export default function SignupPage() {
   }, []);
 
   return (
-    <AuthShell wide title="Create your store workspace" subtitle="Your dashboard opens in setup mode straight away. Your onboarding manager will finish the setup with you on a call.">
+    <AuthShell wide title="Create your store workspace" subtitle="Your dashboard opens in setup mode straight away. Your onboarding buddy will finish the setup with you on a call.">
       {error && <AuthNote kind="error">{error}</AuthNote>}
       <form
         onSubmit={(e) => {

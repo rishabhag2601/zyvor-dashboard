@@ -286,7 +286,7 @@ export default function SettingsPage() {
         connected: !!status.store,
         action: status.store ? null : platform.connect === "self"
           ? <Link href={`/${store}`} style={{ fontSize: "12px", fontWeight: 600 }}>{platform.stepLabel} from the setup checklist →</Link>
-          : <span style={{ fontSize: "12px", color: "#4a5670" }}>Your onboarding manager connects it on the onboarding call.</span>,
+          : <span style={{ fontSize: "12px", color: "#4a5670" }}>Your onboarding buddy connects it on the onboarding call.</span>,
       };
   const connections = [
     storeCard,

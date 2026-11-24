@@ -3,7 +3,7 @@
 // setup checklist, banners and sync pick the store connection by it.
 //   connect "self": the client connects it from the checklist (we have a
 //                   connector in lib/integrations.ts);
-//   connect "call": no connector, the onboarding manager sets it up on the
+//   connect "call": no connector, the onboarding buddy sets it up on the
 //                   call and ticks the step in the admin console.
 export const WEBSITE_PLATFORMS = [
   { value: "shopify", label: "Shopify", connect: "self", stepLabel: "Connect Shopify", doneLabel: "Shopify connected" },

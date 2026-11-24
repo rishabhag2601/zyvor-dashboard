@@ -54,7 +54,7 @@ async function requireVerified(storeId: string) {
 // A store connects the platform it picked at signup, not another one.
 function requirePlatform(store: { platform: string | null }, want: string) {
   const p = platformInfo(store.platform);
-  if (p.value !== want) throw new IntegrationError(`This store was set up for ${p.label}. Ask your onboarding manager to change the platform.`);
+  if (p.value !== want) throw new IntegrationError(`This store was set up for ${p.label}. Ask your onboarding buddy to change the platform.`);
 }
 
 export interface ConnectionState {

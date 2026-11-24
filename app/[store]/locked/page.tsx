@@ -27,7 +27,7 @@ function LockedModule() {
           <h1 style={{ margin: 0, fontFamily: "var(--font-display)", fontSize: "22px", fontWeight: 800, color: "var(--ink)" }}>{label}</h1>
           {blurb && <p style={{ margin: 0, fontSize: "14px", color: "var(--ink-2)" }}>{blurb}</p>}
           <p style={{ margin: 0, fontSize: "13.5px", color: "var(--muted)" }}>
-            Unlocks after onboarding. Your onboarding manager sets it up with you on the onboarding call, and it switches on when your store goes live.
+            Unlocks after onboarding. Your onboarding buddy sets it up with you on the onboarding call, and it switches on when your store goes live.
           </p>
           <Link href={`/${store}`} className="ui-btn ui-btn-primary" style={{ marginTop: "8px", textDecoration: "none" }}>
             Back to setup checklist

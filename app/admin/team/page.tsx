@@ -52,8 +52,8 @@ function Team() {
 
       <Card title="New stores">
         <label className="admin-radio">
-          <input type="radio" checked={data?.assignment !== "manual"} onChange={() => run(() => api("/api/admin/team/assignment", { body: { mode: "round_robin" } }), "New stores go to onboarding managers in turn")} />
-          Round robin: each new store goes to the active onboarding manager who was assigned least recently (a platform admin if there are none)
+          <input type="radio" checked={data?.assignment !== "manual"} onChange={() => run(() => api("/api/admin/team/assignment", { body: { mode: "round_robin" } }), "New stores go to onboarding buddies in turn")} />
+          Round robin: each new store goes to the active onboarding buddy who was assigned least recently (a platform admin if there are none)
         </label>
         <label className="admin-radio">
           <input type="radio" checked={data?.assignment === "manual"} onChange={() => run(() => api("/api/admin/team/assignment", { body: { mode: "manual" } }), "New stores stay unassigned until you pick someone")} />
@@ -69,7 +69,7 @@ function Team() {
               {data?.users.map((u) => (
                 <tr key={u.id}>
                   <td><b>{u.name}</b><div className="setup-muted">{u.email}{u.phone ? ` · ${u.phone}` : ""}{!u.hasPassword && " · no password yet"}</div></td>
-                  <td>{u.role === "platform_admin" ? "Admin" : "Onboarding manager"}</td>
+                  <td>{u.role === "platform_admin" ? "Admin" : "Onboarding buddy"}</td>
                   <td>{u.openStores}</td>
                   <td>{u.bookingUrl ? <a href={u.bookingUrl} target="_blank" rel="noreferrer">Open</a> : <span className="setup-muted">None</span>}</td>
                   <td>{fmtDate(u.lastAssignedAt)}</td>
@@ -123,7 +123,7 @@ function MemberForm({ value, onChange, onSubmit, onCancel, submitLabel, emailLoc
       <label className="setup-field"><span>Email</span><input type="email" required disabled={emailLocked} value={v.email} onChange={(e) => set("email", e.target.value)} /></label>
       <label className="setup-field"><span>Role</span>
         <select value={v.role} onChange={(e) => set("role", e.target.value)}>
-          <option value="poc">Onboarding manager</option>
+          <option value="poc">Onboarding buddy</option>
           <option value="platform_admin">Platform admin</option>
         </select>
       </label>

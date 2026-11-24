@@ -167,7 +167,7 @@ export default function StoreDrawer({ storeId, onClose, onChanged }: { storeId: 
                   ))}
                 </ul>
               </section>
-              {me?.role !== "platform_admin" && <div className="setup-muted">Reassigning the onboarding manager is for platform admins.</div>}
+              {me?.role !== "platform_admin" && <div className="setup-muted">Reassigning the onboarding buddy is for platform admins.</div>}
             </>
           )}
         </div>

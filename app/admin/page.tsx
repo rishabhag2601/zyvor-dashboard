@@ -82,7 +82,7 @@ function Onboarding() {
         <div className="admin-table-wrap">
           <table className="admin-table">
             <thead>
-              <tr><th>Store</th><th>Contact</th><th>Onboarding manager</th><th>Call</th><th>Progress</th><th>Status</th><th>Signed up</th></tr>
+              <tr><th>Store</th><th>Contact</th><th>Onboarding buddy</th><th>Call</th><th>Progress</th><th>Status</th><th>Signed up</th></tr>
             </thead>
             <tbody>
               {stores === null && <tr><td colSpan={7} className="setup-muted">Loading…</td></tr>}

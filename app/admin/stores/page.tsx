@@ -37,7 +37,7 @@ function AllStores() {
         <div className="admin-table-wrap">
           <table className="admin-table">
             <thead>
-              <tr><th>Store</th><th>Status</th><th>Contact</th><th>Onboarding manager</th><th>Courier</th><th>Signed up</th><th>Live since</th></tr>
+              <tr><th>Store</th><th>Status</th><th>Contact</th><th>Onboarding buddy</th><th>Courier</th><th>Signed up</th><th>Live since</th></tr>
             </thead>
             <tbody>
               {stores === null && <tr><td colSpan={7} className="setup-muted">Loading…</td></tr>}

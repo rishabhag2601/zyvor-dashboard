@@ -134,7 +134,7 @@ export async function bookCall(storeId: string, startIso: string, actor: string,
   await audit(actor, previous ? "call.rescheduled" : "call.booked", storeId, { at: at.toISOString(), from: previous?.startsAt.toISOString() ?? null });
 
   const base = appBaseUrl(headers);
-  const pocName = store.poc?.status === "active" ? store.poc.name : "your onboarding manager";
+  const pocName = store.poc?.status === "active" ? store.poc.name : "your onboarding buddy";
   const send = async (what: string, fn: () => Promise<unknown>) => {
     try {
       await fn();

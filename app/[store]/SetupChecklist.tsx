@@ -12,7 +12,7 @@ import type { OnboardingView } from "@/lib/onboardingView";
 // the admin console.
 //
 // Layout (redesign 2026-11-23): "Your steps", "With your onboarding
-// manager", then Go live. Every row is mark | title + hint | a fixed-width
+// buddy", then Go live. Every row is mark | title + hint | a fixed-width
 // right column holding one thing: a button (dark only for the next step), a
 // green "done" chip, or a grey chip for steps done on the call.
 
@@ -36,7 +36,7 @@ const HINT: Record<string, string> = {
   cod_rules: "When to confirm, call or cancel COD orders",
   whatsapp_provider: "Message templates, calling hours and AI caller",
   invite_team: "Add teammates and choose what they can see",
-  go_live: "Your manager switches it on once every step above is done",
+  go_live: "Your buddy switches it on once every step above is done",
 };
 
 const CHECK = (
@@ -138,8 +138,8 @@ export default function SetupChecklist({ store }: { store: string }) {
   }
 
   const hint = (key: string): string => {
-    if (key === "connect_store") return platform.connect === "self" ? `Import your ${platform.label} orders and revenue` : "Your manager connects it with you on the call";
-    if (key === "book_call") return view.call.at ? fmtCall(view.call.at) : "One hour with your onboarding manager";
+    if (key === "connect_store") return platform.connect === "self" ? `Import your ${platform.label} orders and revenue` : "Your buddy connects it with you on the call";
+    if (key === "book_call") return view.call.at ? fmtCall(view.call.at) : "One hour with your onboarding buddy";
     return HINT[key] ?? "";
   };
 
@@ -216,7 +216,7 @@ export default function SetupChecklist({ store }: { store: string }) {
           <div className="setup-section-label">Your steps</div>
           <ol className="setup-list">{mine.map((s) => row(s, steps.indexOf(s) + 1))}</ol>
 
-          <div className="setup-section-label">With your onboarding manager</div>
+          <div className="setup-section-label">With your onboarding buddy</div>
           <ol className="setup-list">{withManager.map((s) => row(s, steps.indexOf(s) + 1))}</ol>
 
           {goLive && (
@@ -234,7 +234,7 @@ export default function SetupChecklist({ store }: { store: string }) {
         </section>
 
         <aside className="setup-card setup-poc">
-          <div className="setup-eyebrow">Your onboarding manager</div>
+          <div className="setup-eyebrow">Your onboarding buddy</div>
           {view.poc ? (
             <>
               <div className="setup-poc-head">
@@ -256,7 +256,7 @@ export default function SetupChecklist({ store }: { store: string }) {
               </div>
             </>
           ) : (
-            <div className="setup-hint">We&apos;re assigning your onboarding manager. You can already book your onboarding call from the checklist.</div>
+            <div className="setup-hint">We&apos;re assigning your onboarding buddy. You can already book your onboarding call from the checklist.</div>
           )}
         </aside>
       </div>
@@ -321,6 +321,7 @@ function ShopifyModal({ oauth, shopDomain, onClose, onDone }: { oauth: boolean; 
             <span>Admin API access token</span>
             <input type="password" autoComplete="off" placeholder="shpat_…" value={token} onChange={(e) => setToken(e.target.value)} />
           </label>
+          <Note kind="info">Not sure how to create the access token? Your onboarding buddy will help you integrate Shopify on your onboarding call.</Note>
         </>
       )}
     </Modal>
@@ -377,7 +378,7 @@ function CallModal({ booked, onClose, onDone }: { booked: string | null; onClose
   return (
     <Modal
       title={booked ? "Reschedule your onboarding call" : "Book your onboarding call"}
-      sub="One hour with your onboarding manager. Monday to Saturday, 9:00 to 18:00 IST."
+      sub="One hour with your onboarding buddy. Monday to Saturday, 9:00 to 18:00 IST."
       onClose={onClose}
       width={620}
       footer={done ? <Button onClick={onClose}>Close</Button> : <Button variant="primary" disabled={!pick || busy} onClick={book}>{busy ? "Booking…" : pick ? `Book ${dayLabel(d!.date)}, ${hm(pick)}-${hmEnd(pick)}` : "Pick a time"}</Button>}
@@ -466,7 +467,7 @@ function MetaModal({ onClose, onDone }: { onClose: () => void; onDone: () => voi
       {c.error && <Note kind="err">{c.error}</Note>}
       {c.result ? <Note kind="ok">{c.result}</Note> : (
         <>
-          <Note kind="info" style={{ marginBottom: 12 }}>Not sure where to find these? Your onboarding manager will help you set this up on your onboarding call.</Note>
+          <Note kind="info" style={{ marginBottom: 12 }}>Not sure where to find these? Your onboarding buddy will help you set this up on your onboarding call.</Note>
           <label className="setup-field">
             <span>Access token</span>
             <input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} />

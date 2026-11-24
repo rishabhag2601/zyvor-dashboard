@@ -54,7 +54,7 @@ function pocBlock(poc: PocCard): string {
     : `<div style="width:44px;height:44px;border-radius:22px;background:#fbf5e9;color:#7a520f;font-weight:700;font-size:16px;line-height:44px;text-align:center">${esc(initials(poc.name))}</div>`;
   return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:16px 0;border:1px solid #eceef1;border-radius:12px;width:100%"><tr>
 <td style="padding:14px;width:44px">${avatar}</td>
-<td style="padding:14px 14px 14px 0"><div style="font-weight:700;color:#15171b">${esc(poc.name)}</div><div style="font-size:12px;color:#5b616c">Your onboarding manager · ${esc(poc.email)}${poc.phone ? ` · ${esc(poc.phone)}` : ""}</div></td>
+<td style="padding:14px 14px 14px 0"><div style="font-weight:700;color:#15171b">${esc(poc.name)}</div><div style="font-size:12px;color:#5b616c">Your onboarding buddy · ${esc(poc.email)}${poc.phone ? ` · ${esc(poc.phone)}` : ""}</div></td>
 </tr></table>`;
 }
 
@@ -64,7 +64,7 @@ export function welcomeMail(p: { name: string; storeName: string; dashboardUrl: 
   return {
     subject: `Welcome, ${p.storeName} is set up`,
     html: layout(`Welcome to your dashboard`, `<p>Hi ${esc(p.name)},</p><p>Your workspace for <b>${esc(p.storeName)}</b> is ready in setup mode. You can look around and connect Shopify and Meta Ads now. Nothing contacts your customers or spends money until your store goes live.</p>${pocBlock(p.poc)}${book}<p><a href="${esc(p.dashboardUrl)}" style="color:#7a520f">Open your dashboard</a></p>`),
-    text: `Hi ${p.name},\n\nYour workspace for ${p.storeName} is ready in setup mode. You can look around and connect Shopify and Meta Ads now. Nothing contacts your customers or spends money until your store goes live.\n\nYour onboarding manager: ${p.poc.name} (${p.poc.email}${p.poc.phone ? `, ${p.poc.phone}` : ""})\nBook your onboarding call from your dashboard: ${p.dashboardUrl}`,
+    text: `Hi ${p.name},\n\nYour workspace for ${p.storeName} is ready in setup mode. You can look around and connect Shopify and Meta Ads now. Nothing contacts your customers or spends money until your store goes live.\n\nYour onboarding buddy: ${p.poc.name} (${p.poc.email}${p.poc.phone ? `, ${p.poc.phone}` : ""})\nBook your onboarding call from your dashboard: ${p.dashboardUrl}`,
   };
 }
 
@@ -113,7 +113,7 @@ ${p.adminUrl}`,
 export function storeLiveMail(p: { name: string; storeName: string; dashboardUrl: string }) {
   return {
     subject: `${p.storeName} is live`,
-    html: layout(`${p.storeName} is live`, `<p>Hi ${esc(p.name)},</p><p>Your store is live. Calls, WhatsApp messages, courier bookings and automations are now switched on as configured with your onboarding manager.</p>${button(p.dashboardUrl, "Open your dashboard")}`),
-    text: `Hi ${p.name},\n\nYour store is live. Calls, WhatsApp messages, courier bookings and automations are now switched on as configured with your onboarding manager.\n\n${p.dashboardUrl}`,
+    html: layout(`${p.storeName} is live`, `<p>Hi ${esc(p.name)},</p><p>Your store is live. Calls, WhatsApp messages, courier bookings and automations are now switched on as configured with your onboarding buddy.</p>${button(p.dashboardUrl, "Open your dashboard")}`),
+    text: `Hi ${p.name},\n\nYour store is live. Calls, WhatsApp messages, courier bookings and automations are now switched on as configured with your onboarding buddy.\n\n${p.dashboardUrl}`,
   };
 }

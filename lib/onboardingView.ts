@@ -41,7 +41,7 @@ export async function onboardingView(storeId: string): Promise<OnboardingView | 
   const steps = ONBOARDING_STEPS.map((d) => {
     const s = byKey.get(d.key);
     // The store-connection step follows the platform: the client connects
-    // Shopify / WooCommerce, the onboarding manager connects anything else.
+    // Shopify / WooCommerce, the onboarding buddy connects anything else.
     const own = d.key === "connect_store";
     return { key: d.key, label: own ? platform.stepLabel : d.label, owner: own && platform.connect === "call" ? ("call" as const) : d.owner, requiredForLive: d.requiredForLive, done: !!s?.done, doneAt: s?.doneAt?.toISOString() ?? null, doneBy: s?.doneBy ?? null };
   });
