@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import EmailVerifiedCelebration, { consumeJustVerified, JUST_VERIFIED_KEY } from "./EmailVerifiedCelebration";
+import StepCelebration, { unseenDoneSteps } from "./StepCelebration";
 import { platformInfo, connectWhat } from "@/lib/platforms";
 import { Button, Modal, Note } from "@/app/components/ui";
 import type { OnboardingView } from "@/lib/onboardingView";
@@ -82,17 +83,27 @@ export default function SetupChecklist({ store }: { store: string }) {
   const [error, setError] = useState("");
   const [modal, setModal] = useState<"shopify" | "woocommerce" | "meta" | "call" | null>(null);
   const [resend, setResend] = useState<"" | "busy" | "sent" | string>("");
-  const [celebrate, setCelebrate] = useState(false);
-  const wasVerified = useRef<boolean | null>(null);
+  const [emailNote, setEmailNote] = useState(false);
+  // The step being celebrated (StepCelebration), or null.
+  const [celebration, setCelebration] = useState<string | null>(null);
+  const prevDone = useRef<string[] | null>(null);
 
   const load = useCallback(() => {
     fetch("/api/onboarding")
       .then(async (r) => {
         const d = await r.json();
         if (!r.ok) throw new Error(d.error ?? `HTTP ${r.status}`);
-        const verified = !!d.onboarding.emailVerified;
-        if (verified && (wasVerified.current === false || (wasVerified.current === null && consumeJustVerified(store)))) setCelebrate(true);
-        wasVerified.current = verified;
+        // Celebrate a step that turned done: since the last load, or since
+        // the client last saw the checklist in this browser.
+        const ov = d.onboarding as OnboardingView;
+        const doneKeys = ov.steps.filter((s) => s.done).map((s) => s.key);
+        const prev = prevDone.current;
+        prevDone.current = doneKeys;
+        const fresh = new Set(unseenDoneSteps(store, doneKeys));
+        if (prev) for (const k of doneKeys) if (!prev.includes(k)) fresh.add(k);
+        if (prev === null && consumeJustVerified(store) && ov.emailVerified) fresh.add("verify_email");
+        if (fresh.has("verify_email")) setEmailNote(true);
+        if (fresh.size) setCelebration(fresh.has("go_live") ? "go_live" : [...doneKeys].reverse().find((k) => fresh.has(k))!);
         setView(d.onboarding);
         setIsAdmin(d.role === "admin");
         setShopifyOAuth(!!d.shopifyOAuth);
@@ -101,27 +112,34 @@ export default function SetupChecklist({ store }: { store: string }) {
   }, [store]);
   useEffect(load, [load]);
 
-  // Unverified: recheck so the step ticks and the balloons show without a
-  // reload, wherever the link was opened. The /verify-email page's flag
-  // (storage event) covers another tab of this browser; focus and
-  // visibility cover coming back to this tab; polling every 4s covers a
-  // link opened on another device or in a window beside this one.
+  // Recheck when the client comes back to this tab, so a step ticked by the
+  // buddy shows (and is celebrated) without a reload. While the email is
+  // unverified also poll every 4s and listen for the /verify-email page's
+  // flag (storage event): the link may be opened in another tab, a window
+  // beside this one, or on another device.
   const unverified = view ? !view.emailVerified : false;
+  const live = !!view?.steps.find((s) => s.key === "go_live")?.done;
   useEffect(() => {
-    if (!unverified) return;
+    if (live) return;
     const onVisible = () => { if (document.visibilityState === "visible") load(); };
-    const onStorage = (e: StorageEvent) => { if (e.key === JUST_VERIFIED_KEY(store) && e.newValue === "1") load(); };
-    const poll = setInterval(onVisible, 4000);
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", onVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
+  }, [live, load]);
+  useEffect(() => {
+    if (!unverified) return;
+    const poll = setInterval(() => { if (document.visibilityState === "visible") load(); }, 4000);
+    const onStorage = (e: StorageEvent) => { if (e.key === JUST_VERIFIED_KEY(store) && e.newValue === "1") load(); };
     window.addEventListener("storage", onStorage);
     return () => {
       clearInterval(poll);
-      document.removeEventListener("visibilitychange", onVisible);
-      window.removeEventListener("focus", onVisible);
       window.removeEventListener("storage", onStorage);
     };
   }, [unverified, load, store]);
+  const closeCelebration = useCallback(() => setCelebration(null), []);
 
   if (error) return <Note kind="err">{error}</Note>;
   if (!view) return null;
@@ -193,7 +211,8 @@ export default function SetupChecklist({ store }: { store: string }) {
 
   return (
     <div className="setup-checklist">
-      {celebrate && <EmailVerifiedCelebration connectWhat={connectWhat(view.platform)} />}
+      {emailNote && <EmailVerifiedCelebration connectWhat={connectWhat(view.platform)} />}
+      {celebration && <StepCelebration stepLabel={doneLabel(celebration)} live={celebration === "go_live"} onClose={closeCelebration} />}
       {!view.emailVerified && (
         <Note kind="warn">
           Confirm your email ({resend && resend !== "busy" && resend !== "sent" ? resend : "check your inbox"}) to connect {connectWhat(view.platform)}.{" "}
@@ -240,7 +259,7 @@ export default function SetupChecklist({ store }: { store: string }) {
               <div className="setup-poc-head">
                 {view.poc.photoUrl ? <img src={view.poc.photoUrl} alt="" className="setup-avatar" /> : <span className="setup-avatar">{initials(view.poc.name)}</span>}
                 <div>
-                  <div className="setup-poc-name">{view.poc.name}</div>
+                  <div className="setup-poc-name">{view.poc.name} <span className="setup-poc-tag">(Your Buddy)</span></div>
                   <div className="setup-hint">Replies within 4 working hours</div>
                 </div>
               </div>
