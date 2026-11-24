@@ -130,7 +130,7 @@
   .receipt .r-foot { text-align: center; color: var(--muted); font-size: 11.5px; margin-top: 12px; }
   .receipt .barcode { height: 34px; margin: 14px auto 0; width: 70%; background: repeating-linear-gradient(90deg, var(--ink) 0 2px, transparent 2px 4px, var(--ink) 4px 5px, transparent 5px 8px, var(--ink) 8px 11px, transparent 11px 12px); opacity: .85; }
   .sticker { position: absolute; z-index: 4; font: 700 21px/1.05 var(--hand); color: var(--saffron-text); }
-  .sticker.s1 { left: -96px; bottom: 44px; transform: rotate(-6deg); width: 104px; text-align: right; }
+  .sticker.s1 { left: -96px; bottom: 118px; transform: rotate(-6deg); width: 104px; text-align: right; }
   .sticker.s1 svg { width: 44px; height: 30px; display: block; margin: -70px -46px 0 auto; transform: rotate(-75deg); color: var(--saffron); }
   @media (max-width: 1080px) { .sticker.s1 { display: none; } }
   @media (max-width: 420px) { .crew-row .mini { width: 62px; height: 62px; } .receipt-clip { margin: -16px 14px 0; } .receipt { font-size: 12.5px; padding: 26px 16px; } }
@@ -157,6 +157,7 @@
   .proof .lbl { font-size: 14.5px; color: var(--ink-2); margin-top: 8px; }
   @media (max-width: 860px) { .proof-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .proof-grid > div:first-child { grid-column: 1 / -1; border-bottom: 1px solid var(--line-2); padding: 28px 0; } .proof-grid > div:nth-child(2) { border-left: 0; padding-left: 0; } .proof-grid > div:nth-child(4) { grid-column: 1 / -1; border-left: 0; padding-left: 0; border-top: 1px solid var(--line-2); } }
 
+  @media (max-width: 520px) { .proof .big { font-size: 40px; } .proof-grid > div { padding: 24px 16px; } }
   /* one order story */
   .story { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 64px; align-items: start; }
   .story-side { position: sticky; top: 110px; }
@@ -283,7 +284,8 @@
   .pad.after li { color: var(--ink); }
   .pad.after li::before { content: ""; position: absolute; left: -32px; top: 11px; width: 18px; height: 18px; border: 2px solid var(--ink); border-radius: 4px; }
   .pad.after li small { font: 500 13px/1 Inter, sans-serif; color: var(--muted); display: block; margin: -8px 0 10px; }
-  .pad .tally { margin-top: 10px; font: 700 24px/40px var(--hand); color: var(--saffron-text); }
+  .pad.after li.done::after { content: "✓"; position: absolute; left: -29px; top: 5px; font: 800 18px/1 var(--display); color: var(--ok); }
+  .pad.after li:not(.done) { color: var(--saffron-text); }
   .guards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 88px; border-top: 1.5px solid var(--ink); }
   .guard { padding: 24px 24px 0 0; }
   .guard + .guard { padding-left: 24px; border-left: 1px solid var(--line-2); }
@@ -399,6 +401,80 @@
   .ft-bottom a:hover { color: var(--ink); }
   @media (max-width: 960px) { .ft-grid { grid-template-columns: 1fr 1fr; } .ft-about { grid-column: 1 / -1; } }
 
+  .eyebrow { font: 600 12.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--saffron-text); margin: 0 0 18px; }
+  .badge { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 500; background: var(--card); border: 1px solid var(--line-2); border-radius: 999px; padding: 6px 14px 6px 10px; margin-bottom: 26px; }
+  .badge i { width: 8px; height: 8px; border-radius: 50%; background: #13a463; box-shadow: 0 0 0 4px rgba(19,164,99,.15); animation: blink 1.8s infinite; }
+  .crew-row .more { align-self: flex-end; margin: 0 0 14px 6px; font: 800 15px var(--display); background: var(--ink); color: var(--paper); border-radius: 999px; padding: 6px 10px; transform: rotate(-4deg); white-space: nowrap; }
+  .idcard .tl { font-size: 13.5px; color: var(--muted); margin-top: 4px; line-height: 1.4; }
+
+  /* mission + org chart */
+  .mission { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); gap: 64px; align-items: end; margin-bottom: 72px; }
+  .mission h2 { font-size: clamp(40px, 5.6vw, 76px); }
+  .mission .lede { max-width: none; }
+  .nohire { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1.5px solid var(--ink); border-radius: 18px; overflow: hidden; background: var(--card); }
+  .nohire div { padding: 18px 16px; border-left: 1px solid var(--line-2); }
+  .nohire div:first-child { border-left: 0; }
+  .nohire b { display: block; font: 800 21px/1.1 var(--display); white-space: nowrap; letter-spacing: -0.03em; text-decoration: line-through; text-decoration-color: var(--saffron); text-decoration-thickness: 3px; }
+  .nohire span { font-size: 13.5px; color: var(--muted); display: block; margin-top: 6px; }
+  .org { position: relative; }
+  .org-top { display: flex; justify-content: center; position: relative; padding-bottom: 44px; }
+  .org-top::after { content: ""; position: absolute; left: 50%; bottom: 0; height: 44px; border-left: 2px solid var(--ink); }
+  .founder { background: var(--ink); color: var(--paper); border-radius: 20px; padding: 18px 26px; text-align: center; box-shadow: 6px 6px 0 var(--saffron); max-width: 420px; }
+  .founder small { font: 600 12px var(--mono); letter-spacing: .1em; color: #e7c27a; }
+  .founder b { display: block; font: 800 28px/1.1 var(--display); letter-spacing: -0.03em; margin: 4px 0; }
+  .founder span { font-size: 14.5px; color: #d9d4ca; }
+  .depts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; position: relative; padding-top: 28px; }
+  .depts::before { content: ""; position: absolute; top: 0; left: 10%; right: 10%; border-top: 2px solid var(--ink); }
+  .dept { position: relative; }
+  .dept::before { content: ""; position: absolute; left: 50%; top: -28px; height: 28px; border-left: 2px solid var(--ink); }
+  .dept-h { text-align: center; background: var(--paper-2); border: 1.5px solid var(--ink); border-radius: 12px; padding: 8px 10px; margin-bottom: 12px; }
+  .dept-h b { display: block; font: 700 16px var(--display); letter-spacing: -0.01em; }
+  .dept-h span { font: 600 11.5px var(--mono); color: var(--muted); }
+  .seat { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 10px; align-items: start; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; margin-bottom: 10px; color: var(--c); }
+  .seat .bot { width: 40px; height: 40px; }
+  .seat div { color: var(--ink); }
+  .seat b { display: block; font-size: 14.5px; line-height: 1.25; }
+  .seat p { margin: 2px 0 0; font-size: 13px; color: var(--ink-2); line-height: 1.4; }
+  .seat em { display: block; font: 600 16px/1.1 var(--hand); font-style: normal; color: var(--saffron-text); margin-top: 4px; }
+  .org-foot { margin-top: 36px; display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: center; justify-content: center; text-align: center; }
+  .org-foot .hand { font-size: 26px; }
+  @media (max-width: 1100px) { .depts { grid-template-columns: repeat(3, minmax(0, 1fr)); } .depts::before, .dept::before { display: none; } .org-top::after { display: none; } .org-top { padding-bottom: 28px; } }
+  @media (max-width: 900px) { .mission { grid-template-columns: minmax(0, 1fr); gap: 32px; } }
+  @media (max-width: 680px) { .depts { grid-template-columns: minmax(0, 1fr); } .nohire b { font-size: 17px; white-space: normal; } .nohire div { padding: 14px 10px; } }
+
+  /* outcomes */
+  .outs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; }
+  .out { background: var(--card); border: 1px solid var(--line); border-radius: 24px; padding: 30px 26px; position: relative; overflow: hidden; }
+  .out .big { font: 800 clamp(30px, 3vw, 40px)/1.02 var(--display); letter-spacing: -0.035em; margin: 18px 0 14px; }
+  .out .big em { font-family: var(--serif); font-weight: 400; color: var(--saffron); }
+  .out p { margin: 0; color: var(--ink-2); font-size: 15.5px; }
+  .out ul { list-style: none; margin: 16px 0 0; padding: 16px 0 0; border-top: 1px dashed var(--line-2); font-size: 14px; }
+  .out li { padding-left: 20px; position: relative; margin-bottom: 6px; }
+  .out li::before { content: ""; position: absolute; left: 2px; top: 6px; width: 10px; height: 6px; border-left: 2px solid var(--saffron); border-bottom: 2px solid var(--saffron); transform: rotate(-45deg); }
+  .out svg.vis { display: block; width: 100%; height: 86px; }
+  @media (max-width: 900px) { .outs { grid-template-columns: minmax(0, 1fr); } }
+
+  /* early founders */
+  .early { background: var(--gold-soft); color: var(--ink); border: 1.5px solid var(--ink); border-radius: 32px; padding: 64px 56px; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr); gap: 48px; align-items: center; position: relative; overflow: hidden; }
+  .early h2 { font-size: clamp(38px, 5vw, 64px); }
+  .early h2 em { color: var(--saffron); }
+  .early p { color: var(--ink-2); font-size: 18px; margin: 18px 0 0; max-width: 560px; }
+  .early .btn-ink { margin-top: 30px; }
+  .early .tally { background: var(--card); border: 1.5px solid var(--ink); box-shadow: 6px 6px 0 var(--ink); transform: rotate(1.2deg); border-radius: 20px; padding: 24px; font: 500 14px/1.9 var(--mono); }
+  .early .tally .row { display: flex; justify-content: space-between; gap: 10px; color: var(--ink-2); }
+  .early .tally .row s { color: var(--muted); text-decoration-color: var(--saffron); text-decoration-thickness: 2px; }
+  .early .tally .tot { border-top: 1.5px solid var(--ink); margin-top: 10px; padding-top: 10px; display: flex; justify-content: space-between; font: 800 22px var(--display); color: var(--ink); }
+  .early .tally .tot span:last-child { color: var(--ok); }
+  @media (max-width: 900px) { .early { grid-template-columns: minmax(0, 1fr); padding: 44px 24px; } .early .tally { transform: none; } }
+
+  /* testimonials (ready for founder quotes) */
+  .quotes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; }
+  .quote { background: var(--card); border: 1px solid var(--line); border-radius: 22px; padding: 26px; }
+  .quote p { margin: 0 0 18px; font: 400 22px/1.35 var(--serif); }
+  .quote footer { font-size: 14px; color: var(--muted); }
+  .quote footer b { color: var(--ink); display: block; }
+  @media (max-width: 900px) { .quotes { grid-template-columns: minmax(0, 1fr); } }
+
   /* reveal */
   .rv { opacity: 0; transform: translateY(18px); transition: opacity .7s ease, transform .7s cubic-bezier(.2,.7,.2,1); }
   .rv.in { opacity: 1; transform: none; }
@@ -417,9 +493,10 @@
   <div class="wrap bar">
     <a class="logo" href="/" aria-label="ShipMantra home"><svg width="213.6" height="30" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" viewBox="8.5 15.5 289.86 40.71"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="7" d="M12 50 V22 L30 40"/><path fill="none" stroke="#C4953F" stroke-linecap="round" stroke-linejoin="round" stroke-width="7" d="M30 40 L50 20 M37 19 H51 V33"/><path fill="currentColor" d="M82.57 49.07L82.57 49.07Q79.90 49.07 77.57 48.59Q75.23 48.12 73.44 47.06Q71.66 45.99 70.63 44.25Q69.61 42.50 69.61 39.96L69.61 39.96Q69.61 39.79 69.61 39.59Q69.61 39.38 69.65 39.26L69.65 39.26L76.75 39.26Q76.75 39.38 76.72 39.57Q76.70 39.75 76.70 39.88L76.70 39.88Q76.70 41.19 77.38 41.99Q78.06 42.79 79.29 43.14Q80.52 43.49 82.16 43.49L82.16 43.49Q83.06 43.49 83.84 43.40Q84.62 43.32 85.24 43.12Q85.85 42.91 86.33 42.60Q86.80 42.30 87.02 41.87Q87.25 41.43 87.25 40.86L87.25 40.86Q87.25 39.92 86.53 39.30Q85.81 38.69 84.60 38.27Q83.39 37.86 81.87 37.50Q80.36 37.13 78.71 36.72Q77.07 36.31 75.56 35.69Q74.04 35.07 72.83 34.13Q71.62 33.19 70.90 31.77Q70.18 30.36 70.18 28.35L70.18 28.35Q70.18 26.13 71.12 24.51Q72.07 22.89 73.73 21.86Q75.39 20.84 77.57 20.36Q79.74 19.89 82.20 19.89L82.20 19.89Q84.62 19.89 86.74 20.38Q88.85 20.88 90.49 21.92Q92.13 22.97 93.06 24.55Q93.98 26.13 94.02 28.35L94.02 28.35L94.02 28.84L86.96 28.84L86.96 28.55Q86.96 27.61 86.45 26.89Q85.94 26.17 84.91 25.74Q83.88 25.31 82.37 25.31L82.37 25.31Q80.85 25.31 79.80 25.60Q78.76 25.88 78.20 26.42Q77.65 26.95 77.65 27.69L77.65 27.69Q77.65 28.59 78.37 29.17Q79.08 29.74 80.31 30.15Q81.55 30.56 83.06 30.91Q84.58 31.26 86.20 31.65Q87.82 32.04 89.34 32.63Q90.86 33.23 92.09 34.15Q93.32 35.07 94.04 36.43Q94.76 37.78 94.76 39.71L94.76 39.71Q94.76 43.08 93.18 45.13Q91.60 47.18 88.83 48.12Q86.06 49.07 82.57 49.07ZM104.85 48.57L98.12 48.57L98.12 18.87L104.85 18.87L104.85 29.29L105.14 29.29Q105.84 28.43 106.84 27.79Q107.85 27.16 109.08 26.81Q110.31 26.46 111.62 26.46L111.62 26.46Q113.96 26.46 115.58 27.32Q117.20 28.18 118.06 29.90Q118.93 31.63 118.93 34.29L118.93 34.29L118.93 48.57L112.20 48.57L112.20 35.24Q112.20 34.34 111.97 33.70Q111.75 33.06 111.34 32.61Q110.92 32.16 110.31 31.96Q109.69 31.75 108.91 31.75L108.91 31.75Q107.72 31.75 106.82 32.30Q105.92 32.86 105.39 33.78Q104.85 34.71 104.85 35.94L104.85 35.94L104.85 48.57ZM129.84 24.04L123.11 24.04L123.11 18.87L129.84 18.87L129.84 24.04ZM129.84 48.57L123.11 48.57L123.11 26.95L129.84 26.95L129.84 48.57ZM140.88 56.21L134.15 56.21L134.15 26.95L139.65 26.95L140.22 29.95L140.51 29.95Q141.62 28.10 143.32 27.28Q145.02 26.46 147.12 26.46L147.12 26.46Q149.86 26.46 151.85 27.69Q153.84 28.92 154.91 31.42Q155.98 33.93 155.98 37.78L155.98 37.78Q155.98 41.60 154.91 44.10Q153.84 46.60 151.88 47.84Q149.91 49.07 147.24 49.07L147.24 49.07Q145.93 49.07 144.78 48.78Q143.63 48.49 142.70 47.88Q141.78 47.26 141.12 46.36L141.12 46.36L140.88 46.36L140.88 56.21ZM145.02 43.81L145.02 43.81Q146.54 43.81 147.46 43.20Q148.39 42.58 148.80 41.39Q149.21 40.20 149.21 38.48L149.21 38.48L149.21 37.04Q149.21 35.32 148.80 34.11Q148.39 32.90 147.46 32.30Q146.54 31.71 145.02 31.71L145.02 31.71Q143.55 31.71 142.62 32.39Q141.70 33.06 141.27 34.32Q140.84 35.57 140.84 37.25L140.84 37.25L140.84 38.23Q140.84 39.46 141.06 40.49Q141.29 41.52 141.80 42.26Q142.31 42.99 143.11 43.40Q143.91 43.81 145.02 43.81Z"/><path fill="#B5822C" d="M166.48 48.57L159.79 48.57L159.79 20.38L170.50 20.38L173.91 32.94Q174.11 33.60 174.40 34.73Q174.69 35.85 174.98 37.09Q175.26 38.32 175.47 39.30L175.47 39.30L175.80 39.30Q175.96 38.52 176.21 37.43Q176.45 36.35 176.74 35.14Q177.03 33.93 177.27 32.90L177.27 32.90L180.72 20.38L191.14 20.38L191.14 48.57L184.00 48.57L184.00 36.55Q184.00 34.79 184.02 32.98Q184.04 31.18 184.09 29.70Q184.13 28.22 184.13 27.57L184.13 27.57L183.80 27.57Q183.68 28.18 183.41 29.35Q183.14 30.52 182.83 31.77Q182.53 33.02 182.28 33.93L182.28 33.93L178.18 48.57L172.27 48.57L168.12 33.93Q167.92 33.10 167.63 31.96Q167.34 30.81 167.08 29.62Q166.81 28.43 166.61 27.61L166.61 27.61L166.28 27.61Q166.32 28.67 166.36 30.21Q166.40 31.75 166.44 33.41Q166.48 35.07 166.48 36.55L166.48 36.55L166.48 48.57ZM201.98 49.07L201.98 49.07Q200.62 49.07 199.33 48.80Q198.04 48.53 196.99 47.86Q195.94 47.18 195.33 45.99Q194.71 44.80 194.71 42.99L194.71 42.99Q194.71 40.65 195.70 39.18Q196.68 37.70 198.55 36.86Q200.42 36.02 203.06 35.69Q205.71 35.36 208.99 35.36L208.99 35.36L208.99 34.01Q208.99 33.06 208.62 32.43Q208.25 31.79 207.54 31.44Q206.82 31.09 205.63 31.09L205.63 31.09Q204.56 31.09 203.76 31.34Q202.96 31.59 202.55 32.06Q202.14 32.53 202.14 33.19L202.14 33.19L202.14 33.56L195.57 33.56Q195.53 33.35 195.53 33.21Q195.53 33.06 195.53 32.82L195.53 32.82Q195.53 30.89 196.74 29.45Q197.95 28.02 200.21 27.24Q202.47 26.46 205.67 26.46L205.67 26.46Q208.66 26.46 210.90 27.20Q213.14 27.93 214.43 29.45Q215.72 30.97 215.72 33.43L215.72 33.43L215.72 42.67Q215.72 43.36 216.11 43.77Q216.50 44.18 217.08 44.18L217.08 44.18L218.47 44.18L218.47 48.33Q218.02 48.53 217.05 48.80Q216.09 49.07 214.74 49.07L214.74 49.07Q213.34 49.07 212.30 48.72Q211.25 48.37 210.57 47.73Q209.89 47.10 209.65 46.24L209.65 46.24L209.36 46.24Q208.58 47.06 207.54 47.71Q206.49 48.37 205.11 48.72Q203.74 49.07 201.98 49.07ZM204.48 44.43L204.48 44.43Q205.46 44.43 206.28 44.14Q207.10 43.86 207.70 43.34Q208.29 42.83 208.64 42.09Q208.99 41.35 208.99 40.49L208.99 40.49L208.99 39.05Q206.65 39.05 204.97 39.38Q203.29 39.71 202.39 40.41Q201.48 41.11 201.48 42.17L201.48 42.17Q201.48 42.95 201.87 43.47Q202.26 43.98 202.92 44.20Q203.58 44.43 204.48 44.43ZM227.13 48.57L220.40 48.57L220.40 26.95L225.94 26.95L226.43 30.03L226.72 30.03Q227.54 28.92 228.61 28.10Q229.67 27.28 231.03 26.87Q232.38 26.46 233.90 26.46L233.90 26.46Q236.24 26.46 237.86 27.32Q239.48 28.18 240.34 29.90Q241.20 31.63 241.20 34.29L241.20 34.29L241.20 48.57L234.47 48.57L234.47 35.24Q234.47 34.34 234.25 33.70Q234.02 33.06 233.61 32.61Q233.20 32.16 232.59 31.96Q231.97 31.75 231.19 31.75L231.19 31.75Q230.00 31.75 229.10 32.30Q228.20 32.86 227.66 33.78Q227.13 34.71 227.13 35.94L227.13 35.94L227.13 48.57ZM252.98 49.07L252.98 49.07Q250.89 49.07 249.43 48.43Q247.97 47.79 247.25 46.52Q246.54 45.25 246.54 43.45L246.54 43.45L246.54 31.83L243.71 31.83L243.71 26.95L246.74 26.95L248.14 20.63L253.22 20.63L253.22 26.95L257.45 26.95L257.45 31.83L253.22 31.83L253.22 41.80Q253.22 42.95 253.68 43.57Q254.13 44.18 255.32 44.18L255.32 44.18L257.45 44.18L257.45 48.37Q256.92 48.53 256.12 48.72Q255.32 48.90 254.50 48.98Q253.68 49.07 252.98 49.07ZM267.09 48.57L260.36 48.57L260.36 26.95L265.90 26.95L266.40 30.27L266.68 30.27Q267.18 29.17 267.89 28.28Q268.61 27.40 269.66 26.91Q270.70 26.42 271.98 26.42L271.98 26.42Q272.72 26.42 273.33 26.56Q273.95 26.70 274.23 26.87L274.23 26.87L274.23 32.74L272.10 32.74Q270.83 32.74 269.86 33.08Q268.90 33.43 268.28 34.15Q267.67 34.87 267.38 35.90Q267.09 36.92 267.09 38.27L267.09 38.27L267.09 48.57ZM281.87 49.07L281.87 49.07Q280.51 49.07 279.22 48.80Q277.93 48.53 276.88 47.86Q275.83 47.18 275.22 45.99Q274.60 44.80 274.60 42.99L274.60 42.99Q274.60 40.65 275.59 39.18Q276.57 37.70 278.44 36.86Q280.31 36.02 282.95 35.69Q285.60 35.36 288.88 35.36L288.88 35.36L288.88 34.01Q288.88 33.06 288.51 32.43Q288.14 31.79 287.43 31.44Q286.71 31.09 285.52 31.09L285.52 31.09Q284.45 31.09 283.65 31.34Q282.85 31.59 282.44 32.06Q282.03 32.53 282.03 33.19L282.03 33.19L282.03 33.56L275.46 33.56Q275.42 33.35 275.42 33.21Q275.42 33.06 275.42 32.82L275.42 32.82Q275.42 30.89 276.63 29.45Q277.84 28.02 280.10 27.24Q282.36 26.46 285.56 26.46L285.56 26.46Q288.55 26.46 290.79 27.20Q293.03 27.93 294.32 29.45Q295.61 30.97 295.61 33.43L295.61 33.43L295.61 42.67Q295.61 43.36 296.00 43.77Q296.39 44.18 296.97 44.18L296.97 44.18L298.36 44.18L298.36 48.33Q297.91 48.53 296.94 48.80Q295.98 49.07 294.63 49.07L294.63 49.07Q293.23 49.07 292.19 48.72Q291.14 48.37 290.46 47.73Q289.78 47.10 289.54 46.24L289.54 46.24L289.25 46.24Q288.47 47.06 287.43 47.71Q286.38 48.37 285.00 48.72Q283.63 49.07 281.87 49.07ZM284.37 44.43L284.37 44.43Q285.35 44.43 286.17 44.14Q286.99 43.86 287.59 43.34Q288.18 42.83 288.53 42.09Q288.88 41.35 288.88 40.49L288.88 40.49L288.88 39.05Q286.54 39.05 284.86 39.38Q283.18 39.71 282.28 40.41Q281.37 41.11 281.37 42.17L281.37 42.17Q281.37 42.95 281.76 43.47Q282.15 43.98 282.81 44.20Q283.47 44.43 284.37 44.43Z"/></svg></a>
     <nav class="links" aria-label="Sections">
-      <a href="#story">One order</a>
-      <a href="#crew">The crew</a>
-      <a href="#control">Your control</a>
+      <a href="#agents">AI agents</a>
+      <a href="#control">Human control</a>
+      <a href="#platform">Platform</a>
+      <a href="#brands">Brands</a>
       <a href="#pricing">Pricing</a>
       <a href="#faq">FAQ</a>
     </nav>
@@ -434,15 +511,16 @@
   <section class="hero">
     <div class="wrap hero-grid">
       <div>
-        <h1>Your brand sleeps. <em>The crew doesn't.</em></h1>
-        <p class="lede">Meet <b>Todo, Vibo, Mega and Warrior</b>: four AI agents that call your COD customers, rescue failed deliveries, answer your inbox and reply on Instagram. By morning, you only approve the few cases that need a person.</p>
+        <div class="badge"><i></i>AI agents live on real D2C brands</div>
+        <h1>Your D2C operations, <em>run by AI agents.</em></h1>
+        <p class="lede">ShipMantra's agents call every COD customer, rescue failed deliveries, answer emails and comments, and keep your P&amp;L honest, around the clock. Your team only steps in for the few cases that truly need a person.</p>
         <div class="cta-row">
           <a class="btn btn-ink" href="https://app.shipmantra.in/signup">Start free setup <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
-          <a class="btn btn-plain" href="#story">Follow one order</a>
+          <a class="btn btn-plain" href="#agents">Meet the agents</a>
         </div>
         <div class="proofline">
           <span class="faces" aria-hidden="true"><span><img src="brands/zyvor.png" alt=""></span><span class="wide"><img src="brands/towish.png" alt=""></span><span class="s">S</span></span>
-          <span>Running every day for <b>Zyvor</b>, <b>Towish</b> and <b>Shukham</b>.</span>
+          <span>Running daily for <b>Zyvor</b>, <b>Towish</b> and <b>Shukham</b>.</span>
         </div>
       </div>
 
@@ -452,6 +530,7 @@
           <div class="mini" style="--d:3.2s;color:var(--c-vibo)"><span class="tagname" style="--r:4deg">Vibo</span><svg class="bot" viewBox="0 0 72 72" aria-hidden="true"><ellipse cx="34" cy="69" rx="17" ry="2.6" fill="rgba(0,0,0,.12)"/><rect x="6" y="38" width="7" height="18" rx="3.5" fill="currentColor" opacity=".75"/><g class="bot-arm"><rect x="55" y="14" width="7" height="22" rx="3.5" fill="currentColor" opacity=".85"/><circle cx="58.5" cy="13" r="4.6" fill="currentColor"/></g><line x1="34" y1="22" x2="34" y2="14" stroke="#4a505a" stroke-width="2.4" stroke-linecap="round"/><circle class="bot-light" cx="34" cy="12" r="3.4" fill="currentColor"/><rect x="13" y="22" width="42" height="40" rx="13" fill="currentColor"/><rect x="17" y="25" width="16" height="3" rx="1.5" fill="#fff" opacity=".35"/><rect x="17" y="29" width="34" height="25" rx="8" fill="#15171b"/><g class="bot-eyes"><rect x="23" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/><rect x="38" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/></g><path d="M29 48 q5 3.4 10 0" stroke="#f4f5f7" stroke-width="2" fill="none" stroke-linecap="round"/></svg></div>
           <div class="mini" style="--d:3.5s;color:var(--c-mega)"><span class="tagname" style="--r:-3deg">Mega</span><svg class="bot" viewBox="0 0 72 72" aria-hidden="true"><ellipse cx="34" cy="69" rx="17" ry="2.6" fill="rgba(0,0,0,.12)"/><rect x="6" y="38" width="7" height="18" rx="3.5" fill="currentColor" opacity=".75"/><g class="bot-arm"><rect x="55" y="14" width="7" height="22" rx="3.5" fill="currentColor" opacity=".85"/><circle cx="58.5" cy="13" r="4.6" fill="currentColor"/></g><line x1="34" y1="22" x2="34" y2="14" stroke="#4a505a" stroke-width="2.4" stroke-linecap="round"/><circle class="bot-light" cx="34" cy="12" r="3.4" fill="currentColor"/><rect x="13" y="22" width="42" height="40" rx="13" fill="currentColor"/><rect x="17" y="25" width="16" height="3" rx="1.5" fill="#fff" opacity=".35"/><rect x="17" y="29" width="34" height="25" rx="8" fill="#15171b"/><g class="bot-eyes"><rect x="23" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/><rect x="38" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/></g><path d="M29 48 q5 3.4 10 0" stroke="#f4f5f7" stroke-width="2" fill="none" stroke-linecap="round"/></svg></div>
           <div class="mini" style="--d:3.8s;color:var(--c-warrior)"><span class="tagname" style="--r:5deg">Warrior</span><svg class="bot" viewBox="0 0 72 72" aria-hidden="true"><ellipse cx="34" cy="69" rx="17" ry="2.6" fill="rgba(0,0,0,.12)"/><rect x="6" y="38" width="7" height="18" rx="3.5" fill="currentColor" opacity=".75"/><g class="bot-arm"><rect x="55" y="14" width="7" height="22" rx="3.5" fill="currentColor" opacity=".85"/><circle cx="58.5" cy="13" r="4.6" fill="currentColor"/></g><line x1="34" y1="22" x2="34" y2="14" stroke="#4a505a" stroke-width="2.4" stroke-linecap="round"/><circle class="bot-light" cx="34" cy="12" r="3.4" fill="currentColor"/><rect x="13" y="22" width="42" height="40" rx="13" fill="currentColor"/><rect x="17" y="25" width="16" height="3" rx="1.5" fill="#fff" opacity=".35"/><rect x="17" y="29" width="34" height="25" rx="8" fill="#15171b"/><g class="bot-eyes"><rect x="23" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/><rect x="38" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/></g><path d="M29 48 q5 3.4 10 0" stroke="#f4f5f7" stroke-width="2" fill="none" stroke-linecap="round"/></svg></div>
+          <span class="more">+9 more</span>
         </div>
         <div class="printer" aria-hidden="true"></div>
         <div class="receipt-clip" aria-hidden="true">
@@ -463,6 +542,8 @@
             <div class="row sub"><span>confirmed</span><span class="dots"></span><span class="num">151</span></div>
             <div class="row sub"><span>cancelled, double-checked</span><span class="dots"></span><span class="num">9</span></div>
             <div class="row"><span>Failed deliveries saved</span><span class="dots"></span><span class="num">41</span></div>
+            <div class="row"><span>Courier tickets chased</span><span class="dots"></span><span class="num">37</span></div>
+            <div class="row"><span>WhatsApp updates sent</span><span class="dots"></span><span class="num">212</span></div>
             <div class="row"><span>Emails answered</span><span class="dots"></span><span class="num">73</span></div>
             <div class="row"><span>Comments &amp; DMs</span><span class="dots"></span><span class="num">58</span></div>
             <div class="row fun"><span>Chai breaks taken</span><span class="dots"></span><span class="num">0</span></div>
@@ -486,9 +567,36 @@
     </div>
   </div>
 
-  <section class="sec" id="story">
+  <section class="sec" id="team">
+    <div class="wrap">
+      <div class="mission">
+        <div>
+          <p class="eyebrow">Why we built ShipMantra</p>
+          <h2>Free founders to <em>think out of the box.</em></h2>
+        </div>
+        <div>
+          <p class="lede">While our AI buddies run the daily work, you get your time back for the work only you can do: the product, the brand and the next big idea. Creativity becomes your main job.</p>
+          <div class="nohire" style="margin-top:26px"><div><b>Sales team</b><span>not needed</span></div><div><b>Support team</b><span>not needed</span></div><div><b>Ops floor</b><span>not needed</span></div></div>
+        </div>
+      </div>
+      <div class="org" aria-label="ShipMantra's AI team: 13 agents in 5 departments">
+        <div class="org-top"><div class="founder"><small>YOU · FOUNDER</small><b>Product, brand, big ideas.</b><span>Approve the few cases the agents hold for you.</span></div></div>
+        <div class="depts">
+<div class="dept rv"><div class="dept-h"><b>Orders &amp; sales</b><span>3 agents</span></div><div class="seat" style="--c:var(--c-todo)"><svg class="bot" viewBox="0 0 72 72" aria-hidden="true"><ellipse cx="34" cy="69" rx="17" ry="2.6" fill="rgba(0,0,0,.12)"/><rect x="6" y="38" width="7" height="18" rx="3.5" fill="currentColor" opacity=".75"/><g class="bot-arm"><rect x="55" y="14" width="7" height="22" rx="3.5" fill="currentColor" opacity=".85"/><circle cx="58.5" cy="13" r="4.6" fill="currentColor"/></g><line x1="34" y1="22" x2="34" y2="14" stroke="#4a505a" stroke-width="2.4" stroke-linecap="round"/><circle class="bot-light" cx="34" cy="12" r="3.4" fill="currentColor"/><rect x="13" y="22" width="42" height="40" rx="13" fill="currentColor"/><rect x="17" y="25" width="16" height="3" rx="1.5" fill="#fff" opacity=".35"/><rect x="17" y="29" width="34" height="25" rx="8" fill="#15171b"/><g class="bot-eyes"><rect x="23" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/><rect x="38" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/></g><path d="M29 48 q5 3.4 10 0" stroke="#f4f5f7" stroke-width="2" fill="none" stroke-linecap="round"/></svg><div><b>Todo · COD confirmation</b><p>Calls every COD customer before you ship</p><em>instead of: a tele-calling executive</em></div></div><div class="seat" style="--c:var(--c-todo)"><svg class="bot" viewBox="0 0 72 72" aria-hidden="true"><ellipse cx="34" cy="69" rx="17" ry="2.6" fill="rgba(0,0,0,.12)"/><rect x="6" y="38" width="7" height="18" rx="3.5" fill="currentColor" opacity=".75"/><g class="bot-arm"><rect x="55" y="14" width="7" height="22" rx="3.5" fill="currentColor" opacity=".85"/><circle cx="58.5" cy="13" r="4.6" fill="currentColor"/></g><line x1="34" y1="22" x2="34" y2="14" stroke="#4a505a" stroke-width="2.4" stroke-linecap="round"/><circle class="bot-light" cx="34" cy="12" r="3.4" fill="currentColor"/><rect x="13" y="22" width="42" height="40" rx="13" fill="currentColor"/><rect x="17" y="25" width="16" height="3" rx="1.5" fill="#fff" opacity=".35"/><rect x="17" y="29" width="34" height="25" rx="8" fill="#15171b"/><g class="bot-eyes"><rect x="23" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/><rect x="38" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/></g><path d="M29 48 q5 3.4 10 0" stroke="#f4f5f7" stroke-width="2" fill="none" stroke-linecap="round"/></svg><div><b>WhatsApp agent</b><p>Order updates and confirm / cancel buttons on WhatsApp</p><em>instead of: a customer-update executive</em></div></div><div class="seat" style="--c:var(--c-todo)"><svg class="bot" viewBox="0 0 72 72" aria-hidden="true"><ellipse cx="34" cy="69" rx="17" ry="2.6" fill="rgba(0,0,0,.12)"/><rect x="6" y="38" width="7" height="18" rx="3.5" fill="currentColor" opacity=".75"/><g class="bot-arm"><rect x="55" y="14" width="7" height="22" rx="3.5" fill="currentColor" opacity=".85"/><circle cx="58.5" cy="13" r="4.6" fill="currentColor"/></g><line x1="34" y1="22" x2="34" y2="14" stroke="#4a505a" stroke-width="2.4" stroke-linecap="round"/><circle class="bot-light" cx="34" cy="12" r="3.4" fill="currentColor"/><rect x="13" y="22" width="42" height="40" rx="13" fill="currentColor"/><rect x="17" y="25" width="16" height="3" rx="1.5" fill="#fff" opacity=".35"/><rect x="17" y="29" width="34" height="25" rx="8" fill="#15171b"/><g class="bot-eyes"><rect x="23" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/><rect x="38" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/></g><path d="M29 48 q5 3.4 10 0" stroke="#f4f5f7" stroke-width="2" fill="none" stroke-linecap="round"/></svg><div><b>Cart recovery agent</b><p>Brings abandoned checkouts back on WhatsApp</p><em>instead of: a sales follow-up executive</em></div></div></div>
+<div class="dept rv"><div class="dept-h"><b>Shipping &amp; NDR</b><span>4 agents</span></div><div class="seat" style="--c:var(--c-vibo)"><svg class="bot" viewBox="0 0 72 72" aria-hidden="true"><ellipse cx="34" cy="69" rx="17" ry="2.6" fill="rgba(0,0,0,.12)"/><rect x="6" y="38" width="7" height="18" rx="3.5" fill="currentColor" opacity=".75"/><g class="bot-arm"><rect x="55" y="14" width="7" height="22" rx="3.5" fill="currentColor" opacity=".85"/><circle cx="58.5" cy="13" r="4.6" fill="currentColor"/></g><line x1="34" y1="22" x2="34" y2="14" stroke="#4a505a" stroke-width="2.4" stroke-linecap="round"/><circle class="bot-light" cx="34" cy="12" r="3.4" fill="currentColor"/><rect x="13" y="22" width="42" height="40" rx="13" fill="currentColor"/><rect x="17" y="25" width="16" height="3" rx="1.5" fill="#fff" opacity=".35"/><rect x="17" y="29" width="34" height="25" rx="8" fill="#15171b"/><g class="bot-eyes"><rect x="23" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/><rect x="38" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/></g><path d="M29 48 q5 3.4 10 0" stroke="#f4f5f7" stroke-width="2" fill="none" stroke-linecap="round"/></svg><div><b>Vibo · NDR rescue</b><p>Calls the customer for a re-delivery day and time</p><em>instead of: an NDR caller</em></div></div><div class="seat" style="--c:var(--c-vibo)"><svg class="bot" viewBox="0 0 72 72" aria-hidden="true"><ellipse cx="34" cy="69" rx="17" ry="2.6" fill="rgba(0,0,0,.12)"/><rect x="6" y="38" width="7" height="18" rx="3.5" fill="currentColor" opacity=".75"/><g class="bot-arm"><rect x="55" y="14" width="7" height="22" rx="3.5" fill="currentColor" opacity=".85"/><circle cx="58.5" cy="13" r="4.6" fill="currentColor"/></g><line x1="34" y1="22" x2="34" y2="14" stroke="#4a505a" stroke-width="2.4" stroke-linecap="round"/><circle class="bot-light" cx="34" cy="12" r="3.4" fill="currentColor"/><rect x="13" y="22" width="42" height="40" rx="13" fill="currentColor"/><rect x="17" y="25" width="16" height="3" rx="1.5" fill="#fff" opacity=".35"/><rect x="17" y="29" width="34" height="25" rx="8" fill="#15171b"/><g class="bot-eyes"><rect x="23" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/><rect x="38" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/></g><path d="M29 48 q5 3.4 10 0" stroke="#f4f5f7" stroke-width="2" fill="none" stroke-linecap="round"/></svg><div><b>Ticket raiser</b><p>Raises a re-attempt for every failed delivery</p><em>instead of: a logistics executive</em></div></div><div class="seat" style="--c:var(--c-vibo)"><svg class="bot" viewBox="0 0 72 72" aria-hidden="true"><ellipse cx="34" cy="69" rx="17" ry="2.6" fill="rgba(0,0,0,.12)"/><rect x="6" y="38" width="7" height="18" rx="3.5" fill="currentColor" opacity=".75"/><g class="bot-arm"><rect x="55" y="14" width="7" height="22" rx="3.5" fill="currentColor" opacity=".85"/><circle cx="58.5" cy="13" r="4.6" fill="currentColor"/></g><line x1="34" y1="22" x2="34" y2="14" stroke="#4a505a" stroke-width="2.4" stroke-linecap="round"/><circle class="bot-light" cx="34" cy="12" r="3.4" fill="currentColor"/><rect x="13" y="22" width="42" height="40" rx="13" fill="currentColor"/><rect x="17" y="25" width="16" height="3" rx="1.5" fill="#fff" opacity=".35"/><rect x="17" y="29" width="34" height="25" rx="8" fill="#15171b"/><g class="bot-eyes"><rect x="23" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/><rect x="38" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/></g><path d="M29 48 q5 3.4 10 0" stroke="#f4f5f7" stroke-width="2" fill="none" stroke-linecap="round"/></svg><div><b>Ticket replier</b><p>Answers the courier's NDR reasons on the ticket</p><em>instead of: a courier coordinator</em></div></div><div class="seat" style="--c:var(--c-vibo)"><svg class="bot" viewBox="0 0 72 72" aria-hidden="true"><ellipse cx="34" cy="69" rx="17" ry="2.6" fill="rgba(0,0,0,.12)"/><rect x="6" y="38" width="7" height="18" rx="3.5" fill="currentColor" opacity=".75"/><g class="bot-arm"><rect x="55" y="14" width="7" height="22" rx="3.5" fill="currentColor" opacity=".85"/><circle cx="58.5" cy="13" r="4.6" fill="currentColor"/></g><line x1="34" y1="22" x2="34" y2="14" stroke="#4a505a" stroke-width="2.4" stroke-linecap="round"/><circle class="bot-light" cx="34" cy="12" r="3.4" fill="currentColor"/><rect x="13" y="22" width="42" height="40" rx="13" fill="currentColor"/><rect x="17" y="25" width="16" height="3" rx="1.5" fill="#fff" opacity=".35"/><rect x="17" y="29" width="34" height="25" rx="8" fill="#15171b"/><g class="bot-eyes"><rect x="23" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/><rect x="38" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/></g><path d="M29 48 q5 3.4 10 0" stroke="#f4f5f7" stroke-width="2" fill="none" stroke-linecap="round"/></svg><div><b>Ticket follow-up</b><p>Chases quiet courier tickets every day</p><em>instead of: an escalation executive</em></div></div></div>
+<div class="dept rv"><div class="dept-h"><b>Customer care</b><span>3 agents</span></div><div class="seat" style="--c:var(--c-mega)"><svg class="bot" viewBox="0 0 72 72" aria-hidden="true"><ellipse cx="34" cy="69" rx="17" ry="2.6" fill="rgba(0,0,0,.12)"/><rect x="6" y="38" width="7" height="18" rx="3.5" fill="currentColor" opacity=".75"/><g class="bot-arm"><rect x="55" y="14" width="7" height="22" rx="3.5" fill="currentColor" opacity=".85"/><circle cx="58.5" cy="13" r="4.6" fill="currentColor"/></g><line x1="34" y1="22" x2="34" y2="14" stroke="#4a505a" stroke-width="2.4" stroke-linecap="round"/><circle class="bot-light" cx="34" cy="12" r="3.4" fill="currentColor"/><rect x="13" y="22" width="42" height="40" rx="13" fill="currentColor"/><rect x="17" y="25" width="16" height="3" rx="1.5" fill="#fff" opacity=".35"/><rect x="17" y="29" width="34" height="25" rx="8" fill="#15171b"/><g class="bot-eyes"><rect x="23" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/><rect x="38" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/></g><path d="M29 48 q5 3.4 10 0" stroke="#f4f5f7" stroke-width="2" fill="none" stroke-linecap="round"/></svg><div><b>Mega · support inbox</b><p>Writes replies under your return and refund policy</p><em>instead of: a support executive</em></div></div><div class="seat" style="--c:var(--c-mega)"><svg class="bot" viewBox="0 0 72 72" aria-hidden="true"><ellipse cx="34" cy="69" rx="17" ry="2.6" fill="rgba(0,0,0,.12)"/><rect x="6" y="38" width="7" height="18" rx="3.5" fill="currentColor" opacity=".75"/><g class="bot-arm"><rect x="55" y="14" width="7" height="22" rx="3.5" fill="currentColor" opacity=".85"/><circle cx="58.5" cy="13" r="4.6" fill="currentColor"/></g><line x1="34" y1="22" x2="34" y2="14" stroke="#4a505a" stroke-width="2.4" stroke-linecap="round"/><circle class="bot-light" cx="34" cy="12" r="3.4" fill="currentColor"/><rect x="13" y="22" width="42" height="40" rx="13" fill="currentColor"/><rect x="17" y="25" width="16" height="3" rx="1.5" fill="#fff" opacity=".35"/><rect x="17" y="29" width="34" height="25" rx="8" fill="#15171b"/><g class="bot-eyes"><rect x="23" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/><rect x="38" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/></g><path d="M29 48 q5 3.4 10 0" stroke="#f4f5f7" stroke-width="2" fill="none" stroke-linecap="round"/></svg><div><b>Order desk</b><p>Finds the right order behind every mail</p><em>instead of: a back-office executive</em></div></div><div class="seat" style="--c:var(--c-mega)"><svg class="bot" viewBox="0 0 72 72" aria-hidden="true"><ellipse cx="34" cy="69" rx="17" ry="2.6" fill="rgba(0,0,0,.12)"/><rect x="6" y="38" width="7" height="18" rx="3.5" fill="currentColor" opacity=".75"/><g class="bot-arm"><rect x="55" y="14" width="7" height="22" rx="3.5" fill="currentColor" opacity=".85"/><circle cx="58.5" cy="13" r="4.6" fill="currentColor"/></g><line x1="34" y1="22" x2="34" y2="14" stroke="#4a505a" stroke-width="2.4" stroke-linecap="round"/><circle class="bot-light" cx="34" cy="12" r="3.4" fill="currentColor"/><rect x="13" y="22" width="42" height="40" rx="13" fill="currentColor"/><rect x="17" y="25" width="16" height="3" rx="1.5" fill="#fff" opacity=".35"/><rect x="17" y="29" width="34" height="25" rx="8" fill="#15171b"/><g class="bot-eyes"><rect x="23" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/><rect x="38" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/></g><path d="M29 48 q5 3.4 10 0" stroke="#f4f5f7" stroke-width="2" fill="none" stroke-linecap="round"/></svg><div><b>Photo inspector</b><p>Checks damage photos against your product images</p><em>instead of: a quality checker</em></div></div></div>
+<div class="dept rv"><div class="dept-h"><b>Social media</b><span>2 agents</span></div><div class="seat" style="--c:var(--c-warrior)"><svg class="bot" viewBox="0 0 72 72" aria-hidden="true"><ellipse cx="34" cy="69" rx="17" ry="2.6" fill="rgba(0,0,0,.12)"/><rect x="6" y="38" width="7" height="18" rx="3.5" fill="currentColor" opacity=".75"/><g class="bot-arm"><rect x="55" y="14" width="7" height="22" rx="3.5" fill="currentColor" opacity=".85"/><circle cx="58.5" cy="13" r="4.6" fill="currentColor"/></g><line x1="34" y1="22" x2="34" y2="14" stroke="#4a505a" stroke-width="2.4" stroke-linecap="round"/><circle class="bot-light" cx="34" cy="12" r="3.4" fill="currentColor"/><rect x="13" y="22" width="42" height="40" rx="13" fill="currentColor"/><rect x="17" y="25" width="16" height="3" rx="1.5" fill="#fff" opacity=".35"/><rect x="17" y="29" width="34" height="25" rx="8" fill="#15171b"/><g class="bot-eyes"><rect x="23" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/><rect x="38" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/></g><path d="M29 48 q5 3.4 10 0" stroke="#f4f5f7" stroke-width="2" fill="none" stroke-linecap="round"/></svg><div><b>Warrior · ad comments</b><p>Prices, links and replies on your ads, removes spam</p><em>instead of: a social media manager</em></div></div><div class="seat" style="--c:var(--c-warrior)"><svg class="bot" viewBox="0 0 72 72" aria-hidden="true"><ellipse cx="34" cy="69" rx="17" ry="2.6" fill="rgba(0,0,0,.12)"/><rect x="6" y="38" width="7" height="18" rx="3.5" fill="currentColor" opacity=".75"/><g class="bot-arm"><rect x="55" y="14" width="7" height="22" rx="3.5" fill="currentColor" opacity=".85"/><circle cx="58.5" cy="13" r="4.6" fill="currentColor"/></g><line x1="34" y1="22" x2="34" y2="14" stroke="#4a505a" stroke-width="2.4" stroke-linecap="round"/><circle class="bot-light" cx="34" cy="12" r="3.4" fill="currentColor"/><rect x="13" y="22" width="42" height="40" rx="13" fill="currentColor"/><rect x="17" y="25" width="16" height="3" rx="1.5" fill="#fff" opacity=".35"/><rect x="17" y="29" width="34" height="25" rx="8" fill="#15171b"/><g class="bot-eyes"><rect x="23" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/><rect x="38" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/></g><path d="M29 48 q5 3.4 10 0" stroke="#f4f5f7" stroke-width="2" fill="none" stroke-linecap="round"/></svg><div><b>Instagram DM agent</b><p>Answers DMs with live prices and order status</p><em>instead of: a DM handler</em></div></div></div>
+<div class="dept rv"><div class="dept-h"><b>Data &amp; decisions</b><span>1 agent</span></div><div class="seat" style="--c:var(--saffron)"><svg class="bot" viewBox="0 0 72 72" aria-hidden="true"><ellipse cx="34" cy="69" rx="17" ry="2.6" fill="rgba(0,0,0,.12)"/><rect x="6" y="38" width="7" height="18" rx="3.5" fill="currentColor" opacity=".75"/><g class="bot-arm"><rect x="55" y="14" width="7" height="22" rx="3.5" fill="currentColor" opacity=".85"/><circle cx="58.5" cy="13" r="4.6" fill="currentColor"/></g><line x1="34" y1="22" x2="34" y2="14" stroke="#4a505a" stroke-width="2.4" stroke-linecap="round"/><circle class="bot-light" cx="34" cy="12" r="3.4" fill="currentColor"/><rect x="13" y="22" width="42" height="40" rx="13" fill="currentColor"/><rect x="17" y="25" width="16" height="3" rx="1.5" fill="#fff" opacity=".35"/><rect x="17" y="29" width="34" height="25" rx="8" fill="#15171b"/><g class="bot-eyes"><rect x="23" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/><rect x="38" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/></g><path d="M29 48 q5 3.4 10 0" stroke="#f4f5f7" stroke-width="2" fill="none" stroke-linecap="round"/></svg><div><b>Profit analyst</b><p>True P&amp;L, product diagnosis and RTO by state and courier, every day</p><em>instead of: an accountant and analyst</em></div></div></div>
+        </div>
+        <div class="org-foot"><span class="hand">a team of 12–13 people, and you hired none of them.</span><a class="btn btn-line" href="#pricing">See what it costs</a></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="story" style="padding-top:40px">
     <div class="wrap story">
       <div class="story-side">
+        <p class="eyebrow">The agents at work</p>
         <h2>Follow <em>one</em> order.</h2>
         <p class="lede">A cash-on-delivery order lands at 2 AM. Here's everything that happens to it, and how little of it needs you.</p>
         <div class="order-tag">
@@ -530,6 +638,21 @@
               </div>
               <div class="meta"><span class="pill ok">Confirmed</span><span>Transcript checked by a second AI</span></div>
               <div class="note-hand right">↑ no clear "haan"? Todo calls again, never guesses</div>
+            </div>
+          </div>
+        </li>
+
+        <li class="stop rv">
+          <span class="pin" aria-hidden="true" style="color:var(--c-todo)"><svg class="bot" viewBox="0 0 72 72" aria-hidden="true"><ellipse cx="34" cy="69" rx="17" ry="2.6" fill="rgba(0,0,0,.12)"/><rect x="6" y="38" width="7" height="18" rx="3.5" fill="currentColor" opacity=".75"/><g class="bot-arm"><rect x="55" y="14" width="7" height="22" rx="3.5" fill="currentColor" opacity=".85"/><circle cx="58.5" cy="13" r="4.6" fill="currentColor"/></g><line x1="34" y1="22" x2="34" y2="14" stroke="#4a505a" stroke-width="2.4" stroke-linecap="round"/><circle class="bot-light" cx="34" cy="12" r="3.4" fill="currentColor"/><rect x="13" y="22" width="42" height="40" rx="13" fill="currentColor"/><rect x="17" y="25" width="16" height="3" rx="1.5" fill="#fff" opacity=".35"/><rect x="17" y="29" width="34" height="25" rx="8" fill="#15171b"/><g class="bot-eyes"><rect x="23" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/><rect x="38" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/></g><path d="M29 48 q5 3.4 10 0" stroke="#f4f5f7" stroke-width="2" fill="none" stroke-linecap="round"/></svg></span>
+          <div>
+            <div class="when">DAY 2 · 11:30 AM</div>
+            <h3>Shipped. <span class="who">The WhatsApp agent</span> keeps Priya posted.</h3>
+            <div class="art">
+              <div class="chat">
+                <div class="bub agent" style="background:#e3f6e9"><small>KESAR JEWELS · WHATSAPP</small>Hi Priya, your order #4821 is on its way 🚚 Expected delivery: Thursday. Track it here: kesarjewels.in/track</div>
+                <div class="bub cust"><small>PRIYA</small>👍 thank you!</div>
+              </div>
+              <div class="meta"><span class="pill ok">Delivered on WhatsApp</span><span>Customers who know where their order is say yes at the door</span></div>
             </div>
           </div>
         </li>
@@ -611,11 +734,63 @@
     <div class="wrap"><p class="story-foot">Sample order for illustration. Kesar Jewels and Priya are made up; the steps are what the agents do for real.</p></div>
   </section>
 
-  <section class="sec crew-band" id="crew">
+  <section class="sec crew-band" id="results">
     <div class="wrap">
       <div class="sec-head">
-        <h2>Meet the crew.</h2>
-        <p class="lede">Each agent knows your orders, your policies and your customers' language. It acts when it's sure, and hands you the case, with a reason, when it isn't.</p>
+        <p class="eyebrow">What changes</p>
+        <h2>Fewer RTOs. <em>Customers who trust you.</em> Decisions on real data.</h2>
+      </div>
+      <div class="outs">
+        <div class="out rv">
+          <svg class="vis" viewBox="0 0 300 86" aria-hidden="true"><path d="M4 18 C60 16 80 22 110 34 S180 66 220 70 S280 74 296 74" fill="none" stroke="var(--saffron)" stroke-width="3" stroke-linecap="round"/><path d="M4 18 C60 16 80 22 110 34 S180 66 220 70 S280 74 296 74 V86 H4Z" fill="var(--saffron)" opacity=".08"/><text x="4" y="10" font-family="ui-monospace,monospace" font-size="10" fill="var(--muted)">RTO</text><circle cx="296" cy="74" r="4.5" fill="var(--saffron)"/></svg>
+          <div class="big">RTOs, <em>way down.</em></div>
+          <p>On our own brands, AI agents have significantly dropped RTOs. Doubtful COD orders are stopped before they ship, and failed deliveries are rescued the same day.</p>
+          <ul><li>Every COD order confirmed on a call</li><li>Repeat-RTO buyers flagged</li><li>Every NDR called and re-attempted</li></ul>
+        </div>
+        <div class="out rv">
+          <svg class="vis" viewBox="0 0 300 86" aria-hidden="true"><rect x="4" y="8" width="196" height="26" rx="13" fill="var(--gold-soft)"/><text x="18" y="25" font-family="Inter,sans-serif" font-size="12" fill="var(--ink)">Namaste! Order confirm karein?</text><rect x="168" y="42" width="128" height="26" rx="13" fill="var(--ink)"/><text x="182" y="59" font-family="Inter,sans-serif" font-size="12" fill="var(--paper)">Haan ji, kar do 👍</text></svg>
+          <div class="big">Customers <em>who trust you.</em></div>
+          <p>Strong communication builds trust. Customers hear from you on calls, WhatsApp, email and Instagram, in their own language, within minutes.</p>
+          <ul><li>Hindi, English and Hinglish calls</li><li>WhatsApp order updates</li><li>Replies in the customer's language</li></ul>
+        </div>
+        <div class="out rv">
+          <svg class="vis" viewBox="0 0 300 86" aria-hidden="true"><g fill="var(--ink)"><rect x="8" y="50" width="30" height="34" rx="4"/><rect x="50" y="36" width="30" height="48" rx="4"/><rect x="92" y="58" width="30" height="26" rx="4" opacity=".25"/><rect x="134" y="22" width="30" height="62" rx="4"/><rect x="176" y="64" width="30" height="20" rx="4" opacity=".25"/><rect x="218" y="12" width="30" height="72" rx="4" fill="var(--ok)"/></g><text x="256" y="22" font-family="Caveat,cursive" font-size="18" fill="var(--saffron-text)">scale</text><text x="164" y="58" font-family="Caveat,cursive" font-size="18" fill="var(--saffron-text)">stop</text></svg>
+          <div class="big">Crucial calls, <em>on strong data.</em></div>
+          <p>The agents help you decide what to scale and what to stop, with true profit per order and per product, after RTO, shipping, fees, GST and ads.</p>
+          <ul><li>Daily true P&amp;L</li><li>Which products really make money</li><li>RTO by state and courier</li></ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="early">
+    <div class="wrap">
+      <div class="early">
+        <div>
+          <p class="eyebrow">For early-phase D2C founders</p>
+          <h2>Just starting out? <em>This is your lifesaver.</em></h2>
+          <p>ShipMantra replaces a team of 12–13 people from day one. No hiring, no training, no salaries to manage, and nothing to set up alone: your onboarding buddy does it with you.</p>
+          <a class="btn btn-ink" href="https://app.shipmantra.in/signup">Start free setup <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+        </div>
+        <div class="tally" aria-label="Team you would otherwise hire">
+          <div class="row"><s>Tele-callers (COD + NDR)</s><span>2</span></div>
+          <div class="row"><s>Logistics and courier desk</s><span>3</span></div>
+          <div class="row"><s>Customer support</s><span>3</span></div>
+          <div class="row"><s>Social media and DMs</s><span>2</span></div>
+          <div class="row"><s>WhatsApp and cart follow-up</s><span>2</span></div>
+          <div class="row"><s>Accounts and analytics</s><span>1</span></div>
+          <div class="tot"><span>People to hire</span><span>0</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="agents">
+    <div class="wrap">
+      <div class="sec-head">
+        <p class="eyebrow">Your AI workforce</p>
+        <h2>Meet the agents who <em>lead the crew.</em></h2>
+        <p class="lede">Each agent knows your orders, your policies and your customers' language. It acts on its own when it's sure, and hands you the case with a reason when it isn't.</p>
       </div>
       <div class="ids" id="ids">
         <div class="idcol" style="--c:var(--c-todo);--tilt:-2deg;--d:0s">
@@ -626,15 +801,15 @@
             <div class="photo" style="color:var(--c-todo)"><svg class="bot" viewBox="0 0 72 72" aria-hidden="true"><ellipse cx="34" cy="69" rx="17" ry="2.6" fill="rgba(0,0,0,.12)"/><rect x="6" y="38" width="7" height="18" rx="3.5" fill="currentColor" opacity=".75"/><g class="bot-arm"><rect x="55" y="14" width="7" height="22" rx="3.5" fill="currentColor" opacity=".85"/><circle cx="58.5" cy="13" r="4.6" fill="currentColor"/></g><line x1="34" y1="22" x2="34" y2="14" stroke="#4a505a" stroke-width="2.4" stroke-linecap="round"/><circle class="bot-light" cx="34" cy="12" r="3.4" fill="currentColor"/><rect x="13" y="22" width="42" height="40" rx="13" fill="currentColor"/><rect x="17" y="25" width="16" height="3" rx="1.5" fill="#fff" opacity=".35"/><rect x="17" y="29" width="34" height="25" rx="8" fill="#15171b"/><g class="bot-eyes"><rect x="23" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/><rect x="38" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/></g><path d="M29 48 q5 3.4 10 0" stroke="#f4f5f7" stroke-width="2" fill="none" stroke-linecap="round"/></svg><span class="hii" aria-hidden="true">Hii! I'm Todo</span></div>
             <div class="id-body">
               <div class="nm">Todo</div>
-              <div class="rl">COD Confirmation Agent</div>
+              <div class="rl">COD Confirmation Agent</div><div class="tl">Stops fake and doubtful COD orders before you ship them</div>
               <dl class="id-meta"><dt>Shift</dt><dd>On your calling hours</dd><dt>Speaks</dt><dd>Hindi, English, Hinglish</dd></dl>
             </div>
             <div class="stripe"></div>
           </article>
           <div class="job">
-            <p>Calls every new COD customer on a schedule you set, and confirms or cancels the order with them.</p>
-            <ul><li>Natural voice calls, with retries through the day</li><li>Flags buyers whose earlier orders came back</li><li>A second AI reads the transcript before any cancel</li></ul>
-            <div class="handoff"><b>hands to you</b>Unclear answers, wrong numbers and repeat-RTO customers.</div>
+            <p>Calls every new COD customer in Hindi, English or Hinglish, on a schedule you set, and confirms or cancels the order with them.</p>
+            <ul><li>Natural voice calls in the customer's language, with retries through the day</li><li>Flags risky buyers whose earlier orders came back</li><li>A second AI reads the transcript before any order is cancelled</li></ul>
+            <div class="handoff"><b>Hands to you:</b>Unclear answers, wrong numbers and repeat-RTO customers.</div>
           </div>
         </div>
 
@@ -646,15 +821,15 @@
             <div class="photo" style="color:var(--c-vibo)"><svg class="bot" viewBox="0 0 72 72" aria-hidden="true"><ellipse cx="34" cy="69" rx="17" ry="2.6" fill="rgba(0,0,0,.12)"/><rect x="6" y="38" width="7" height="18" rx="3.5" fill="currentColor" opacity=".75"/><g class="bot-arm"><rect x="55" y="14" width="7" height="22" rx="3.5" fill="currentColor" opacity=".85"/><circle cx="58.5" cy="13" r="4.6" fill="currentColor"/></g><line x1="34" y1="22" x2="34" y2="14" stroke="#4a505a" stroke-width="2.4" stroke-linecap="round"/><circle class="bot-light" cx="34" cy="12" r="3.4" fill="currentColor"/><rect x="13" y="22" width="42" height="40" rx="13" fill="currentColor"/><rect x="17" y="25" width="16" height="3" rx="1.5" fill="#fff" opacity=".35"/><rect x="17" y="29" width="34" height="25" rx="8" fill="#15171b"/><g class="bot-eyes"><rect x="23" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/><rect x="38" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/></g><path d="M29 48 q5 3.4 10 0" stroke="#f4f5f7" stroke-width="2" fill="none" stroke-linecap="round"/></svg><span class="hii" aria-hidden="true">Hii! I'm Vibo</span></div>
             <div class="id-body">
               <div class="nm">Vibo</div>
-              <div class="rl">NDR Rescue Agent</div>
+              <div class="rl">NDR Rescue Agent</div><div class="tl">Turns failed deliveries back into delivered orders</div>
               <dl class="id-meta"><dt>Shift</dt><dd>Same day as the NDR</dd><dt>Chases</dt><dd>Customer and courier</dd></dl>
             </div>
             <div class="stripe"></div>
           </article>
           <div class="job">
-            <p>When a delivery fails, Vibo raises the re-attempt, calls the customer for a day and time, and keeps at the courier until it's delivered.</p>
-            <ul><li>Re-attempt tickets raised the same day</li><li>The customer's slot is checked against the call</li><li>Daily follow-ups on quiet courier tickets</li></ul>
-            <div class="handoff"><b>hands to you</b>Refusals, address problems and day or time mismatches.</div>
+            <p>When a courier marks "customer not available", the agent raises the re-attempt, calls the customer for a day and time, and keeps chasing the courier until it's delivered.</p>
+            <ul><li>Re-attempt tickets raised automatically, the same day</li><li>Customer's chosen slot posted to the courier, checked against the call</li><li>Daily follow-ups on quiet courier tickets</li></ul>
+            <div class="handoff"><b>Hands to you:</b>Refusals, address problems and day/time mismatches.</div>
           </div>
         </div>
 
@@ -666,15 +841,15 @@
             <div class="photo" style="color:var(--c-mega)"><svg class="bot" viewBox="0 0 72 72" aria-hidden="true"><ellipse cx="34" cy="69" rx="17" ry="2.6" fill="rgba(0,0,0,.12)"/><rect x="6" y="38" width="7" height="18" rx="3.5" fill="currentColor" opacity=".75"/><g class="bot-arm"><rect x="55" y="14" width="7" height="22" rx="3.5" fill="currentColor" opacity=".85"/><circle cx="58.5" cy="13" r="4.6" fill="currentColor"/></g><line x1="34" y1="22" x2="34" y2="14" stroke="#4a505a" stroke-width="2.4" stroke-linecap="round"/><circle class="bot-light" cx="34" cy="12" r="3.4" fill="currentColor"/><rect x="13" y="22" width="42" height="40" rx="13" fill="currentColor"/><rect x="17" y="25" width="16" height="3" rx="1.5" fill="#fff" opacity=".35"/><rect x="17" y="29" width="34" height="25" rx="8" fill="#15171b"/><g class="bot-eyes"><rect x="23" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/><rect x="38" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/></g><path d="M29 48 q5 3.4 10 0" stroke="#f4f5f7" stroke-width="2" fill="none" stroke-linecap="round"/></svg><span class="hii" aria-hidden="true">Hii! I'm Mega</span></div>
             <div class="id-body">
               <div class="nm">Mega</div>
-              <div class="rl">Customer Support Agent</div>
+              <div class="rl">Customer Support Agent</div><div class="tl">Answers your support inbox with facts from your store</div>
               <dl class="id-meta"><dt>Shift</dt><dd>Every new email</dd><dt>Checks</dt><dd>Orders, photos, policy</dd></dl>
             </div>
             <div class="stripe"></div>
           </article>
           <div class="job">
-            <p>Reads every email, finds the order, checks photos against your product images and writes the reply under your return policy.</p>
-            <ul><li>Order status, returns, exchanges and damage</li><li>Every claim checked against real order data</li><li>Learns your tone from the replies you edit</li></ul>
-            <div class="handoff"><b>hands to you</b>Any reply that fails a check, with the reason, and accepted returns to carry out.</div>
+            <p>Reads every email, finds the order, checks photos against your product images and writes the reply under your return and refund policy.</p>
+            <ul><li>Order status, returns, exchanges and damaged items</li><li>Every claim in a reply is checked against real order data</li><li>Learns your team's tone from the replies you edit</li></ul>
+            <div class="handoff"><b>Hands to you:</b>Any reply that fails a check, with the reason, and accepted returns to carry out.</div>
           </div>
         </div>
 
@@ -686,15 +861,15 @@
             <div class="photo" style="color:var(--c-warrior)"><svg class="bot" viewBox="0 0 72 72" aria-hidden="true"><ellipse cx="34" cy="69" rx="17" ry="2.6" fill="rgba(0,0,0,.12)"/><rect x="6" y="38" width="7" height="18" rx="3.5" fill="currentColor" opacity=".75"/><g class="bot-arm"><rect x="55" y="14" width="7" height="22" rx="3.5" fill="currentColor" opacity=".85"/><circle cx="58.5" cy="13" r="4.6" fill="currentColor"/></g><line x1="34" y1="22" x2="34" y2="14" stroke="#4a505a" stroke-width="2.4" stroke-linecap="round"/><circle class="bot-light" cx="34" cy="12" r="3.4" fill="currentColor"/><rect x="13" y="22" width="42" height="40" rx="13" fill="currentColor"/><rect x="17" y="25" width="16" height="3" rx="1.5" fill="#fff" opacity=".35"/><rect x="17" y="29" width="34" height="25" rx="8" fill="#15171b"/><g class="bot-eyes"><rect x="23" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/><rect x="38" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/></g><path d="M29 48 q5 3.4 10 0" stroke="#f4f5f7" stroke-width="2" fill="none" stroke-linecap="round"/></svg><span class="hii" aria-hidden="true">Hii! I'm Warrior</span></div>
             <div class="id-body">
               <div class="nm">Warrior</div>
-              <div class="rl">Social Agent</div>
+              <div class="rl">Social Agent</div><div class="tl">Keeps your ad comments and DMs answered and clean</div>
               <dl class="id-meta"><dt>Shift</dt><dd>Ad comments and DMs</dd><dt>Speaks</dt><dd>The customer's language</dd></dl>
             </div>
             <div class="stripe"></div>
           </article>
           <div class="job">
-            <p>Replies to comments on your Facebook and Instagram ads and posts, and to Instagram DMs.</p>
-            <ul><li>Live prices, offers and links on "kitne ka hai?"</li><li>Order-status answers in DMs</li><li>Removes abuse and spam, never a real complaint</li></ul>
-            <div class="handoff"><b>hands to you</b>Complaints, refunds and anything a second check disagrees with.</div>
+            <p>Replies to comments on your Facebook and Instagram ads and posts, and to Instagram DMs, in the customer's own language.</p>
+            <ul><li>Live prices, offers and product links on "kitne ka hai?"</li><li>Order-status answers in DMs</li><li>Removes abuse and spam, never a genuine complaint</li></ul>
+            <div class="handoff"><b>Hands to you:</b>Complaints, refunds and anything a second check disagrees with.</div>
           </div>
         </div>
       </div>
@@ -704,39 +879,42 @@
   <section class="sec" id="control">
     <div class="wrap">
       <div class="sec-head">
-        <h2>Your to-do list, <em>shorter.</em></h2>
-        <p class="lede">The agents take the repetitive work. You keep a short list of decisions, each with the reason it was held.</p>
+        <p class="eyebrow">Less work, same control</p>
+        <h2>Your team stops chasing and <em>starts approving.</em></h2>
+        <p class="lede">The agents take the repetitive work. You get a short queue of decisions, each one with the reason it was held.</p>
       </div>
       <div class="lists" id="lists">
         <div class="pad before">
-          <h3>Before</h3>
+          <h3>A day without agents</h3>
           <div class="sub">Every task waits for a person</div>
           <ol>
             <li><span class="x" style="--d:.1s">Call every COD order, one by one</span></li>
-            <li><span class="x" style="--d:.35s">Find today's NDRs in the courier panel</span></li>
-            <li><span class="x" style="--d:.6s">Raise re-attempts, chase tickets</span></li>
+            <li><span class="x" style="--d:.35s">Open the courier panel to find today's NDRs</span></li>
+            <li><span class="x" style="--d:.6s">Raise re-attempts and chase tickets</span></li>
             <li><span class="x" style="--d:.85s">Answer "where is my order?" all day</span></li>
             <li><span class="x" style="--d:1.1s">Reply to ad comments before they go cold</span></li>
-            <li><span class="x" style="--d:1.35s">Build the P&amp;L sheet at month end</span></li>
+            <li><span class="x" style="--d:1.35s">Build the P&amp;L in a spreadsheet at month end</span></li>
           </ol>
         </div>
         <div class="pad after">
-          <h3>With ShipMantra</h3>
+          <h3>A day with ShipMantra</h3>
           <div class="sub">Agents work, you decide</div>
           <ol>
-            <li>Approve exchange for #4821<small>Mega: all checks passed, exchanges need your OK</small></li>
-            <li>Look at refund photo, #4833<small>Mega: photo doesn't match the product</small></li>
-            <li>Wrong number on #4840<small>Todo: the person who answered didn't place it</small></li>
+            <li class="done">COD orders called and confirmed on schedule</li>
+            <li class="done">NDRs re-attempted and followed up automatically</li>
+            <li class="done">Order questions answered with real tracking</li>
+            <li class="done">Comments and DMs answered in minutes</li>
+            <li class="done">Daily P&amp;L, already counting every RTO</li>
+            <li>You review the few held cases</li>
           </ol>
-          <div class="tally">that's it. ✓</div>
         </div>
       </div>
 
       <div class="guards">
-        <div class="guard rv"><span class="n">01</span><h3>Double-checked</h3><p>A second model reviews every call before a cancel or refusal, and every reply before it is sent.</p></div>
-        <div class="guard rv"><span class="n">02</span><h3>Your rules decide</h3><p>You choose which reply types and actions run on their own. Everything else waits for approval.</p></div>
-        <div class="guard rv"><span class="n">03</span><h3>Every action logged</h3><p>Recordings, transcripts and reasons are kept, so you can see why an agent did what it did.</p></div>
-        <div class="guard rv"><span class="n">04</span><h3>Nothing before go-live</h3><p>New stores start in setup mode. No calls, messages or courier bookings until you're ready.</p></div>
+        <div class="guard rv"><span class="n">01</span><h3>Double-checked actions</h3><p>A second model reviews every call before a cancel or refusal, and every reply before it is sent.</p></div>
+        <div class="guard rv"><span class="n">02</span><h3>Your rules decide</h3><p>You choose which reply types and which actions run on their own. Everything else waits for approval.</p></div>
+        <div class="guard rv"><span class="n">03</span><h3>Every action logged</h3><p>Call recordings, transcripts and reasons are kept, so you can see why an agent did what it did.</p></div>
+        <div class="guard rv"><span class="n">04</span><h3>Nothing before go-live</h3><p>New stores start in setup mode. No calls, messages or courier bookings until you are ready.</p></div>
       </div>
     </div>
   </section>
@@ -744,17 +922,18 @@
   <section class="sec" id="platform" style="padding-top:0">
     <div class="wrap platform">
       <div>
-        <h2>One dashboard, <em>order to profit.</em></h2>
+        <p class="eyebrow">The platform underneath</p>
+        <h2>One dashboard from <em>order to profit.</em></h2>
         <p class="lede">The agents work on top of a full operations dashboard, so every action and every rupee is in one place.</p>
         <div class="works" aria-label="Works with"><span>Shopify</span><span>WooCommerce</span><span>Custom websites</span><span>Meta Ads</span><span>Courier aggregators</span></div>
       </div>
       <div class="mods">
         <div class="mod rv"><b>Shipping</b><span>Bulk courier booking, labels, pick lists, manifests and pickups.</span></div>
         <div class="mod rv"><b>NDR &amp; RTO</b><span>Every failed delivery and return, counted from the courier passbook.</span></div>
-        <div class="mod rv"><b>True P&amp;L</b><span>Profit after product, shipping, COD, RTO, fees, GST and ads, every day.</span></div>
+        <div class="mod rv"><b>True P&amp;L</b><span>Profit after product, shipping, COD, RTO, fees, GST and ad spend, every day.</span></div>
         <div class="mod rv"><b>Meta Ads</b><span>Spend, ROAS and creatives next to real orders and returns.</span></div>
         <div class="mod rv"><b>Product diagnosis</b><span>Which products make money once RTO and ads are counted.</span></div>
-        <div class="mod rv"><b>Inventory &amp; team</b><span>Stock, expenses, and a login for each person with their own access.</span></div>
+        <div class="mod rv"><b>Inventory &amp; team</b><span>Stock, expenses, and logins for each person with their own access.</span></div>
       </div>
     </div>
   </section>
@@ -762,8 +941,9 @@
   <section class="sec" id="brands" style="padding-top:0">
     <div class="wrap">
       <div class="sec-head">
-        <h2>Built inside <em>real</em> brands.</h2>
-        <p class="lede">ShipMantra ran our own D2C businesses first, with their own orders, couriers and customers.</p>
+        <p class="eyebrow">In use today</p>
+        <h2>Brands running on <em>ShipMantra.</em></h2>
+        <p class="lede">Built inside real D2C businesses first, with their own orders, couriers and customers.</p>
       </div>
       <div class="brands">
         <div class="brand rv">
@@ -785,10 +965,22 @@
     </div>
   </section>
 
+  <!-- Founder testimonials go here (owner, 2026-11-24: to be added later). Uncomment and fill in real quotes only.
+  <section class="sec" id="founders" style="padding-top:0">
+    <div class="wrap">
+      <div class="sec-head"><p class="eyebrow">From D2C founders</p><h2>Founders who got <em>their time back.</em></h2></div>
+      <div class="quotes">
+        <figure class="quote"><p>"…"</p><footer><b>Name</b>Founder, Brand</footer></figure>
+      </div>
+    </div>
+  </section>
+  -->
+
   <section class="sec pricing-band" id="pricing">
     <div class="wrap">
       <div class="sec-head">
-        <h2>Plain pricing. <em>Free setup.</em></h2>
+        <p class="eyebrow">Pricing</p>
+        <h2>Start with clarity, <em>add modules as you grow.</em></h2>
         <p class="lede">Every plan includes the one before it. Setup and your onboarding buddy are free on every plan.</p>
       </div>
       <div class="plans">
@@ -811,7 +1003,7 @@
           <ul><li>Bulk courier booking</li><li>Labels, pick lists and manifests</li><li>NDR and RTO tracking</li><li>Inventory</li></ul>
         </div>
         <div class="plan pop">
-          <span class="flag">recommended</span>
+          <span class="flag">Recommended</span>
           <h3>Growth</h3>
           <div class="for">Scale ads and retention on numbers you trust</div>
           <div class="price"><b class="num">₹5,999</b><span>/ month</span></div>
@@ -833,7 +1025,7 @@
       <div class="addon">
         <span class="duo" aria-hidden="true"><span style="color:var(--c-todo)"><svg class="bot" viewBox="0 0 72 72" aria-hidden="true"><ellipse cx="34" cy="69" rx="17" ry="2.6" fill="rgba(0,0,0,.12)"/><rect x="6" y="38" width="7" height="18" rx="3.5" fill="currentColor" opacity=".75"/><g class="bot-arm"><rect x="55" y="14" width="7" height="22" rx="3.5" fill="currentColor" opacity=".85"/><circle cx="58.5" cy="13" r="4.6" fill="currentColor"/></g><line x1="34" y1="22" x2="34" y2="14" stroke="#4a505a" stroke-width="2.4" stroke-linecap="round"/><circle class="bot-light" cx="34" cy="12" r="3.4" fill="currentColor"/><rect x="13" y="22" width="42" height="40" rx="13" fill="currentColor"/><rect x="17" y="25" width="16" height="3" rx="1.5" fill="#fff" opacity=".35"/><rect x="17" y="29" width="34" height="25" rx="8" fill="#15171b"/><g class="bot-eyes"><rect x="23" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/><rect x="38" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/></g><path d="M29 48 q5 3.4 10 0" stroke="#f4f5f7" stroke-width="2" fill="none" stroke-linecap="round"/></svg></span><span style="color:var(--c-vibo)"><svg class="bot" viewBox="0 0 72 72" aria-hidden="true"><ellipse cx="34" cy="69" rx="17" ry="2.6" fill="rgba(0,0,0,.12)"/><rect x="6" y="38" width="7" height="18" rx="3.5" fill="currentColor" opacity=".75"/><g class="bot-arm"><rect x="55" y="14" width="7" height="22" rx="3.5" fill="currentColor" opacity=".85"/><circle cx="58.5" cy="13" r="4.6" fill="currentColor"/></g><line x1="34" y1="22" x2="34" y2="14" stroke="#4a505a" stroke-width="2.4" stroke-linecap="round"/><circle class="bot-light" cx="34" cy="12" r="3.4" fill="currentColor"/><rect x="13" y="22" width="42" height="40" rx="13" fill="currentColor"/><rect x="17" y="25" width="16" height="3" rx="1.5" fill="#fff" opacity=".35"/><rect x="17" y="29" width="34" height="25" rx="8" fill="#15171b"/><g class="bot-eyes"><rect x="23" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/><rect x="38" y="35" width="7" height="9" rx="3.5" fill="#f4f5f7"/></g><path d="M29 48 q5 3.4 10 0" stroke="#f4f5f7" stroke-width="2" fill="none" stroke-linecap="round"/></svg></span></span>
         <div>
-          <h3>Add Todo and Vibo: COD and NDR calling agents</h3>
+          <h3>AI workforce add-on: COD and NDR calling agents</h3>
           <p>Voice agents that confirm COD orders and rescue failed deliveries. Priced on your call volume; your onboarding buddy quotes it on the call.</p>
         </div>
         <a class="btn btn-ink" href="https://app.shipmantra.in/signup">Talk to us</a>
@@ -845,12 +1037,14 @@
   <section class="sec" id="how">
     <div class="wrap">
       <div class="sec-head">
+        <p class="eyebrow">Getting started</p>
         <h2>Live in three steps, <em>with a person beside you.</em></h2>
+        <p class="lede">Every new brand gets an onboarding buddy who sets the agents up with you.</p>
       </div>
       <div class="steps">
-        <div class="step rv"><h3>Sign up and connect</h3><p>Create your account, confirm your email and connect your store and Meta Ads. Orders and spend appear straight away.</p><div class="who">you · a few minutes</div></div>
-        <div class="step rv"><h3>Onboarding call</h3><p>Set up your courier, warehouses, COD rules, calling hours and which actions the agents may take on their own.</p><div class="who">you + your onboarding buddy</div></div>
-        <div class="step rv"><h3>Go live</h3><p>Once every step is ticked, your buddy switches the store live and the agents start working.</p><div class="who">your onboarding buddy</div></div>
+        <div class="step rv"><h3>Sign up and connect</h3><p>Create your account, confirm your email and connect your store and Meta Ads. Orders and spend appear straight away.</p><div class="who">You · a few minutes</div></div>
+        <div class="step rv"><h3>Onboarding call</h3><p>Set up your courier, warehouses, COD rules, calling hours and which actions the agents may take on their own.</p><div class="who">You and your onboarding buddy</div></div>
+        <div class="step rv"><h3>Go live</h3><p>Once every step is ticked, your buddy switches the store live and the agents start working.</p><div class="who">Your onboarding buddy</div></div>
       </div>
       <div class="setup-mode" role="note"><b>Setup mode</b><span>Until go-live, nothing reaches your customers or spends money. Explore the dashboard as much as you like.</span></div>
     </div>
@@ -859,10 +1053,12 @@
   <section class="sec" id="faq" style="padding-top:0">
     <div class="wrap faq-grid">
       <div>
-        <h2>Questions brands ask.</h2>
+        <p class="eyebrow">FAQ</p>
+        <h2>Questions brands <em>ask us.</em></h2>
         <p class="lede">Something else? Ask your onboarding buddy on the call.</p>
       </div>
       <div class="faq">
+        <details><summary>How many people does ShipMantra replace?</summary><p>Our AI agents do the daily work of a team of 12 to 13 people: COD and NDR calling, courier tickets, customer support, social media replies, WhatsApp updates and the daily P&amp;L. For an early-phase brand that means no extra sales, support or operations hires.</p></details>
         <details><summary>Which stores can use ShipMantra?</summary><p>D2C brands selling in India, on Shopify, WooCommerce or their own website. Shopify connects in a few clicks; other platforms are connected with your onboarding buddy.</p></details>
         <details><summary>Will the AI agents act without asking me?</summary><p>Only where you allow it. On the onboarding call you choose which actions run on their own. Anything unclear is held for your team with the reason, and cancellations and refusals are double-checked by a second model first.</p></details>
         <details><summary>Which languages do the agents speak?</summary><p>Calls start in Hindi and follow the customer into English or Hinglish. Comment and DM replies are written in the language the customer used.</p></details>
@@ -876,7 +1072,7 @@
   <section class="wrap" aria-label="Get started">
     <div class="closing">
       <div>
-        <h2>Hand over the <em style="white-space:nowrap">night shift.</em></h2>
+        <h2>Let the agents take <em style="white-space:nowrap">the daily grind.</em></h2>
         <p>Free setup, your own onboarding buddy, and nothing reaches your customers until you're ready.</p>
         <div class="cta-row">
           <a class="btn btn-ink" href="https://app.shipmantra.in/signup">Start free setup <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
@@ -903,8 +1099,8 @@
           <div><dt>GSTIN</dt><dd>06CINPA7173H1Z5</dd></div>
         </dl>
       </div>
-      <div class="ft-col"><h3>Product</h3><ul><li><a href="#story">One order</a></li><li><a href="#crew">AI agents</a></li><li><a href="#control">Your control</a></li><li><a href="#platform">Platform</a></li><li><a href="#pricing">Pricing</a></li><li><a href="#how">How it works</a></li></ul></div>
-      <div class="ft-col"><h3>AI agents</h3><ul><li><a href="#crew">COD Confirmation</a></li><li><a href="#crew">NDR Rescue</a></li><li><a href="#crew">Customer Support</a></li><li><a href="#crew">Social Comments &amp; DMs</a></li><li><a href="#platform">True P&amp;L</a></li></ul></div>
+      <div class="ft-col"><h3>Product</h3><ul><li><a href="#agents">AI agents</a></li><li><a href="#control">Human control</a></li><li><a href="#platform">Platform</a></li><li><a href="#pricing">Pricing</a></li><li><a href="#how">How it works</a></li></ul></div>
+      <div class="ft-col"><h3>AI agents</h3><ul><li><a href="#agents">COD Confirmation</a></li><li><a href="#agents">NDR Rescue</a></li><li><a href="#agents">Customer Support</a></li><li><a href="#agents">Social Comments &amp; DMs</a></li><li><a href="#team">WhatsApp &amp; cart recovery</a></li><li><a href="#platform">True P&amp;L</a></li></ul></div>
       <div class="ft-col"><h3>Company</h3><ul><li><a href="#brands">Brands using us</a></li><li><a href="/contact.html">Contact us</a></li><li><a href="#faq">FAQ</a></li><li><a href="https://app.shipmantra.in/login">Log in</a></li><li><a href="https://app.shipmantra.in/signup">Start free setup</a></li></ul></div>
       <div class="ft-col"><h3>Legal</h3><ul><li><a href="/privacy-policy.html">Privacy Policy</a></li><li><a href="/terms.html">Terms of Service</a></li><li><a href="/refund-policy.html">Refund &amp; Cancellation</a></li><li><a href="/grievance.html">Grievance Redressal</a></li><li><a href="/cookie-policy.html">Cookie Policy</a></li></ul></div>
     </div>
