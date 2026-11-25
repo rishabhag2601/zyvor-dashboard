@@ -294,3 +294,10 @@ Append a new dated entry at the bottom after every verified change.
 
 - `marketing/shipmantra/index.html` (onboarding branch): audio players on the Todo (COD, test call #ZYV-4912, 0:41) and Vibo (NDR, test call #4534, 1:49) cards, files in `marketing/shipmantra/audio/` (copied from Plivo recordings; owner confirmed both are internal test calls). New "Speaks your customer's language" band with regional language chips; card "Speaks", COD description, results list and FAQ now say every Indian language. Deployed to `/var/www/shipmantra` (incl. `audio/`), both MP3s serve 200 `audio/mpeg`.
 - Follow-up (owner): players moved out of the agent cards into the "Follow one order" steps (Todo confirms, Vibo rescues) as "Listen to Simran live" play buttons with a progress ring and a hand-drawn arrow note (hidden on mobile). Todo step now says it starts in Hindi and switches language as the customer replies.
+
+## 2026-11-25 — Shipmantra pricing: plans from ₹999, usage on credits
+
+- Owner decision: subscription starts at ₹999; calls, WhatsApp messages, AI images and videos are charged from prepaid credits, at no less than what the provider charges us.
+- `marketing/shipmantra/index.html` (onboarding branch, commit `8c30f3f`): plans now Starter ₹999 (up to 500 orders/month), Growth ₹2,999 (2,000; recommended), Pro ₹5,999 (6,000; support inbox with 500 emails/month), Scale custom (6,000+). Content studio (AI titles and descriptions, one-click Shopify listing, Instagram posting) listed in the plans. The calling add-on box became a credits box (typical 20–30 s answered call about ₹5–7, unanswered free); FAQ "What does it cost?" rewritten. Deployed to `/var/www/shipmantra`.
+- Not built yet: order caps per plan, the email limit and the credits wallet are not enforced in the app.
+- Cost basis used: answered AI call about ₹7.5 at a 32 s average (`DEFAULT_AI_CALL_COST`), Veo 3.1 Fast ₹76 per 8 s video with audio (`lib/videoGen/config.ts`).

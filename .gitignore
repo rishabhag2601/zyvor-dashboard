@@ -69,3 +69,6 @@ wr03eWMsFzX4UoLQSkJA8l2tDI19fn.csv
 skills-lock.json
 backups/
 prisma/towish.db
+
+# Investor pitch / metrics pack: contains business data, never commit
+pitch-output/
