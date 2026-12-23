@@ -1,0 +1,50 @@
+# Local stack for ShipMantra AI.
+#   docker compose up -d            -> start everything
+#   docker compose ps               -> see what is running
+#   docker compose logs -f api      -> follow the API logs
+#   docker compose down             -> stop (data is kept in volumes)
+#
+# The LLM server (Ollama or MLX) runs natively on the Mac, outside Docker, so it
+# can use the Apple GPU. Containers reach it at host.docker.internal:11434.
+
+services:
+  postgres:
+    image: postgres:16-alpine            # business data, chat history, audit, eval runs (step 2)
+    environment:
+      POSTGRES_USER: shipmantra
+      POSTGRES_PASSWORD: shipmantra      # local only; production uses a secrets manager
+      POSTGRES_DB: shipmantra_ai
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shipmantra -d shipmantra_ai"]
+      interval: 5s
+      retries: 10
+
+  qdrant:
+    image: qdrant/qdrant:v1.13.4         # vector database for per-brand RAG (step 6)
+    ports: ["6333:6333"]
+    volumes: [qdrant_storage:/qdrant/storage]
+
+  redis:
+    image: redis:7-alpine                # job queue for agent runs (step 11), cache later
+    ports: ["6379:6379"]
+
+  api:
+    build: .
+    env_file: .env
+    environment:
+      # Inside Docker, services find each other by service name, not localhost.
+      POSTGRES_HOST: postgres
+      QDRANT_HOST: qdrant
+      REDIS_HOST: redis
+      LLM_BASE_URL: http://host.docker.internal:11434/v1
+    ports: ["8000:8000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      qdrant: { condition: service_started }
+      redis: { condition: service_started }
+
+volumes:
+  pgdata:
+  qdrant_storage:

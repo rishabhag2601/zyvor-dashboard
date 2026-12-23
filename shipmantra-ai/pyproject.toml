@@ -1,0 +1,40 @@
+[project]
+name = "shipmantra-ai"
+version = "0.1.0"
+description = "ShipMantra AI service: per-brand RAG, agent workflows, admin chatbot, guardrails and evals"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115",           # web framework: routes, validation, OpenAPI docs
+    "uvicorn[standard]>=0.30",  # ASGI server that runs the FastAPI app
+    "pydantic>=2.7",            # data validation for requests, responses and settings
+    "pydantic-settings>=2.3",   # reads configuration from environment variables / .env
+    "sqlalchemy>=2.0",          # ORM: Python classes <-> database tables (step 2)
+    "alembic>=1.13",            # database migrations: versioned schema changes (step 2)
+    "psycopg[binary]>=3.1",     # PostgreSQL driver used by SQLAlchemy (step 2)
+    "pyjwt>=2.8",               # verifies the dashboard's login tokens (step 3)
+    "boto3>=1.35",              # AWS SDK: calls Amazon Bedrock (step 4)
+    "redis>=5.0",               # rate and loop counters for the input guard (step 5)
+    "qdrant-client>=1.13,<1.14",  # vector database client; matches the Qdrant 1.13 server (step 6)
+    "pyyaml>=6.0",              # document front matter (step 6)
+    "langgraph>=1.0,<2",        # agent workflows: graph, state, checkpoints (step 10)
+    "httpx>=0.27",              # HTTP client for OpenAI-compatible servers: Ollama, vLLM (step 4)
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",              # test runner
+    "httpx2>=2.0",              # HTTP client used by FastAPI's TestClient
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+# in-memory Qdrant (tests only) ignores payload indexes and says so; the real server uses them
+filterwarnings = ["ignore:Payload indexes have no effect:UserWarning"]
+testpaths = ["tests"]
+addopts = "-q"

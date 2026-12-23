@@ -1,0 +1,41 @@
+---
+config:
+  flowchart:
+    curve: linear
+---
+graph TD;
+	__start__([<p>__start__</p>]):::first
+	guard_gate(guard_gate)
+	classify(classify)
+	agent(agent)
+	tools(tools)
+	output_guard(output_guard)
+	revise(revise)
+	decide(decide)
+	handoff(handoff)
+	blocked_reply(blocked_reply)
+	loop_limit(loop_limit)
+	__end__([<p>__end__</p>]):::last
+	__start__ --> guard_gate;
+	agent -.-> handoff;
+	agent -.-> loop_limit;
+	agent -.-> output_guard;
+	agent -.-> tools;
+	classify -.-> agent;
+	classify -.-> handoff;
+	guard_gate -.-> __end__;
+	guard_gate -.-> blocked_reply;
+	guard_gate -.-> classify;
+	guard_gate -.-> handoff;
+	loop_limit --> handoff;
+	output_guard -.-> decide;
+	output_guard -.-> handoff;
+	output_guard -.-> revise;
+	revise --> agent;
+	tools --> agent;
+	blocked_reply --> __end__;
+	decide --> __end__;
+	handoff --> __end__;
+	classDef default fill:#f2f0ff,line-height:1.2
+	classDef first fill-opacity:0
+	classDef last fill:#bfb6fc

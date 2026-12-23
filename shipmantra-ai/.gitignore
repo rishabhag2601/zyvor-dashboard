@@ -1,0 +1,14 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+.DS_Store
+
+# eval reports are generated; keep only the folder
+evals/reports/*
+!evals/reports/.gitkeep
+
+# the dashboard repo ignores .env*; keep the template (it has no secrets)
+!.env.example

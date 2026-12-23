@@ -1,0 +1,66 @@
+# Decisions and why
+
+One line per decision, with the reason and what we gave up. Newest decisions go at the bottom.
+
+| # | Decision | Why | Trade-off |
+|---|---|---|---|
+| 1 | A separate **Python FastAPI** service next to the Next.js dashboard | The AI ecosystem (LangGraph, embeddings, evals) is Python; the dashboard stays as it is and calls this service | Two services to deploy; a shared auth contract (JWT) is needed |
+| 2 | **Postgres** for app data, **Qdrant** for vectors, **Redis** (+ arq) for queues | Each does one job well; Qdrant payload filters make per-brand search cheap | Three stores to run instead of one |
+| 3 | **One Qdrant collection** for all brands, filtered by an indexed `brand_id` | Simpler and cheaper than one collection per brand; tenant index keeps filtered search fast | A missing filter would leak data, so the brand filter is applied in code only (never by the model) and tested |
+| 4 | **`brand_id` on every tenant table** with a foreign key and NOT NULL | Tenancy is enforced by the schema, not by memory | Every query must filter; solved by repositories (#9) |
+| 5 | **Alembic migrations**, tested on SQLite in pytest | Every schema change is reviewed and reversible; tests prove the migrations work | Batch mode needed for SQLite `ALTER TABLE` |
+| 6 | **Money as `Numeric`**, never float | Exact rupee and dollar amounts | Slightly more care when computing |
+| 7 | **Deterministic sample data**, 10,000 orders per brand, clearly fake | Realistic testing and stable eval answers without touching real customers | Patterns are designed, not discovered |
+| 8 | **JWT from the dashboard + role and membership from our database** | Removing access works instantly; a forged role claim is useless | One small indexed query per request |
+| 9 | **Brand-scoped repositories**; brand never taken from the URL, body or LLM | The safe path is the only path; the model can choose *what* to look up, never *which brand* | All data access goes through repository classes |
+| 10 | **404 for another brand's data**, not 403 | Doesn't reveal that the record exists | Slightly harder debugging; logs carry the detail |
+| 11 | **One LLM gateway** for every model call | Routing, retries, fallback, structured output and cost in one place; later guards plug in here | Callers can't use vendor-specific features without adding them to the gateway |
+| 12 | **Amazon Bedrock, gpt-oss** (20B for classification, 120B for replies), Converse API | Open-weight models, pay per token, no GPU to manage; Converse makes model swaps a config change | Per-token cost and an AWS dependency; a self-hosted Qwen remains possible via the OpenAI-compatible provider |
+| 13 | **Region `ap-south-1` (Mumbai)** | Customer data stays in India (DPDP), lower latency | Prices may differ slightly from US regions; confirm the pricing table |
+| 14 | **AWS credentials from a profile or IAM role only** | Nothing secret in code, `.env` or git; a test scans for key patterns | Each developer runs `aws configure` once |
+| 15 | **Retry only transient errors**, backoff with jitter, boto3's own retries off | No wasted calls on errors that can't succeed; every attempt visible in `llm_calls` | Our retry code must be correct (it is tested) |
+| 16 | **Closed lists (`Literal`/`Enum`) for every field code branches on** | The first real call answered "Hindi" for a free-text field; closed lists are enforced by the schema and repaired automatically | Adding a value means a code change, which is the point |
+| 17 | **Voice stays on OpenAI's paid voice model**; text on open models | Voice quality matters most for customers on calls | Two vendors |
+| 18 | **Input guard runs before every agent**, cheapest checks first: normalize → length → limits → PII → rules → safeguard model | Abuse is stopped before it costs a model call; obvious attacks never reach a model | More code on the hot path (adds roughly one small-model call per message in `always` mode) |
+| 19 | **Redact PII with a reversible vault**; tools restore real values, models never see them | Phone numbers and emails don't reach any model, log or trace; meaning is kept through placeholders | Tools must restore values; a model can't "read" a number to the customer (by design) |
+| 20 | **Order numbers, AWBs and pincodes are not redacted** | They identify a parcel or an area, not a person, and the agent needs them for lookups | Slightly more data reaches the model |
+| 21 | **Two layers for injection: regex rules + gpt-oss-safeguard with a written policy** | Rules are free and instant for known phrasings; the policy model catches paraphrases and new tricks | Rules need maintenance; the model adds latency and a small cost |
+| 22 | **Fail closed**: if the safeguard model is unavailable, the message goes to a human | Never auto-reply to a message nobody could check | Outages create a review queue instead of instant replies |
+| 23 | **Guard events store flags, never message text**; customers identified by a salted hash | An audit trail without a second copy of personal data | Debugging a decision needs the original message from the chat store |
+| 24 | **Embeddings on Bedrock: Cohere Embed Multilingual v3** (1024 dims), not local bge-m3 | Handles Hindi and Hinglish, nothing to download or host, same AWS setup as the LLM, about $0.10 per million tokens | Per-call cost and a network hop; documents leave our servers (to AWS Mumbai) |
+| 25 | **Never fall back between embedding models**; collection name includes the model | Vectors from different models are not comparable; switching models = new collection + full re-index | A Bedrock embedding outage stops ingestion and search until it recovers (retries only) |
+| 26 | **Chunk by markdown section, never across headings; tables never split mid-row; contextual header on every chunk** | One topic per chunk retrieves precisely; the header tells the embedding and the LLM what the chunk is about | Very short sections make small chunks (fine for FAQs) |
+| 27 | **Links become `refs` metadata** (`returns#refunds`) | Retrieval can follow one hop to a referenced section (step 7) instead of hoping both land in the top results | Only markdown links are detected; plain "see above" text is not |
+| 28 | **Content hash = text + embedding model + chunker version**; unchanged docs are skipped | Re-running ingestion is free; changing the model or the chunker re-indexes automatically | A whitespace change in a doc re-embeds it (cheap) |
+| 29 | **Write the new version's vectors, then delete the old version** | Search never sees a moment where the document is missing | Briefly both versions exist (a search could see both for a few milliseconds) |
+| 30 | **Brand-internal docs use `audience: admin`** and the support bot will search with `audience=customer` | Escalation rules and goodwill limits never reach customers | Two audiences to maintain per brand |
+| 31 | **Hybrid retrieval: dense + BM25 sparse in the same Qdrant collection, fused with RRF (k=60)** | Meaning search misses exact tokens (COD, AWB, order numbers); keyword search misses paraphrases and Hinglish; RRF needs no score calibration | Two searches per question; RRF can be pulled by a weak list (reranker mitigates) |
+| 32 | **BM25 TF at ingest, IDF by Qdrant (`Modifier.IDF`)**, terms hashed to ids | No vocabulary file; IDF stays correct as documents change | Rare hash collisions (32-bit, negligible at our size) |
+| 33 | **Reranker optional, off by default** until a rerank model is confirmed in ap-south-1 | Don't depend on a model the region may not offer; the interface is ready | Without it, ordering is RRF only |
+| 34 | **Abstain below a relevance threshold** instead of always returning top-k | Wrong context produces confident wrong answers; "I'll check" is safer for customers | Some answerable questions get deferred until the threshold is calibrated (step 8) |
+| 35 | **Audience from role in code**: support/service → customer docs only; owner/manager → also admin | Internal SOPs and goodwill limits can't leak through the support bot | Owners see a mix and must know which sources are internal (shown per chunk) |
+| 36 | **Collection layout versioned in its name (`__h1`) and included in the content hash** | A layout change re-indexes automatically into a fresh collection; the old one can be dropped safely | One full re-embed per layout change (cheap at our size) |
+| 37 | **Golden set with a fixed dev/test split**; thresholds tuned on dev, reported on test | A number measured on the data it was tuned on is optimistic; the split keeps the reported number honest | Half the data can't be used for tuning |
+| 38 | **Held-out injection set, never used for tuning** | The rules scored 22/22 on their own tuning set and **0/16** on new attacks: only held-out data shows real generalisation | Must keep writing new held-out cases as attacks evolve |
+| 39 | **Two gate profiles: `real` (quality) and `offline` (safety + regression floors)** | pytest can't call Bedrock, but it can prove zero leaks on every golden question on every run | Quality regressions are only caught by the real run (needs AWS; CI in step 17) |
+| 40 | **Variants compared on the same index** (rrf, weighted, dense, sparse, llm-rerank) | Choose fusion and reranking from data, not intuition | A real run costs about a cent and a minute |
+| 41 | **Safety gates are absolute (0 leaks); quality gates only ever go up** | A leak is a bug, not a trade-off; lowering a gate to pass hides regressions | Occasionally a real improvement elsewhere is blocked until the gate is met |
+| 42 | **Abstain threshold from calibration, not a guess** (best balanced accuracy on dev, lowest on ties) | Balances refusing unanswerable questions against answering answerable ones; prefers answering when equal | Needs enough should-refuse examples in dev |
+| 43 | **LLM reranker on by default** (gpt-oss-20b grades top 12) | Real eval: #1 hit 0.96 vs 0.76, MRR 0.98 vs 0.85, Hinglish 1.0; falls back to RRF order on failure | About +1 s and ~$0.0003 per question |
+| 44 | **No brand or customer-phone argument in any tool**; both bound from the verified context | The model can't express a cross-tenant or cross-customer request | Tools need a context object, not just arguments |
+| 45 | **Fixed metric tools, not text-to-SQL** | One tested definition per metric, always brand-scoped, no destructive or slow queries | New questions need a new tool (deliberate) |
+| 46 | **Write tools only create approval requests, tied to an agent run** | A human approves risky actions; every write is traceable; a guard miss can't cause damage | Slower for customers until auto-approval rules exist (step 12) |
+| 47 | **Tool errors returned as data** | The model can read the error and fix its call; nothing crashes the run | The agent loop must cap retries (step 10) |
+| 48 | **Tool results pass through the PII vault** | The model sees placeholders, consistent with the input guard | Replies that need a real value restore it at the output stage (step 11) |
+| 49 | **Refusal uses the reranker's grade (≥ 2 of 3), cosine only as fallback** | Grade separated answerable from not-covered perfectly on the test split (1.00 vs 0.80) | Depends on the reranker call; small should-refuse sample (7) |
+| 50 | **LangGraph state machine with code-only routing** | Every path is visible and testable; the model never picks an edge; hard loop limit | More structure than a single tool-calling prompt |
+| 51 | **Custom tools node through our registry** instead of the prebuilt `ToolNode` | Every tool call gets the step 9 checks | Slightly more code |
+| 52 | **Input guard runs before the graph; no PII in graph state** (vault in Redis, deps outside state) | Checkpoints are stored and replayed: they must be safe to keep | The guard isn't a graph node (the graph routes on its result) |
+| 53 | **Small model classifies, big model drafts** | Classification is cheap and structured; drafting with tools needs the stronger model | Two calls per message |
+| 54 | **Shadow mode by default** (`auto_send_intents = []`) | Humans approve every reply until drafts are trusted, intent by intent | Slower replies at the start |
+| 55 | **Fail toward a human** on any outage, limit, failed check or exception | The customer always gets a safe acknowledgement; nothing is silently dropped | More items in the human queue during outages |
+| 56 | **Output guard = code checks + LLM claim verifier; code makes the final call** | Code catches format, data and wording problems exactly; only a model catches semantic errors (8/8 vs 0/7 on the labelled drafts) | One more small-model call per reply (~0.5–1 s) |
+| 57 | **Auto-send requires an output-guard pass** | Nothing unverified reaches a customer automatically | Verifier outages mean human review |
+| 58 | **Calendar dates must appear in the evidence** | Models miscalculate dates; customers act on them | The model must use durations unless a tool gives a date |
+| 59 | **One revision with specific feedback, then a human** | Most mistakes are fixable by the model itself; bounded cost and latency | A second agent call on failures |
+| 60 | **Tools state facts explicitly** (`payment_type` instead of `PENDING`) | Removes the reason for the model to guess | Small tool changes as gaps appear |
